@@ -29,7 +29,7 @@ endef
 .PHONY: check tools lint-config lint nilaway vuln retracted modules build test test-stress fmt yaml markdown fuzz
 .PHONY: check-static check-security tools-go tools-python tools-node
 .PHONY: fmt-check deadcode lint-shell lint-workflows secrets secrets-staged secrets-history vuln-binaries publication-check
-.PHONY: privacy-check
+.PHONY: privacy-check tools-integration test-integration test-system
 
 check: check-static check-security build test
 
@@ -96,7 +96,7 @@ deadcode:
 	$(call with_packages,sh tools/check-deadcode.sh)
 
 lint-shell:
-	shellcheck --shell=sh tools/check-deadcode.sh
+	shellcheck --shell=sh tools/check-deadcode.sh tools/test-system.sh
 	shellcheck spikes/*/run.sh
 
 lint-workflows:
@@ -135,6 +135,20 @@ build:
 
 test:
 	$(call with_packages,mkdir -p bin && $(GO) test -race -shuffle=on -count=1 -timeout=5m -covermode=atomic -coverpkg=./... -coverprofile=bin/coverage.out ./... && $(GO) tool cover -func=bin/coverage.out)
+
+tools-integration:
+	GOBIN=$(CURDIR)/bin $(GO) install github.com/restic/rest-server/cmd/rest-server@$(REST_SERVER_VERSION)
+
+# These tests start their own libvirt daemon without root. They need KVM, QEMU, libvirt, FUSE, restic and rest-server.
+test-integration:
+	$(GO) test -tags=integration -race -count=1 -timeout=5m ./internal/integration
+
+# The same tests with a system daemon, in private namespaces. Only this last step runs as root.
+AS_ROOT ?= sudo
+test-system: build
+	$(GO) test -tags=integration -race -c -o bin/integration.test ./internal/integration
+	$(AS_ROOT) env "PATH=$(CURDIR)/bin:$$PATH" "VIRTKEEP_BINARY=$(CURDIR)/bin/virtkeep" "VIRTKEEP_GUEST_IMAGE=$$VIRTKEEP_GUEST_IMAGE" \
+		$(CURDIR)/tools/test-system.sh $(CURDIR)/bin/integration.test -test.timeout=5m
 
 test-stress:
 	$(call with_packages,$(GO) test -race -shuffle=on -count=20 -timeout=15m ./...)

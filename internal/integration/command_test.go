@@ -1,0 +1,129 @@
+//go:build integration
+
+package integration_test
+
+import (
+	"debug/elf"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+// buildCommand compiles the program, unless the environment names one that is already compiled: the machine that runs
+// the tests may not have Go.
+func buildCommand(t *testing.T) string {
+	t.Helper()
+
+	if compiled := os.Getenv("VIRTKEEP_BINARY"); compiled != "" {
+		return compiled
+	}
+
+	binary := filepath.Join(t.TempDir(), "virtkeep")
+	//nolint:gosec // The output path is inside the test directory.
+	build := exec.CommandContext(t.Context(), "go", "build", "-o", binary, "../../cmd/virtkeep")
+
+	build.Env = append(os.Environ(), "CGO_ENABLED=0")
+
+	output, err := build.CombinedOutput()
+	if err != nil {
+		t.Fatalf("build: %v\n%s", err, output)
+	}
+
+	return binary
+}
+
+func TestCommandLine(t *testing.T) {
+	t.Parallel()
+
+	binary := buildCommand(t)
+
+	image, err := elf.Open(binary)
+	check(t, err)
+
+	libraries, err := image.ImportedLibraries()
+	check(t, err)
+	check(t, image.Close())
+
+	if len(libraries) != 0 {
+		t.Errorf("the binary needs shared libraries: %v", libraries)
+	}
+
+	machine := newLab(t)
+	machine.write("vdb", 5*regionSize, block, 9)
+
+	report := machine.command(binary, "doctor")
+	if strings.Count(report, " ok ") != 3 {
+		t.Errorf("doctor reported:\n%s", report)
+	}
+
+	output := strings.Fields(machine.command(binary, machine.backupArguments()...))
+	if len(output) != 4 || output[1] != "full" {
+		t.Fatalf("backup printed %q", output)
+	}
+
+	restored := filepath.Join(t.TempDir(), "vdb.raw")
+	machine.command(binary, "restore", "-disk", "vdb", output[0], restored)
+
+	if fileDigest(t, restored) != machine.digests()["vdb"] {
+		t.Error("the restored disk differs")
+	}
+}
+
+// TestKilledProcess ends the real process at different moments. Whatever it was doing, the next run must be an
+// incremental that contains every change.
+func TestKilledProcess(t *testing.T) {
+	t.Parallel()
+
+	const (
+		rounds = 12
+		step   = 250 * time.Millisecond
+	)
+
+	for _, signal := range []syscall.Signal{syscall.SIGKILL, syscall.SIGTERM} {
+		t.Run(signal.String(), func(t *testing.T) {
+			t.Parallel()
+
+			binary := buildCommand(t)
+			machine := newLab(t)
+			arguments := machine.backupArguments()
+
+			machine.write("vda", 0, 30*regionSize, 1)
+			machine.command(binary, arguments...)
+
+			for round := range rounds {
+				machine.write("vda", round*2*regionSize, block, byte(20+round))
+
+				process := machine.process(binary, arguments...)
+				check(t, process.Start())
+				time.Sleep(time.Duration(round+1) * step)
+
+				finished := process.Process.Signal(signal) != nil
+				err := process.Wait()
+				t.Logf("%v after %v: finished=%v result=%v", signal, time.Duration(round+1)*step, finished, err)
+			}
+
+			output := strings.Fields(machine.command(binary, arguments...))
+			if len(output) != 4 || output[1] != "incremental" {
+				t.Fatalf("backup printed %q, want an incremental", output)
+			}
+
+			machine.verify(t, output[0], machine.digests())
+
+			if got := machine.checkpoints(); len(got) != 1 {
+				t.Errorf("checkpoints = %v, want one", got)
+			}
+		})
+	}
+}
+
+func (l *lab) backupArguments() []string {
+	return []string{
+		"backup", "-region-size", strconv.Itoa(regionSize), "-directory", filepath.Join(l.directory, "work"),
+		"-scratch-reserve", "0", l.name,
+	}
+}

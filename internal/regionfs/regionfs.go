@@ -1,0 +1,219 @@
+// Package regionfs presents a virtual disk to Restic as a read-only tree of regions.
+package regionfs
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/hanwen/go-fuse/v2/fs"
+	"github.com/hanwen/go-fuse/v2/fuse"
+)
+
+const (
+	// The tree never changes while it is mounted; a long timeout avoids asking for the same attributes twice.
+	attributeTimeout = time.Hour
+
+	fileMode      = 0o400
+	directoryMode = 0o700
+)
+
+// ErrUnchanged is the reason why a file without content cannot be read.
+var ErrUnchanged = errors.New("unchanged region read: Restic did not use the parent snapshot")
+
+// File is an entry of the tree.
+type File struct {
+	// ModTime tells Restic whether the file changed since the parent snapshot.
+	ModTime time.Time
+	// Content returns the whole file. It is nil for unchanged files, which are never readable: returning zeros
+	// would silently corrupt the backup if Restic ignored the parent snapshot.
+	Content func() ([]byte, error)
+	// Name is the slash-separated path inside the tree.
+	Name string
+	Size uint64
+}
+
+// Tree is a mounted tree.
+type Tree struct {
+	err    error
+	server *fuse.Server
+	read   map[string]struct{}
+	mutex  sync.Mutex
+}
+
+// Mount serves the files in an existing directory. The caller must own the directory: whatever is mounted there is
+// considered a leftover and detached.
+func Mount(ctx context.Context, directory string, files []File) (*Tree, error) {
+	err := clearStale(ctx, directory)
+	if err != nil {
+		return nil, err
+	}
+
+	tree := new(Tree)
+	tree.read = make(map[string]struct{})
+	root := new(fs.Inode)
+
+	var options fs.Options
+
+	options.FsName = "virtkeep"
+	options.Name = "virtkeep"
+	options.Options = []string{"ro"}
+	options.EntryTimeout = new(attributeTimeout)
+	options.AttrTimeout = new(attributeTimeout)
+	options.OnAdd = func(ctx context.Context) { tree.build(ctx, root, files) }
+
+	tree.server, err = fs.Mount(directory, root, &options)
+	if err != nil {
+		return nil, fmt.Errorf("mount the region tree on %s: %w", directory, err)
+	}
+
+	return tree, nil
+}
+
+// Read returns the number of files whose content was requested.
+func (t *Tree) Read() int {
+	t.mutex.Lock()
+	defer t.mutex.Unlock()
+
+	return len(t.read)
+}
+
+// Err returns the first error that made a read fail.
+func (t *Tree) Err() error {
+	t.mutex.Lock()
+	defer t.mutex.Unlock()
+
+	return t.err
+}
+
+// Close unmounts the tree.
+func (t *Tree) Close() error {
+	err := t.server.Unmount()
+	if err != nil {
+		return fmt.Errorf("unmount the region tree: %w", err)
+	}
+
+	return nil
+}
+
+func (t *Tree) build(ctx context.Context, root *fs.Inode, files []File) {
+	directories := map[string]*fs.Inode{"": root}
+
+	for _, file := range files {
+		parent, name := "", file.Name
+		if before, after, found := strings.CutLast(file.Name, "/"); found {
+			parent, name = before, after
+		}
+
+		inode := makeDirectory(ctx, directories, parent)
+		content := new(node)
+		content.tree, content.file = t, file
+
+		child := inode.NewPersistentInode(ctx, content, attributes(fuse.S_IFREG))
+		inode.AddChild(name, child, false)
+	}
+}
+
+func makeDirectory(ctx context.Context, directories map[string]*fs.Inode, path string) *fs.Inode {
+	if inode, found := directories[path]; found {
+		return inode
+	}
+
+	parent, name := "", path
+	if before, after, found := strings.CutLast(path, "/"); found {
+		parent, name = before, after
+	}
+
+	container := makeDirectory(ctx, directories, parent)
+	inode := container.NewPersistentInode(ctx, new(directory), attributes(fuse.S_IFDIR))
+	container.AddChild(name, inode, false)
+	directories[path] = inode
+
+	return inode
+}
+
+func attributes(mode uint32) fs.StableAttr {
+	return fs.StableAttr{Mode: mode, Ino: 0, Gen: 0}
+}
+
+func (t *Tree) load(file File) ([]byte, error) {
+	if file.Content == nil {
+		return nil, t.fail(file.Name, ErrUnchanged)
+	}
+
+	content, err := file.Content()
+	if err != nil {
+		return nil, t.fail(file.Name, err)
+	}
+
+	t.mutex.Lock()
+	defer t.mutex.Unlock()
+
+	t.read[file.Name] = struct{}{}
+
+	return content, nil
+}
+
+func (t *Tree) fail(name string, cause error) error {
+	err := fmt.Errorf("%s: %w", name, cause)
+
+	t.mutex.Lock()
+	defer t.mutex.Unlock()
+
+	if t.err == nil {
+		t.err = err
+	}
+
+	return err
+}
+
+type directory struct {
+	fs.Inode
+}
+
+func (*directory) Getattr(_ context.Context, _ fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
+	out.Mode = directoryMode
+
+	return fs.OK
+}
+
+type node struct {
+	fs.Inode
+
+	tree *Tree
+	file File
+}
+
+func (n *node) Getattr(_ context.Context, _ fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
+	out.Mode = fileMode
+	out.Size = n.file.Size
+	out.SetTimes(&n.file.ModTime, &n.file.ModTime, &n.file.ModTime)
+
+	return fs.OK
+}
+
+//nolint:ireturn // The signature belongs to the fs.NodeOpener interface.
+func (n *node) Open(context.Context, uint32) (fs.FileHandle, uint32, syscall.Errno) {
+	content, err := n.tree.load(n.file)
+	if err != nil {
+		return nil, 0, syscall.EIO
+	}
+
+	return &handle{content: content}, fuse.FOPEN_DIRECT_IO, fs.OK
+}
+
+type handle struct {
+	content []byte
+}
+
+//nolint:ireturn // The signature belongs to the fs.FileReader interface.
+func (h *handle) Read(_ context.Context, buffer []byte, offset int64) (fuse.ReadResult, syscall.Errno) {
+	size := int64(len(h.content))
+	start := min(max(offset, 0), size)
+
+	return fuse.ReadResultData(h.content[start:min(start+int64(len(buffer)), size)]), fs.OK
+}

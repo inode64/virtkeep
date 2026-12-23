@@ -1,0 +1,95 @@
+package manifest_test
+
+import (
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+	"uuid"
+
+	"github.com/inode64/virtkeep/internal/manifest"
+	"github.com/inode64/virtkeep/internal/region"
+)
+
+func sample() manifest.Manifest {
+	layout := region.Layout{DiskSize: 95, RegionSize: 10}
+
+	return manifest.Manifest{
+		Created: time.Date(2026, time.January, 2, 3, 4, 5, 6, time.UTC), Domain: "vm", Checkpoint: "virtkeep-x",
+		Disks:   []manifest.Disk{manifest.NewDisk("vda", layout, region.Set{1: {}, 2: {}, 7: {}})},
+		Version: manifest.Version, Run: uuid.New(), DomainUUID: uuid.New(), Full: true,
+	}
+}
+
+func TestAbsentRegions(t *testing.T) {
+	t.Parallel()
+
+	disk := sample().Disks[0]
+
+	want := []manifest.Range{{First: 0, Last: 0}, {First: 3, Last: 6}, {First: 8, Last: 9}}
+	if !reflect.DeepEqual(disk.Absent, want) {
+		t.Fatalf("Absent = %v, want %v", disk.Absent, want)
+	}
+
+	if got := disk.Present(); got != 3 {
+		t.Errorf("Present() = %d, want 3", got)
+	}
+
+	for index, absent := range []bool{true, false, false, true, true, true, true, false, true, true} {
+		if got := disk.IsAbsent(uint64(index)); got != absent {
+			t.Errorf("IsAbsent(%d) = %v, want %v", index, got, absent)
+		}
+	}
+}
+
+func TestRoundTrip(t *testing.T) {
+	t.Parallel()
+
+	want := sample()
+
+	data, err := want.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := manifest.Decode(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("Decode() = %+v, want %+v", got, want)
+	}
+}
+
+func TestDecodeRejectsInvalidManifests(t *testing.T) {
+	t.Parallel()
+
+	data, err := sample().Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	valid := string(data)
+	cases := map[string]string{
+		"empty":            "",
+		"future version":   strings.Replace(valid, `"version":1`, `"version":2`, 1),
+		"unknown member":   strings.Replace(valid, `"version":1`, `"version":1,"other":1`, 1),
+		"no region size":   strings.Replace(valid, `"region_size":10`, `"region_size":0`, 1),
+		"huge disk":        strings.Replace(valid, `"size":95`, `"size":18446744073709551615`, 1),
+		"range past end":   strings.Replace(valid, `"last":9`, `"last":10`, 1),
+		"inverted range":   strings.Replace(valid, `"last":6`, `"last":2`, 1),
+		"overlapped range": strings.Replace(valid, `"first":8`, `"first":6`, 1),
+	}
+
+	for name, text := range cases {
+		if text == valid {
+			t.Fatalf("%s: the case does not change the manifest %s", name, valid)
+		}
+
+		_, err := manifest.Decode([]byte(text))
+		if err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}

@@ -1,0 +1,347 @@
+// Package hypervisor controls the backups and checkpoints of the local libvirt daemon.
+package hypervisor
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+	"uuid"
+
+	"github.com/digitalocean/go-libvirt"
+	"github.com/digitalocean/go-libvirt/socket/dialers"
+)
+
+// CheckpointPrefix marks the checkpoints that belong to virtkeep. Others are never modified.
+const CheckpointPrefix = "virtkeep-"
+
+const (
+	endTimeout = 30 * time.Second
+	endPoll    = 20 * time.Millisecond
+)
+
+var (
+	// ErrInactive reports that libvirt cannot back up the domain because it is not running.
+	ErrInactive = errors.New("the domain is not running")
+	// ErrBrokenCheckpoint reports that the bitmaps of a checkpoint are missing or inconsistent.
+	ErrBrokenCheckpoint = errors.New("the checkpoint cannot be used for an incremental backup")
+	// ErrForeignCheckpoint reports an attempt to modify a checkpoint of another program.
+	ErrForeignCheckpoint = errors.New("the checkpoint does not belong to virtkeep")
+
+	// ErrDisconnected reports that the connection to libvirt was lost.
+	ErrDisconnected = errors.New("the connection to libvirt was lost")
+
+	errStillRunning = errors.New("the backup job did not end in time")
+)
+
+// Client is a connection to libvirt.
+type Client struct {
+	connection   *libvirt.Libvirt
+	tpmDirectory string
+}
+
+// Owner is a user of the host.
+type Owner struct {
+	UID int
+	GID int
+}
+
+// Domain is a virtual machine.
+type Domain struct {
+	Name string
+	XML  string
+	// Firmware is the file with the UEFI variables, if there is one.
+	Firmware string
+	// TPM is the file or the directory with the state of the emulated TPM, if there is one.
+	TPM string
+	// Owner is the user that runs QEMU. It is nil when it is the same one that runs libvirt.
+	Owner *Owner
+	// Disks are the targets of the disks to back up.
+	Disks []string
+	// Omitted describes the parts of the machine that cannot be backed up.
+	Omitted []string
+
+	handle libvirt.Domain
+	UUID   uuid.UUID
+}
+
+// BackupRequest describes a pull backup of a domain.
+type BackupRequest struct {
+	// Socket is where QEMU will export the disks.
+	Socket string
+	// ScratchDirectory receives the old content of the blocks written during the backup.
+	ScratchDirectory string
+	// Checkpoint is created at the same instant as the backup.
+	Checkpoint string
+	// Incremental is the checkpoint to compare with. It is empty for a full backup.
+	Incremental string
+}
+
+// Connect opens a connection through the socket of the libvirt daemon. The TPM directory is where libvirt keeps the
+// state of the emulated TPMs whose definition does not name another place.
+func Connect(socket, uri, tpmDirectory string) (*Client, error) {
+	connection := libvirt.NewWithDialer(dialers.NewLocal(dialers.WithSocket(socket)))
+
+	err := connection.ConnectToURI(libvirt.ConnectURI(uri))
+	if err != nil {
+		return nil, fmt.Errorf("connect to libvirt at %s: %w", socket, err)
+	}
+
+	return &Client{connection: connection, tpmDirectory: tpmDirectory}, nil
+}
+
+// Close closes the connection.
+func (c *Client) Close() error {
+	err := c.connection.Disconnect()
+	if err != nil {
+		return fmt.Errorf("disconnect from libvirt: %w", err)
+	}
+
+	return nil
+}
+
+// Versions returns the versions of libvirt and QEMU.
+func (c *Client) Versions(ctx context.Context) (string, string, error) {
+	err := c.ready(ctx)
+	if err != nil {
+		return "", "", err
+	}
+
+	library, err := c.connection.ConnectGetLibVersion()
+	if err != nil {
+		return "", "", fmt.Errorf("get the libvirt version: %w", err)
+	}
+
+	emulator, err := c.connection.ConnectGetVersion()
+	if err != nil {
+		return "", "", fmt.Errorf("get the QEMU version: %w", err)
+	}
+
+	return formatVersion(library), formatVersion(emulator), nil
+}
+
+// Domain returns a running domain.
+func (c *Client) Domain(ctx context.Context, name string) (Domain, error) {
+	err := c.ready(ctx)
+	if err != nil {
+		return Domain{}, err
+	}
+
+	handle, err := c.connection.DomainLookupByName(name)
+	if err != nil {
+		return Domain{}, fmt.Errorf("find the domain %q: %w", name, err)
+	}
+
+	active, err := c.connection.DomainIsActive(handle)
+	if err != nil {
+		return Domain{}, fmt.Errorf("get the state of the domain %q: %w", name, err)
+	}
+
+	if active == 0 {
+		return Domain{}, fmt.Errorf("%w: %s", ErrInactive, name)
+	}
+
+	description, err := c.connection.DomainGetXMLDesc(handle, libvirt.DomainXMLSecure)
+	if err != nil {
+		return Domain{}, fmt.Errorf("get the definition of the domain %q: %w", name, err)
+	}
+
+	domain := Domain{
+		Name: handle.Name, XML: description, Firmware: "", TPM: "", Owner: nil, Disks: nil, Omitted: nil,
+		handle: handle, UUID: uuid.UUID(handle.UUID),
+	}
+
+	err = domain.parse(c.tpmDirectory)
+	if err != nil {
+		return Domain{}, fmt.Errorf("domain %q: %w", name, err)
+	}
+
+	return domain, nil
+}
+
+// BeginBackup starts a backup and creates its checkpoint in one operation.
+func (c *Client) BeginBackup(ctx context.Context, domain Domain, request BackupRequest) error {
+	err := c.ready(ctx)
+	if err != nil {
+		return err
+	}
+
+	backup, checkpoint, err := backupXML(domain.Disks, request)
+	if err != nil {
+		return err
+	}
+
+	err = c.connection.DomainBackupBegin(domain.handle, backup, libvirt.OptString{checkpoint}, 0)
+	if hasCode(err, libvirt.ErrCheckpointInconsistent) {
+		return fmt.Errorf("%w: %w", ErrBrokenCheckpoint, err)
+	}
+
+	if err != nil {
+		return fmt.Errorf("begin the backup of %s: %w", domain.Name, err)
+	}
+
+	return nil
+}
+
+// ActiveBackup returns the socket of the running backup, or an empty string.
+func (c *Client) ActiveBackup(ctx context.Context, domain Domain) (string, error) {
+	err := c.ready(ctx)
+	if err != nil {
+		return "", err
+	}
+
+	description, err := c.connection.DomainBackupGetXMLDesc(domain.handle, 0)
+	if hasCode(err, libvirt.ErrNoDomainBackup) {
+		return "", nil
+	}
+
+	if err != nil {
+		return "", fmt.Errorf("get the running backup of %s: %w", domain.Name, err)
+	}
+
+	return parseBackupSocket(description)
+}
+
+// EndBackup stops the export and removes the scratch files. The checkpoint is kept.
+func (c *Client) EndBackup(ctx context.Context, domain Domain) error {
+	err := c.ready(ctx)
+	if err != nil {
+		return err
+	}
+
+	abortErr := c.connection.DomainAbortJob(domain.handle)
+
+	// libvirt answers before QEMU has closed the export, and until then the domain rejects another backup. The wait
+	// also covers a job that ended on its own, which makes the abort fail.
+	err = c.waitBackupEnd(ctx, domain)
+	if err != nil {
+		return errors.Join(err, abortErr)
+	}
+
+	return nil
+}
+
+// Checkpoints returns the checkpoints of virtkeep, the oldest first.
+func (c *Client) Checkpoints(ctx context.Context, domain Domain) ([]string, error) {
+	err := c.ready(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	flags := uint32(libvirt.DomainCheckpointListTopological)
+
+	checkpoints, _, err := c.connection.DomainListAllCheckpoints(domain.handle, 1, flags)
+	if err != nil {
+		return nil, fmt.Errorf("list the checkpoints of %s: %w", domain.Name, err)
+	}
+
+	names := make([]string, 0, len(checkpoints))
+	for _, checkpoint := range checkpoints {
+		names = append(names, checkpoint.Name)
+	}
+
+	return slices.DeleteFunc(names, func(name string) bool { return !strings.HasPrefix(name, CheckpointPrefix) }), nil
+}
+
+// DeleteCheckpoint removes a checkpoint; libvirt merges its changes into the previous one.
+func (c *Client) DeleteCheckpoint(ctx context.Context, domain Domain, name string) error {
+	return c.removeCheckpoint(ctx, domain, name, 0)
+}
+
+// DiscardCheckpoint removes a checkpoint whose bitmaps are lost, which libvirt refuses to delete normally. The
+// changes that it recorded are forgotten, so the next backup must be full.
+func (c *Client) DiscardCheckpoint(ctx context.Context, domain Domain, name string) error {
+	err := c.removeCheckpoint(ctx, domain, name, 0)
+	if err == nil {
+		return nil
+	}
+
+	metadataErr := c.removeCheckpoint(ctx, domain, name, libvirt.DomainCheckpointDeleteMetadataOnly)
+	if metadataErr != nil {
+		return errors.Join(err, metadataErr)
+	}
+
+	return nil
+}
+
+func (c *Client) waitBackupEnd(ctx context.Context, domain Domain) error {
+	ctx, cancel := context.WithTimeoutCause(ctx, endTimeout, errStillRunning)
+	defer cancel()
+
+	ticker := time.NewTicker(endPoll)
+	defer ticker.Stop()
+
+	for {
+		err := c.ready(ctx)
+		if err != nil {
+			return fmt.Errorf("end the backup of %s: %w", domain.Name, err)
+		}
+
+		_, err = c.connection.DomainBackupGetXMLDesc(domain.handle, 0)
+		if hasCode(err, libvirt.ErrNoDomainBackup) {
+			return nil
+		}
+
+		if err != nil {
+			return fmt.Errorf("check the end of the backup of %s: %w", domain.Name, err)
+		}
+
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("end the backup of %s: %w", domain.Name, context.Cause(ctx))
+		case <-ticker.C:
+		}
+	}
+}
+
+func (c *Client) removeCheckpoint(
+	ctx context.Context, domain Domain, name string, flags libvirt.DomainCheckpointDeleteFlags,
+) error {
+	if !strings.HasPrefix(name, CheckpointPrefix) {
+		return fmt.Errorf("%w: %s", ErrForeignCheckpoint, name)
+	}
+
+	err := c.ready(ctx)
+	if err != nil {
+		return err
+	}
+
+	err = c.connection.DomainCheckpointDelete(libvirt.DomainCheckpoint{Name: name, Dom: domain.handle}, flags)
+	if err != nil {
+		return fmt.Errorf("delete the checkpoint %s of %s: %w", name, domain.Name, err)
+	}
+
+	return nil
+}
+
+// ready stops before the next call when the context has ended, because go-libvirt calls cannot be interrupted, or when
+// the daemon has gone, which go-libvirt reports as an invalid argument.
+func (c *Client) ready(ctx context.Context) error {
+	err := context.Cause(ctx)
+	if err != nil {
+		return fmt.Errorf("libvirt call not started: %w", err)
+	}
+
+	if !c.connection.IsConnected() {
+		return ErrDisconnected
+	}
+
+	return nil
+}
+
+func hasCode(err error, code libvirt.ErrorNumber) bool {
+	failure, found := errors.AsType[libvirt.Error](err)
+
+	return found && int64(failure.Code) == int64(code)
+}
+
+func formatVersion(version uint64) string {
+	const (
+		major = 1_000_000
+		minor = 1_000
+	)
+
+	return fmt.Sprintf("%d.%d.%d", version/major, version%major/minor, version%minor)
+}

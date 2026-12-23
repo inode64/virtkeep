@@ -3,7 +3,8 @@
 Copias de seguridad continuas de máquinas virtuales QEMU/KVM gestionadas por libvirt, con [Restic](https://restic.net)
 como almacén. Un solo binario en Go.
 
-> **Estado:** diseño y prototipos. Todavía no hay nada que instalar.
+> **Estado:** el circuito completo funciona en laboratorio: FULL, incrementales y restauración de una VM con sus discos,
+> su NVRAM y su TPM. Todavía no está listo para producción: ver [`ROADMAP.md`](ROADMAP.md).
 
 ## Qué hace
 
@@ -73,9 +74,19 @@ existe porque busca otra cosa:
 ```sh
 make tools   # instala en bin/ las versiones fijadas en tools/versions.mk
 make check   # análisis estático, seguridad, compilación y pruebas
+
+make tools-integration   # instala rest-server en bin/
+make test-integration    # copias reales con un libvirt propio; algo más de un minuto y unos 3 GB de memoria
+make test-system         # las mismas como root, con QEMU en otro usuario; AS_ROOT=... si no se usa sudo
 ```
 
+Con `VIRTKEEP_GUEST_IMAGE=<imagen qcow2>` se añade una prueba con un sistema operativo real. Sirve una imagen
+«cloudinit» de Alpine Linux; necesita también `mkisofs`.
+
 `make tools` necesita Go, Python 3 y npm. Las mismas comprobaciones se ejecutan en GitHub Actions, junto con CodeQL.
+Las pruebas de integración no se ejecutan allí: necesitan KVM, QEMU, libvirt, FUSE y Restic. `make test-system` no toca
+el libvirt del equipo: usa uno propio, con ficheros y dispositivos privados. Las versiones probadas están en
+[`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md).
 
 ## Licencia
 

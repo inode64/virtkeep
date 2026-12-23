@@ -1,0 +1,300 @@
+// Package restic runs the restic command.
+package restic
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"io"
+	"os/exec"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const (
+	// FilesTag holds the number of files that a complete snapshot contains.
+	FilesTag string = "files"
+	// Root is the directory that contains the files of every snapshot.
+	Root string = "vm"
+
+	exitIncomplete = 3
+	interruptGrace = 30 * time.Second
+	maxLine        = 16 << 20
+	maxDiagnostic  = 4 << 10
+)
+
+var (
+	// ErrIncomplete reports that restic stored a snapshot without some of its files.
+	ErrIncomplete = errors.New("restic could not read every file and stored an incomplete snapshot")
+
+	errNoSummary = errors.New("restic did not report a summary")
+)
+
+// Repository runs restic against the repository that the environment selects.
+type Repository struct {
+	binary      string
+	environment []string
+}
+
+// New returns a repository. The environment must contain the restic variables, such as RESTIC_REPOSITORY.
+func New(binary string, environment []string) *Repository {
+	return &Repository{binary: binary, environment: environment}
+}
+
+// BackupRequest describes a new snapshot.
+type BackupRequest struct {
+	// Directory is the one that contains Root. It must not be inside a file system that this process serves: Go
+	// suspends a thread until the new process has entered it, and that can stop the threads that would answer.
+	Directory string
+	Host      string
+	// Parent is the snapshot whose unchanged files are reused. Without it every file is read.
+	Parent string
+	Tags   []string
+}
+
+// Summary is the result of a backup.
+type Summary struct {
+	SnapshotID string `json:"snapshot_id"`
+	New        int    `json:"files_new"`
+	Changed    int    `json:"files_changed"`
+	Unmodified int    `json:"files_unmodified"`
+	Total      int    `json:"total_files_processed"`
+}
+
+// Snapshot is a snapshot of the repository.
+type Snapshot struct {
+	ID      string    `json:"id"`
+	Time    time.Time `json:"time"`
+	Tags    []string  `json:"tags"`
+	Summary Summary   `json:"summary"`
+}
+
+// Tag returns the value of a key=value tag.
+func (s Snapshot) Tag(key string) string {
+	for _, tag := range s.Tags {
+		if value, found := strings.CutPrefix(tag, key+"="); found {
+			return value
+		}
+	}
+
+	return ""
+}
+
+// Complete reports whether the snapshot contains the number of files announced in its tag.
+func (s Snapshot) Complete() bool {
+	expected, err := strconv.Atoi(s.Tag(FilesTag))
+
+	return err == nil && expected == s.Summary.Total
+}
+
+// File is a regular file of a snapshot.
+type File struct {
+	ModTime time.Time
+	Path    string
+	Size    uint64
+}
+
+// Version returns the version line of the command.
+func (r *Repository) Version(ctx context.Context) (string, error) {
+	output, err := r.output(ctx, "version")
+
+	return strings.TrimSpace(string(output)), err
+}
+
+// Backup stores the Root directory. With ErrIncomplete the summary still identifies the unusable snapshot.
+func (r *Repository) Backup(ctx context.Context, request BackupRequest) (Summary, error) {
+	arguments := []string{"backup", "--json", "--no-scan", "--ignore-inode", "--host", request.Host}
+	if request.Parent == "" {
+		// Without --force restic would choose a parent on its own.
+		arguments = append(arguments, "--force")
+	} else {
+		arguments = append(arguments, "--parent", request.Parent)
+	}
+
+	for _, tag := range request.Tags {
+		arguments = append(arguments, "--tag", tag)
+	}
+
+	var stdout bytes.Buffer
+
+	command, stderr := r.command(ctx, append(arguments, Root)...)
+	command.Dir = request.Directory
+	command.Stdout = &stdout
+
+	runErr := explain(command.Run(), stderr)
+	summary, parseErr := parseSummary(&stdout)
+
+	exitErr, found := errors.AsType[*exec.ExitError](runErr)
+	if found && exitErr.ExitCode() == exitIncomplete {
+		return summary, errors.Join(ErrIncomplete, parseErr, runErr)
+	}
+
+	return summary, errors.Join(runErr, parseErr)
+}
+
+// Snapshots lists the snapshots that carry all the tags.
+func (r *Repository) Snapshots(ctx context.Context, tags ...string) ([]Snapshot, error) {
+	output, err := r.output(ctx, "snapshots", "--json", "--tag", strings.Join(tags, ","))
+	if err != nil {
+		return nil, err
+	}
+
+	var snapshots []Snapshot
+
+	err = json.Unmarshal(output, &snapshots)
+	if err != nil {
+		return nil, fmt.Errorf("decode the snapshot list: %w", err)
+	}
+
+	return snapshots, nil
+}
+
+// Files lists the regular files of a snapshot.
+func (r *Repository) Files(ctx context.Context, snapshotID string) ([]File, error) {
+	output, err := r.output(ctx, "ls", "--json", inside(snapshotID))
+	if err != nil {
+		return nil, err
+	}
+
+	var files []File
+
+	scanner := newScanner(bytes.NewReader(output))
+	for scanner.Scan() {
+		var entry struct {
+			ModTime time.Time `json:"mtime"`
+			Type    string    `json:"type"`
+			Path    string    `json:"path"`
+			Size    uint64    `json:"size"`
+		}
+
+		err = json.Unmarshal(scanner.Bytes(), &entry)
+		if err != nil {
+			return nil, fmt.Errorf("decode the file list: %w", err)
+		}
+
+		if entry.Type == "file" {
+			files = append(files, File{Path: entry.Path, Size: entry.Size, ModTime: entry.ModTime})
+		}
+	}
+
+	err = scanner.Err()
+	if err != nil {
+		return nil, fmt.Errorf("read the file list: %w", err)
+	}
+
+	return files, nil
+}
+
+// Forget removes snapshots without freeing their space.
+func (r *Repository) Forget(ctx context.Context, snapshotIDs ...string) error {
+	if len(snapshotIDs) == 0 {
+		return nil
+	}
+
+	_, err := r.output(ctx, append([]string{"forget"}, snapshotIDs...)...)
+
+	return err
+}
+
+// Dump writes a file, or a directory as a tar archive.
+func (r *Repository) Dump(ctx context.Context, snapshotID, path string, output io.Writer) error {
+	command, stderr := r.command(ctx, "dump", "--archive", "tar", inside(snapshotID), path)
+	command.Stdout = output
+
+	return explain(command.Run(), stderr)
+}
+
+func (r *Repository) output(ctx context.Context, arguments ...string) ([]byte, error) {
+	var stdout bytes.Buffer
+
+	command, stderr := r.command(ctx, arguments...)
+	command.Stdout = &stdout
+	err := explain(command.Run(), stderr)
+
+	return stdout.Bytes(), err
+}
+
+func (r *Repository) command(ctx context.Context, arguments ...string) (*exec.Cmd, *tail) {
+	stderr := &tail{}
+
+	//nolint:gosec // The administrator chooses the binary, and no shell interprets the arguments.
+	command := exec.CommandContext(ctx, r.binary, arguments...)
+	command.Env = r.environment
+	command.Stderr = stderr
+	command.Cancel = func() error { return interrupt(command) }
+	command.WaitDelay = interruptGrace
+
+	return command, stderr
+}
+
+// inside makes the paths of a snapshot relative to Root.
+func inside(snapshotID string) string {
+	return snapshotID + ":" + Root
+}
+
+// tail keeps the end of the diagnostics, where restic explains the failure.
+type tail struct {
+	data []byte
+}
+
+func (t *tail) Write(data []byte) (int, error) {
+	t.data = append(t.data, data...)
+	if excess := len(t.data) - maxDiagnostic; excess > 0 {
+		t.data = t.data[excess:]
+	}
+
+	return len(data), nil
+}
+
+func explain(err error, stderr *tail) error {
+	if err == nil {
+		return nil
+	}
+
+	return fmt.Errorf("restic: %w: %s", err, bytes.TrimSpace(stderr.data))
+}
+
+func parseSummary(output io.Reader) (Summary, error) {
+	scanner := newScanner(output)
+	for scanner.Scan() {
+		var message struct {
+			Type string `json:"message_type"`
+		}
+
+		err := json.Unmarshal(scanner.Bytes(), &message)
+		if err != nil {
+			return Summary{}, fmt.Errorf("decode the backup report: %w", err)
+		}
+
+		if message.Type != "summary" {
+			continue
+		}
+
+		var summary Summary
+
+		err = json.Unmarshal(scanner.Bytes(), &summary)
+		if err != nil {
+			return Summary{}, fmt.Errorf("decode the backup summary: %w", err)
+		}
+
+		return summary, nil
+	}
+
+	err := scanner.Err()
+	if err != nil {
+		return Summary{}, fmt.Errorf("read the backup report: %w", err)
+	}
+
+	return Summary{}, errNoSummary
+}
+
+func newScanner(input io.Reader) *bufio.Scanner {
+	scanner := bufio.NewScanner(input)
+	scanner.Buffer(nil, maxLine)
+
+	return scanner
+}

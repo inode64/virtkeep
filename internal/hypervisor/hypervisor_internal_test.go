@@ -1,0 +1,194 @@
+package hypervisor
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"uuid"
+
+	"github.com/digitalocean/go-libvirt"
+)
+
+const testDisk = "vda"
+
+func TestSelectDisks(t *testing.T) {
+	t.Parallel()
+
+	const (
+		system = `<disk type="file" device="disk"><driver type="qcow2"/><target dev="vda"/></disk>`
+		data   = `<disk type="block"><driver type="qcow2"/><target dev="vdb"/></disk>`
+		cdrom  = `<disk type="file" device="cdrom"><driver type="raw"/><target dev="sda"/><readonly/></disk>`
+		shared = `<disk type="file" device="disk"><driver type="raw"/><target dev="vdc"/><readonly/></disk>`
+		raw    = `<disk type="file" device="disk"><driver type="raw"/><target dev="vdd"/></disk>`
+	)
+
+	parse := func(disks ...string) ([]string, error) {
+		var domain Domain
+
+		domain.XML = "<domain><devices>" + strings.Join(disks, "") + "</devices></domain>"
+		err := domain.parse("")
+
+		return domain.Disks, err
+	}
+
+	got, err := parse(system, cdrom, shared, data)
+	if want := []string{testDisk, "vdb"}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("disks = %v, %v, want %v", got, err, want)
+	}
+
+	_, err = parse(system, raw)
+	if !errors.Is(err, errUnsupported) {
+		t.Errorf("a raw disk gave %v, want errUnsupported", err)
+	}
+
+	_, err = parse(cdrom)
+	if !errors.Is(err, errNoDisks) {
+		t.Errorf("a domain without disks gave %v, want errNoDisks", err)
+	}
+}
+
+func parseDomain(system, devices, labels string) (Domain, error) {
+	const disk = `<disk><driver type="qcow2"/><target dev="vda"/></disk>`
+
+	var domain Domain
+
+	domain.UUID = uuid.Max()
+	domain.XML = "<domain><os>" + system + "</os><devices>" + disk + devices + "</devices>" + labels + "</domain>"
+	err := domain.parse("/swtpm")
+
+	return domain, err
+}
+
+func TestParseFirmware(t *testing.T) {
+	t.Parallel()
+
+	firmware := map[string]string{
+		"": "",
+		"<nvram template='/t' format='qcow2'>/n/vars.fd</nvram>":                   "/n/vars.fd",
+		"<nvram type='file' format='raw'>\n <source file='/n/vars.fd'/>\n</nvram>": "/n/vars.fd",
+		"<varstore template='/t' path='/n/vars.json'/>":                            "/n/vars.json",
+	}
+	for system, want := range firmware {
+		domain, err := parseDomain(system, "", "")
+		if err != nil || domain.Firmware != want {
+			t.Errorf("%s: firmware = %q, %v, want %q", system, domain.Firmware, err, want)
+		}
+	}
+
+	_, err := parseDomain("<nvram type='network'><source protocol='iscsi' name='x'/></nvram>", "", "")
+	if !errors.Is(err, errFirmware) {
+		t.Errorf("remote firmware gave %v, want errFirmware", err)
+	}
+}
+
+func TestParseTPM(t *testing.T) {
+	t.Parallel()
+
+	backends := map[string]string{
+		"<tpm><backend type='emulator' version='2.0'/></tpm>":                          "/swtpm/" + uuid.Max().String(),
+		"<tpm><backend type='emulator'><source type='dir' path='/x'/></backend></tpm>": "/x",
+		"<tpm><backend type='passthrough'><device path='/dev/tpm0'/></backend></tpm>":  "",
+	}
+	for devices, want := range backends {
+		domain, err := parseDomain("", devices, "")
+		if err != nil || domain.TPM != want || (len(domain.Omitted) == 0) != (want != "") {
+			t.Errorf("%s: TPM = %q, omitted %v, %v, want %q", devices, domain.TPM, domain.Omitted, err, want)
+		}
+	}
+}
+
+func TestParseOwner(t *testing.T) {
+	t.Parallel()
+
+	domain, err := parseDomain("", "", "<seclabel model='selinux'><label>x</label></seclabel>"+
+		"<seclabel type='dynamic' model='dac' relabel='yes'><label>+77:+1022</label></seclabel>")
+	if err != nil || domain.Owner == nil || *domain.Owner != (Owner{UID: 77, GID: 1022}) {
+		t.Errorf("owner = %v, %v, want 77:1022", domain.Owner, err)
+	}
+
+	domain, err = parseDomain("", "", "<seclabel model='dac'><label>root:root</label></seclabel>")
+	if err != nil || domain.Owner == nil || *domain.Owner != (Owner{UID: 0, GID: 0}) {
+		t.Errorf("owner = %v, %v, want root", domain.Owner, err)
+	}
+
+	_, err = parseDomain("", "", "<seclabel model='dac'><label>nobody-here:x</label></seclabel>")
+	if !errors.Is(err, errOwner) {
+		t.Errorf("an unknown user gave %v, want errOwner", err)
+	}
+}
+
+func TestBackupXML(t *testing.T) {
+	t.Parallel()
+
+	request := BackupRequest{
+		Socket: "/run/a&b.sock", ScratchDirectory: "/scratch", Checkpoint: "virtkeep-2", Incremental: "virtkeep-1",
+	}
+
+	backup, checkpoint, err := backupXML([]string{testDisk}, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	wantBackup := `<domainbackup mode="pull"><incremental>virtkeep-1</incremental>` +
+		`<server transport="unix" socket="/run/a&amp;b.sock"></server><disks><disk name="vda" backup="yes" type="file"` +
+		` exportname="vda" exportbitmap="virtkeep-vda"><scratch file="/scratch/vda.qcow2"></scratch></disk></disks>` +
+		`</domainbackup>`
+	if backup != wantBackup {
+		t.Errorf("backup XML:\n%s\nwant:\n%s", backup, wantBackup)
+	}
+
+	wantCheckpoint := `<domaincheckpoint><name>virtkeep-2</name><disks><disk name="vda" checkpoint="bitmap"></disk>` +
+		`</disks></domaincheckpoint>`
+	if checkpoint != wantCheckpoint {
+		t.Errorf("checkpoint XML:\n%s\nwant:\n%s", checkpoint, wantCheckpoint)
+	}
+
+	socket, err := parseBackupSocket(backup)
+	if err != nil || socket != request.Socket {
+		t.Errorf("parseBackupSocket() = %q, %v", socket, err)
+	}
+
+	request.Incremental = ""
+
+	backup, _, err = backupXML([]string{testDisk}, request)
+	if err != nil || strings.Contains(backup, "incremental") || strings.Contains(backup, "bitmap") {
+		t.Errorf("a full backup asks for an incremental: %s, %v", backup, err)
+	}
+}
+
+func TestForeignCheckpointsAreNeverDeleted(t *testing.T) {
+	t.Parallel()
+
+	// Without a connection, any call to libvirt would panic.
+	client := &Client{connection: nil, tpmDirectory: ""}
+
+	for _, name := range []string{"other", "", "Virtkeep-1"} {
+		err := client.DiscardCheckpoint(t.Context(), Domain{}, name)
+		if !errors.Is(err, ErrForeignCheckpoint) {
+			t.Errorf("DiscardCheckpoint(%q) = %v, want ErrForeignCheckpoint", name, err)
+		}
+	}
+}
+
+func TestHasCode(t *testing.T) {
+	t.Parallel()
+
+	err := fmt.Errorf("call: %w", libvirt.Error{Code: uint32(libvirt.ErrNoDomainBackup), Message: "none"})
+	if !hasCode(err, libvirt.ErrNoDomainBackup) || hasCode(err, libvirt.ErrCheckpointInconsistent) {
+		t.Error("the code of a wrapped error was not recognized")
+	}
+
+	if hasCode(errNoDisks, libvirt.ErrNoDomainBackup) || hasCode(nil, libvirt.ErrNoDomainBackup) {
+		t.Error("an error without a code was recognized")
+	}
+}
+
+func TestFormatVersion(t *testing.T) {
+	t.Parallel()
+
+	if got := formatVersion(12_006_003); got != "12.6.3" {
+		t.Errorf("formatVersion() = %q", got)
+	}
+}

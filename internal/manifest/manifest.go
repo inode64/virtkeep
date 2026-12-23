@@ -1,0 +1,186 @@
+// Package manifest describes the content of a snapshot, so that it can be verified and restored on its own.
+package manifest
+
+import (
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"io/fs"
+	"math"
+	"strings"
+	"time"
+	"uuid"
+
+	"github.com/inode64/virtkeep/internal/region"
+)
+
+const (
+	// Path is the location of the manifest inside a snapshot.
+	Path = "meta/manifest.json"
+	// DomainPath is the location of the domain definition inside a snapshot.
+	DomainPath = "meta/domain.xml"
+	// FirmwarePath is the location of the UEFI variables inside a snapshot.
+	FirmwarePath = "meta/nvram.fd"
+	// TPMPath is the directory of the state of the TPM inside a snapshot.
+	TPMPath = "meta/tpm"
+	// Root is the directory of the snapshot that contains all of them.
+	Root = "meta"
+	// Version is the format that this program writes and reads.
+	Version = 1
+)
+
+var (
+	errVersion = errors.New("unsupported manifest version")
+	errLayout  = errors.New("invalid disk layout in the manifest")
+	errNoDisk  = errors.New("the snapshot does not contain the disk")
+)
+
+// Manifest is stored in every snapshot.
+type Manifest struct {
+	Created    time.Time `json:"created"`
+	Domain     string    `json:"domain"`
+	Checkpoint string    `json:"checkpoint"`
+	Disks      []Disk    `json:"disks"`
+	Version    int       `json:"version"`
+	Run        uuid.UUID `json:"run"`
+	DomainUUID uuid.UUID `json:"domain_uuid"`
+	// Full tells how the data was read. Every snapshot is complete in both cases.
+	Full bool `json:"full"`
+}
+
+// Disk describes a disk of the snapshot.
+type Disk struct {
+	Name string `json:"name"`
+	// Absent lists the regions without a file, which contain zeros.
+	Absent     []Range `json:"absent"`
+	Size       uint64  `json:"size"`
+	RegionSize uint64  `json:"region_size"`
+}
+
+// Range is an inclusive range of regions.
+type Range struct {
+	First uint64 `json:"first"`
+	Last  uint64 `json:"last"`
+}
+
+// Encode returns the stored form of the manifest.
+func (m Manifest) Encode() ([]byte, error) {
+	data, err := json.Marshal(m)
+	if err != nil {
+		return nil, fmt.Errorf("encode the manifest: %w", err)
+	}
+
+	return data, nil
+}
+
+// Decode reads and validates a stored manifest.
+func Decode(data []byte) (Manifest, error) {
+	var header struct {
+		Version int `json:"version"`
+	}
+
+	err := json.Unmarshal(data, &header)
+	if err != nil {
+		return Manifest{}, fmt.Errorf("decode the manifest version: %w", err)
+	}
+
+	if header.Version != Version {
+		return Manifest{}, fmt.Errorf("%w: %d", errVersion, header.Version)
+	}
+
+	var decoded Manifest
+
+	err = json.Unmarshal(data, &decoded, json.RejectUnknownMembers(true))
+	if err != nil {
+		return Manifest{}, fmt.Errorf("decode the manifest: %w", err)
+	}
+
+	for _, disk := range decoded.Disks {
+		err = disk.validate()
+		if err != nil {
+			return Manifest{}, err
+		}
+	}
+
+	return decoded, nil
+}
+
+// Disk returns the description of a disk.
+func (m Manifest) Disk(name string) (Disk, error) {
+	for _, disk := range m.Disks {
+		if disk.Name == name {
+			return disk, nil
+		}
+	}
+
+	return Disk{}, fmt.Errorf("%w: %s", errNoDisk, name)
+}
+
+// NewDisk describes a disk whose present regions have a file.
+func NewDisk(name string, layout region.Layout, present region.Set) Disk {
+	disk := Disk{Name: name, Size: layout.DiskSize, RegionSize: layout.RegionSize, Absent: []Range{}}
+
+	for index := range layout.Count() {
+		if present.Has(index) {
+			continue
+		}
+
+		if last := len(disk.Absent) - 1; last >= 0 && disk.Absent[last].Last+1 == index {
+			disk.Absent[last].Last = index
+		} else {
+			disk.Absent = append(disk.Absent, Range{First: index, Last: index})
+		}
+	}
+
+	return disk
+}
+
+// Layout returns how the disk is divided.
+func (d Disk) Layout() region.Layout {
+	return region.Layout{DiskSize: d.Size, RegionSize: d.RegionSize}
+}
+
+// Present returns the number of regions that have a file.
+func (d Disk) Present() uint64 {
+	count := d.Layout().Count()
+	for _, absent := range d.Absent {
+		count -= absent.Last - absent.First + 1
+	}
+
+	return count
+}
+
+// IsAbsent reports whether a region has no file.
+func (d Disk) IsAbsent(index uint64) bool {
+	for _, absent := range d.Absent {
+		if index >= absent.First && index <= absent.Last {
+			return true
+		}
+	}
+
+	return false
+}
+
+func (d Disk) validate() error {
+	// The name becomes part of a file name when the disk is restored.
+	if !fs.ValidPath(d.Name) || d.Name == "." || strings.Contains(d.Name, "/") {
+		return fmt.Errorf("%w: name %q", errLayout, d.Name)
+	}
+
+	// File offsets are signed.
+	if d.Size == 0 || d.Size > math.MaxInt64 || d.RegionSize == 0 || d.RegionSize > math.MaxInt64 {
+		return fmt.Errorf("%w: %s", errLayout, d.Name)
+	}
+
+	var next uint64
+
+	for _, absent := range d.Absent {
+		if absent.First < next || absent.Last < absent.First || absent.Last >= d.Layout().Count() {
+			return fmt.Errorf("%w: absent regions of %s", errLayout, d.Name)
+		}
+
+		next = absent.Last + 1
+	}
+
+	return nil
+}

@@ -4,36 +4,35 @@ Una fase no termina sin `make check` correcto, pruebas automatizadas y evidencia
 
 ## Fase 0 — Validar el circuito completo
 
-Ya comprobado con los prototipos de `spikes/` (ver `RESTIC_DESIGN.md`, apartado 4): Restic reutiliza regiones que
-devuelven `EIO`, la escala equivalente a 1 TiB, la lectura de bitmaps con go-nbd, la detección de snapshots incompletos
-y la lectura de archivos de una copia sin restaurarla.
+Terminada el 2026-12-24. `make test-integration` arranca un libvirt propio sin root, y `make test-system` otro como root
+donde QEMU corre con otro usuario. Comprueban con discos reales:
 
-Pendiente, con una VM de laboratorio:
+- Criterios de aceptación 1, 2, 3, 5 y 6 de `SPEC.md`.
+- Criterio 4 en parte: muertes de virtkeep a lo largo de todo el flujo, de libvirt durante la captura y de QEMU entre dos
+  copias.
+- Criterio 7 en parte: un Linux con dos discos y UEFI, copiado mientras escribe, se restaura y arranca. Se hizo en el
+  mismo hipervisor, después de borrar la VM original.
+- Repositorio remoto con REST server, directo y con una copia local intermedia (`restic copy`).
+- Las versiones mínimas de [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md).
 
-- FULL e incremental con libvirt, `digitalocean/go-libvirt` y NBD.
-- Ciclo del checkpoint: éxito, fallo y fusión al borrar el nuevo.
-- Que cerrar el job con `DomainAbortJob` conserva el checkpoint nuevo.
-- Descartes (`TRIM`) y su efecto en el bitmap.
-- Qué ocurre cuando se llena el scratch.
-- Lectura de NVRAM y TPM.
-- Repositorio remoto con REST server, con staging y sin él.
-- `docs/COMPATIBILITY.md` con las versiones exactas y las mínimas propuestas.
+El código es el mínimo para eso: `version`, `doctor`, `backup` y `restore`, sin fichero de configuración y con lectura
+bajo demanda. **No usarlo todavía con VM de producción.**
 
-**Salida:** criterios de aceptación 1, 3 y 5 de `SPEC.md` demostrados con hashes.
+De `spikes/` quedan la prueba de escala y la navegación por archivos; se eliminan cuando sus fases tengan pruebas.
 
 ## Fase 1 — FULL utilizable
 
 - `virtkeep version`, `doctor`, `list`, `backup`, `snapshots`, `status` y `restore`.
 - Configuración en un único formato, logs y bloqueo por VM.
 - Captura, árbol de regiones, invocación de Restic y verificación.
-- XML, NVRAM y TPM.
+- Generar el XML de la VM restaurada con las rutas nuevas.
 - Repositorio primario local o remoto.
 
 **Salida:** criterios 1, 7 y 9.
 
 ## Fase 2 — Incrementales continuos
 
-- Checkpoints, reconciliación, staging y vigilancia del espacio.
+- Staging.
 - Freeze y thaw.
 - Límites de concurrencia.
 - Medición de rendimiento frente a virtnbdbackup, con la misma VM, los mismos cambios y el mismo destino: duración del
@@ -68,11 +67,11 @@ binario.
 
 | Decisión | Estado |
 | --- | --- |
-| Modelo de regiones frente a packs y deltas propios | Decidido; redactar el ADR con la evidencia |
-| Un solo binario, sin CGO | Decidido |
-| Sin base de datos ni estado local | Decidido |
+| Modelo de regiones frente a packs y deltas propios | [ADR 1](docs/adr/0001-modelo-de-regiones.md) |
+| Un solo binario, sin CGO | [ADR 2](docs/adr/0002-un-solo-binario-sin-cgo.md) |
+| Sin base de datos ni estado local | [ADR 3](docs/adr/0003-sin-estado-local.md) |
 | Tamaño de región por defecto | Inicial de 4 MiB; medir |
-| Límite y ubicación de scratch y staging | Pendiente |
-| Tratamiento de VM apagadas | Pendiente |
+| Límite y ubicación de scratch y staging | Reserva de 1 GiB para el scratch; staging pendiente |
+| Tratamiento de VM apagadas | Pendiente; arrancar en pausa funciona |
 | `restic mount` como fuente para navegar | Funciona en local; medir en remoto |
 | Montaje de los sistemas de ficheros del invitado | `guestmount` por defecto; validar |

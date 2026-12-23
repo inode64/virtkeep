@@ -7,6 +7,9 @@ run:
   timeout: 5m
   tests: true
   modules-download-mode: readonly
+  # The integration tests need a hypervisor to run, but not to be checked.
+  build-tags:
+    - integration
 
 linters:
   default: all

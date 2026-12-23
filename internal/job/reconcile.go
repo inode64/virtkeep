@@ -1,0 +1,159 @@
+package job
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/inode64/virtkeep/internal/hypervisor"
+	"github.com/inode64/virtkeep/internal/manifest"
+	"github.com/inode64/virtkeep/internal/region"
+	"github.com/inode64/virtkeep/internal/restic"
+)
+
+// parent is the confirmed backup that an incremental continues.
+type parent struct {
+	latest time.Time
+	// regions holds the modification time of the stored regions of each disk.
+	regions    map[string]map[uint64]time.Time
+	checkpoint string
+	snapshotID string
+	manifest   manifest.Manifest
+}
+
+// reconcile finds the newest checkpoint with a complete snapshot and removes the others. It returns errNoParent when
+// the next backup must be full.
+func (b *Backup) reconcile(ctx context.Context, domain hypervisor.Domain) (*parent, error) {
+	// The repository goes first: if it does not answer, no checkpoint is touched.
+	snapshots, err := b.Repository.Snapshots(ctx, productTag, domainTag+"="+domain.UUID.String())
+	if err != nil {
+		return nil, fmt.Errorf("list the snapshots of the domain: %w", err)
+	}
+
+	checkpoints, err := b.Hypervisor.Checkpoints(ctx, domain)
+	if err != nil {
+		return nil, fmt.Errorf("list the checkpoints: %w", err)
+	}
+
+	var base *parent
+
+	for _, checkpoint := range slices.Backward(checkpoints) {
+		if base == nil {
+			base, err = b.load(ctx, domain, checkpoint, snapshots)
+			if err == nil {
+				continue
+			}
+
+			if !errors.Is(err, errNoParent) {
+				return nil, err
+			}
+		}
+
+		b.Logger.InfoContext(ctx, "removing a checkpoint that is not needed", "checkpoint", checkpoint)
+
+		err = b.Hypervisor.DiscardCheckpoint(ctx, domain, checkpoint)
+		if err != nil {
+			return nil, fmt.Errorf("remove the checkpoint %s: %w", checkpoint, err)
+		}
+	}
+
+	if base == nil {
+		return nil, errNoParent
+	}
+
+	return base, nil
+}
+
+// load returns the backup of a checkpoint, or errNoParent if it is missing, incomplete or not comparable.
+func (b *Backup) load(
+	ctx context.Context, domain hypervisor.Domain, checkpoint string, snapshots []restic.Snapshot,
+) (*parent, error) {
+	run := strings.TrimPrefix(checkpoint, hypervisor.CheckpointPrefix)
+
+	position := slices.IndexFunc(snapshots, func(snapshot restic.Snapshot) bool {
+		return snapshot.Tag(runTag) == run && snapshot.Complete()
+	})
+	if position < 0 {
+		return nil, errNoParent
+	}
+
+	snapshot := snapshots[position]
+
+	files, description, err := b.contents(ctx, snapshot.ID)
+	if err != nil {
+		return nil, fmt.Errorf("inspect the snapshot %s: %w", snapshot.ID, err)
+	}
+
+	base := &parent{
+		checkpoint: checkpoint, snapshotID: snapshot.ID, manifest: description,
+		regions: make(map[string]map[uint64]time.Time), latest: time.Time{},
+	}
+	base.index(files)
+
+	if snapshot.Tag(restic.FilesTag) != strconv.Itoa(len(files)) || !b.comparable(domain, description) {
+		return nil, errNoParent
+	}
+
+	return base, nil
+}
+
+// contents reads both parts at the same time, because opening the repository takes longer than reading them.
+func (b *Backup) contents(ctx context.Context, snapshotID string) ([]restic.File, manifest.Manifest, error) {
+	var (
+		wait     sync.WaitGroup
+		files    []restic.File
+		filesErr error
+		encoded  bytes.Buffer
+	)
+
+	wait.Go(func() { files, filesErr = b.Repository.Files(ctx, snapshotID) })
+
+	dumpErr := b.Repository.Dump(ctx, snapshotID, "/"+manifest.Path, &encoded)
+
+	wait.Wait()
+
+	err := errors.Join(filesErr, dumpErr)
+	if err != nil {
+		return nil, manifest.Manifest{}, fmt.Errorf("read the snapshot: %w", err)
+	}
+
+	description, err := manifest.Decode(encoded.Bytes())
+	if err != nil {
+		return nil, manifest.Manifest{}, fmt.Errorf("read the manifest: %w", err)
+	}
+
+	return files, description, nil
+}
+
+// comparable reports whether the domain still has the disks of the snapshot.
+func (b *Backup) comparable(domain hypervisor.Domain, description manifest.Manifest) bool {
+	return slices.EqualFunc(domain.Disks, description.Disks, func(name string, disk manifest.Disk) bool {
+		return name == disk.Name && disk.RegionSize == b.RegionSize
+	})
+}
+
+func (p *parent) index(files []restic.File) {
+	for _, file := range files {
+		if file.ModTime.After(p.latest) {
+			p.latest = file.ModTime
+		}
+
+		disk, index, err := region.ParsePath(file.Path)
+		if err != nil {
+			// The files under meta are not regions.
+			continue
+		}
+
+		if p.regions[disk] == nil {
+			p.regions[disk] = make(map[uint64]time.Time)
+		}
+
+		p.regions[disk][index] = file.ModTime
+	}
+}

@@ -1,0 +1,277 @@
+package hypervisor
+
+import (
+	"cmp"
+	"encoding/xml"
+	"errors"
+	"fmt"
+	"os/user"
+	"path/filepath"
+	"strconv"
+	"strings"
+)
+
+var (
+	errNoDisks     = errors.New("no disk can be backed up")
+	errUnsupported = errors.New("only qcow2 disks are supported")
+	errFirmware    = errors.New("unsupported storage for the UEFI variables")
+	errOwner       = errors.New("cannot tell which user runs QEMU")
+)
+
+type domainXML struct {
+	XMLName  xml.Name        `xml:"domain"`
+	NVRAM    nvramXML        `xml:"os>nvram"`
+	VarStore varStoreXML     `xml:"os>varstore"`
+	Disks    []domainDiskXML `xml:"devices>disk"`
+	TPM      []tpmXML        `xml:"devices>tpm>backend"`
+	Labels   []labelXML      `xml:"seclabel"`
+}
+
+type nvramXML struct {
+	Path   string    `xml:",chardata"`
+	Type   string    `xml:"type,attr"`
+	Source sourceXML `xml:"source"`
+}
+
+type varStoreXML struct {
+	Path string `xml:"path,attr"`
+}
+
+type tpmXML struct {
+	Type   string    `xml:"type,attr"`
+	Source sourceXML `xml:"source"`
+}
+
+type sourceXML struct {
+	File string `xml:"file,attr"`
+	Path string `xml:"path,attr"`
+}
+
+type labelXML struct {
+	Model string `xml:"model,attr"`
+	Label string `xml:"label"`
+}
+
+type domainDiskXML struct {
+	ReadOnly *struct{} `xml:"readonly"`
+	Device   string    `xml:"device,attr"`
+	Driver   driverXML `xml:"driver"`
+	Target   targetXML `xml:"target"`
+}
+
+type driverXML struct {
+	Type string `xml:"type,attr"`
+}
+
+type targetXML struct {
+	Name string `xml:"dev,attr"`
+}
+
+type domainBackupXML struct {
+	XMLName     xml.Name        `xml:"domainbackup"`
+	Mode        string          `xml:"mode,attr"`
+	Incremental string          `xml:"incremental,omitempty"`
+	Server      serverXML       `xml:"server"`
+	Disks       []backupDiskXML `xml:"disks>disk"`
+}
+
+type serverXML struct {
+	Transport string `xml:"transport,attr"`
+	Socket    string `xml:"socket,attr"`
+}
+
+type backupDiskXML struct {
+	Scratch      *scratchXML `xml:"scratch"`
+	Name         string      `xml:"name,attr"`
+	Backup       string      `xml:"backup,attr"`
+	Type         string      `xml:"type,attr,omitempty"`
+	ExportName   string      `xml:"exportname,attr,omitempty"`
+	ExportBitmap string      `xml:"exportbitmap,attr,omitempty"`
+}
+
+type scratchXML struct {
+	File string `xml:"file,attr"`
+}
+
+type checkpointXML struct {
+	XMLName xml.Name            `xml:"domaincheckpoint"`
+	Name    string              `xml:"name"`
+	Disks   []checkpointDiskXML `xml:"disks>disk"`
+}
+
+type checkpointDiskXML struct {
+	Name       string `xml:"name,attr"`
+	Checkpoint string `xml:"checkpoint,attr"`
+}
+
+// parse fills the parts of the domain that come from its live definition.
+func (d *Domain) parse(tpmDirectory string) error {
+	var definition domainXML
+
+	err := xml.Unmarshal([]byte(d.XML), &definition)
+	if err != nil {
+		return fmt.Errorf("decode the domain definition: %w", err)
+	}
+
+	d.Disks, err = selectDisks(definition.Disks)
+	if err != nil {
+		return err
+	}
+
+	d.Firmware, err = selectFirmware(definition)
+	if err != nil {
+		return err
+	}
+
+	for _, tpm := range definition.TPM {
+		switch {
+		case tpm.Type != "emulator":
+			d.Omitted = append(d.Omitted, "the state of the TPM, because it is not emulated by libvirt")
+		case tpm.Source.Path != "":
+			d.TPM = tpm.Source.Path
+		default:
+			d.TPM = filepath.Join(tpmDirectory, d.UUID.String())
+		}
+	}
+
+	for _, label := range definition.Labels {
+		if label.Model != "dac" {
+			continue
+		}
+
+		d.Owner, err = parseOwner(label.Label)
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// selectDisks returns the disks to back up. A writable disk that cannot be backed up is an error, because skipping it
+// would produce an incomplete copy that looks complete.
+func selectDisks(devices []domainDiskXML) ([]string, error) {
+	var disks []string
+
+	for _, disk := range devices {
+		if (disk.Device != "" && disk.Device != "disk") || disk.ReadOnly != nil {
+			continue
+		}
+
+		if disk.Driver.Type != "qcow2" {
+			return nil, fmt.Errorf("%w: %s is %q", errUnsupported, disk.Target.Name, disk.Driver.Type)
+		}
+
+		disks = append(disks, disk.Target.Name)
+	}
+
+	if len(disks) == 0 {
+		return nil, errNoDisks
+	}
+
+	return disks, nil
+}
+
+func selectFirmware(definition domainXML) (string, error) {
+	if definition.NVRAM.Type != "" && definition.NVRAM.Type != "file" {
+		return "", fmt.Errorf("%w: %q", errFirmware, definition.NVRAM.Type)
+	}
+
+	return cmp.Or(
+		definition.NVRAM.Source.File, strings.TrimSpace(definition.NVRAM.Path), definition.VarStore.Path,
+	), nil
+}
+
+// parseOwner reads a label such as "+77:+77", where the sign means that the name is a number.
+func parseOwner(label string) (*Owner, error) {
+	userName, groupName, found := strings.Cut(label, ":")
+	if !found {
+		return nil, fmt.Errorf("%w: %q", errOwner, label)
+	}
+
+	uid, err := strconv.Atoi(strings.TrimPrefix(userName, "+"))
+	if err != nil {
+		account, lookupErr := user.Lookup(userName)
+		if lookupErr != nil {
+			return nil, fmt.Errorf("%w: %q: %w", errOwner, label, lookupErr)
+		}
+
+		uid, err = strconv.Atoi(account.Uid)
+	}
+
+	if err != nil {
+		return nil, fmt.Errorf("%w: %q: %w", errOwner, label, err)
+	}
+
+	gid, err := strconv.Atoi(strings.TrimPrefix(groupName, "+"))
+	if err != nil {
+		group, lookupErr := user.LookupGroup(groupName)
+		if lookupErr != nil {
+			return nil, fmt.Errorf("%w: %q: %w", errOwner, label, lookupErr)
+		}
+
+		gid, err = strconv.Atoi(group.Gid)
+	}
+
+	if err != nil {
+		return nil, fmt.Errorf("%w: %q: %w", errOwner, label, err)
+	}
+
+	return &Owner{UID: uid, GID: gid}, nil
+}
+
+func parseBackupSocket(description string) (string, error) {
+	var backup domainBackupXML
+
+	err := xml.Unmarshal([]byte(description), &backup)
+	if err != nil {
+		return "", fmt.Errorf("decode the running backup: %w", err)
+	}
+
+	return backup.Server.Socket, nil
+}
+
+// BitmapName returns the name under which a disk exports its dirty bitmap.
+func BitmapName(disk string) string {
+	return "virtkeep-" + disk
+}
+
+func backupXML(disks []string, request BackupRequest) (string, string, error) {
+	backup := domainBackupXML{
+		XMLName:     xml.Name{Space: "", Local: "domainbackup"},
+		Mode:        "pull",
+		Incremental: request.Incremental,
+		Server:      serverXML{Transport: "unix", Socket: request.Socket},
+		Disks:       make([]backupDiskXML, 0, len(disks)),
+	}
+	checkpoint := checkpointXML{
+		XMLName: xml.Name{Space: "", Local: "domaincheckpoint"},
+		Name:    request.Checkpoint,
+		Disks:   make([]checkpointDiskXML, 0, len(disks)),
+	}
+
+	for _, disk := range disks {
+		entry := backupDiskXML{
+			Name: disk, Backup: "yes", Type: "file", ExportName: disk, ExportBitmap: "",
+			Scratch: &scratchXML{File: filepath.Join(request.ScratchDirectory, disk+".qcow2")},
+		}
+		if request.Incremental != "" {
+			entry.ExportBitmap = BitmapName(disk)
+		}
+
+		backup.Disks = append(backup.Disks, entry)
+		checkpoint.Disks = append(checkpoint.Disks, checkpointDiskXML{Name: disk, Checkpoint: "bitmap"})
+	}
+
+	backupText, err := xml.Marshal(backup)
+	if err != nil {
+		return "", "", fmt.Errorf("encode the backup request: %w", err)
+	}
+
+	checkpointText, err := xml.Marshal(checkpoint)
+	if err != nil {
+		return "", "", fmt.Errorf("encode the checkpoint request: %w", err)
+	}
+
+	return string(backupText), string(checkpointText), nil
+}

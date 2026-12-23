@@ -1,0 +1,73 @@
+package job
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"testing/synctest"
+
+	"github.com/inode64/virtkeep/internal/hypervisor"
+)
+
+type closingHypervisor struct {
+	Hypervisor
+
+	closed int
+}
+
+func (h *closingHypervisor) EndBackup(ctx context.Context, _ hypervisor.Domain) error {
+	h.closed++
+
+	return ctx.Err() //nolint:wrapcheck // It only proves that the context is still valid.
+}
+
+func TestGuard(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]struct {
+		cause   error
+		reserve uint64
+		closed  int
+		cancel  bool
+	}{
+		"normal end": {cause: nil, reserve: 0, closed: 0, cancel: false},
+		"cancelled":  {cause: context.Canceled, reserve: 0, closed: 1, cancel: true},
+		"no space":   {cause: ErrScratch, reserve: 1 << 62, closed: 1, cancel: false},
+	}
+
+	for name, test := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			directory := t.TempDir()
+
+			synctest.Test(t, func(t *testing.T) {
+				backup, _ := testBackup(nil, nil)
+				machine := &closingHypervisor{Hypervisor: nil, closed: 0}
+				backup.Hypervisor, backup.ScratchReserve = machine, test.reserve
+
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+
+				guarded, release := backup.guard(ctx, testDomain(testDisk), directory)
+
+				if test.cancel {
+					cancel()
+				}
+
+				synctest.Sleep(2 * scratchPoll)
+
+				got := context.Cause(guarded)
+				if !errors.Is(got, test.cause) {
+					t.Errorf("cause = %v, want %v", got, test.cause)
+				}
+
+				release()
+
+				if machine.closed != test.closed {
+					t.Errorf("the job was closed %d times, want %d", machine.closed, test.closed)
+				}
+			})
+		})
+	}
+}

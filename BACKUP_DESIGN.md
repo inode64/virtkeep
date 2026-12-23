@@ -41,7 +41,11 @@ Reglas:
 
 - No crear el checkpoint en una llamada separada de `DomainBackupBegin`.
 - No borrar C1 hasta que el snapshot esté verificado. Borrarlo es lo que confirma la copia.
-- Al fallar, borrar C2 con la API normal, nunca con la opción de «solo metadatos», que no fusiona los cambios.
+- Al fallar, borrar C2 con la API normal, que fusiona sus cambios con C1. La opción de «solo metadatos» los pierde.
+- Excepción: si falta el bitmap, libvirt rechaza el borrado normal y hay que usar «solo metadatos». Los cambios ya
+  estaban perdidos, así que la copia siguiente es siempre un FULL.
+- `DomainAbortJob` cierra el job y conserva C2, pero responde antes de que QEMU termine. Esperar a que
+  `DomainBackupGetXMLDesc` diga que no hay job antes de tocar los checkpoints o empezar otra copia.
 - No tocar los bitmaps con `qemu-img` ni con QMP.
 - Nombrar los checkpoints `virtkeep-<uuid de ejecución>` y no borrar los que no tengan ese prefijo: pueden ser de otra
   herramienta.
@@ -70,18 +74,27 @@ El bitmap indica cuánto hay que leer **antes** de empezar, así que el modo por
 - Si las regiones modificadas caben en el límite de staging, se usa staging.
 - Si no caben, como suele pasar en un FULL grande, se lee bajo demanda.
 
+El staging no está hecho: por ahora siempre se lee bajo demanda.
+
 En ambos casos:
 
-- Comprobar el espacio libre antes de empezar y vigilarlo durante la captura.
-- Al llegar al umbral, abortar la copia: tiene prioridad que la VM siga funcionando.
-- Determinar en la Fase 0 qué hace QEMU si el scratch se llena (si falla la copia o la escritura del invitado). Hasta
-  saberlo, el umbral es obligatorio.
+- Comprobar el espacio libre antes de empezar y vigilarlo durante la captura. Se mira cada 200 ms.
+- Al llegar al umbral, abortar la copia: tiene prioridad que la VM siga funcionando. El job se cierra en ese momento,
+  sin esperar a que Restic termine.
+- El umbral (`-scratch-reserve`, 1 GiB) es obligatorio. Con el scratch lleno **falla la escritura del invitado**, no
+  la copia: recibe un error de E/S en cada bloque que necesite guardar su contenido antiguo. Al cerrar el job vuelve a
+  escribir con normalidad.
+- Limitar la duración de la copia (`-timeout`, 24 h). Si el servidor remoto desaparece, Restic no falla enseguida: en la
+  prueba tardó 14 minutos. Mientras tanto el job sigue abierto y el scratch crece.
+- El sistema de ficheros del scratch tiene que estar montado antes de arrancar la VM si el sistema no comparte los
+  montajes, como puede pasar sin systemd. QEMU tiene su propio espacio de montajes y no vería uno posterior: la copia
+  falla al empezar, sin consecuencias para la VM.
 
 ## 5. Cuándo hacer FULL
 
 - No hay checkpoint confirmado o no existe en libvirt.
 - El snapshot padre no está en el repositorio.
-- El bitmap falta o está marcado como inconsistente.
+- El bitmap falta o está marcado como inconsistente. libvirt responde con el error 109 al iniciar el backup.
 - El servidor NBD no ofrece el contexto del bitmap.
 - Ha cambiado el tamaño de un disco, su identidad o su cadena de backing files de un modo no validado.
 - La VM se ha restaurado o recreado.
@@ -103,8 +116,10 @@ bitmap no había marcado.
 El UUID de ejecución figura en el nombre del checkpoint y en las etiquetas del snapshot. Con eso basta para saber qué
 pasó, sin guardar nada más. Al empezar, con la VM bloqueada:
 
-1. Cerrar el job de backup si sigue abierto y es de virtkeep.
-2. Desmontar el árbol FUSE y borrar scratch y staging propios.
+1. Cerrar el job de backup si sigue abierto y es de virtkeep, que se reconoce por su socket NBD. Si es de otro programa,
+   terminar con error: un segundo backup esperaría unos 30 segundos antes de fallar.
+2. Desmontar el árbol FUSE y borrar scratch y staging propios. Un montaje huérfano se detecta porque su dispositivo es
+   distinto del de su directorio padre: no siempre da `ENOTCONN`, porque el núcleo responde con atributos en caché.
 3. Comparar los checkpoints de virtkeep en libvirt con sus snapshots:
 
 | Checkpoints | Snapshot del más reciente | Acción |
@@ -125,8 +140,8 @@ interrupción entre ambos no lo dé por bueno.
 
 libvirt responde «cannot perform disk backup for inactive domain». Opciones para un ADR:
 
-- **Arrancar en pausa** (`VIR_DOMAIN_START_PAUSED`) mientras dura la copia. Admite checkpoints, pero reserva la memoria
-  y los dispositivos de la VM.
+- **Arrancar en pausa** (`VIR_DOMAIN_START_PAUSED`) mientras dura la copia. Comprobado: continúa la serie de
+  incrementales y el bitmap sobrevive al apagado posterior. Reserva la memoria y los dispositivos de la VM.
 - **Leer el disco directamente** con `qemu-nbd` en solo lectura, si se puede garantizar que nadie arranca la VM mientras
   tanto.
 
@@ -140,22 +155,34 @@ estado del dominio.
 - Si el thaw falla, reintentar y registrar un error grave: el invitado puede estar bloqueado.
 
 La NVRAM y el TPM se leen justo después de iniciar el backup, así que no son estrictamente del mismo instante que los
-discos. Documentarlo en la ayuda.
+discos. Tampoco lo es la lectura de la propia NVRAM: si el firmware la está escribiendo, durante el arranque, la copia
+puede mezclar dos estados. Documentarlo en la ayuda.
 
 ## 9. Pruebas obligatorias
 
-- FULL y 30 incrementales, comparando con una imagen de referencia.
-- Escrituras y descartes (`TRIM`) antes, durante y después de la captura.
-- Dos discos escritos a la vez: ambos deben quedar en el mismo instante.
-- Matar virtkeep en cada paso del flujo.
-- Restic falla antes de guardar, guarda un snapshot parcial, o guarda bien y virtkeep muere antes de borrar el
+Las marcadas con ✔ están en `internal/integration` y se ejecutan con `make test-integration` y `make test-system`.
+
+- ✔ FULL y 30 incrementales, comparando con una imagen de referencia.
+- ✔ Escrituras antes, durante y después de la captura, y descartes (`TRIM`) entre copias.
+- Descartes durante la captura.
+- ✔ Dos discos escritos a la vez: ambos deben quedar en el mismo instante.
+- ✔ Matar virtkeep a lo largo de todo el flujo, con `SIGKILL` y con `SIGTERM`.
+- ✔ Restic falla antes de guardar, guarda un snapshot parcial, o guarda bien y virtkeep muere antes de borrar el
   checkpoint anterior.
-- Todas las filas de la tabla del apartado 6.
-- Dos ejecuciones simultáneas sobre la misma VM.
-- Repositorio remoto caído al empezar y a mitad de la subida.
-- Scratch y staging llenos.
-- QEMU terminado con `SIGKILL`: el bitmap inconsistente fuerza un FULL.
-- Cambio de tamaño, disco añadido, disco retirado, snapshot externo y block commit.
-- Checkpoints de otra herramienta en el mismo dominio.
-- VM apagada, en pausa y migrada.
+- ✔ Todas las filas de la tabla del apartado 6.
+- ✔ Dos ejecuciones simultáneas sobre la misma VM.
+- ✔ Repositorio remoto caído al empezar y a mitad de la subida.
+- ✔ Scratch a punto de llenarse mientras el invitado escribe: se abandona la copia y no falla ninguna escritura (solo
+  con `make test-system`).
+- Staging lleno.
+- ✔ libvirt terminado con `SIGKILL` durante la captura: QEMU sigue con el job y la copia siguiente lo cierra.
+- ✔ Un Linux real que no deja de escribir en dos discos. La VM restaurada arranca con su UEFI, y ella misma comprueba
+  sus sistemas de ficheros, las huellas de sus archivos y que los dos discos son del mismo instante (con
+  `VIRTKEEP_GUEST_IMAGE`).
+- ✔ QEMU terminado con `SIGKILL`: el bitmap inconsistente fuerza un FULL.
+- ✔ Cambio de tamaño.
+- Disco añadido, disco retirado, snapshot externo y block commit.
+- ✔ Checkpoints de otra herramienta en el mismo dominio.
+- ✔ VM apagada y en pausa.
+- VM migrada.
 - Agente ausente, freeze fallido y thaw fallido.

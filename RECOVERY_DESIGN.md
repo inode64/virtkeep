@@ -23,6 +23,10 @@ parser qcow2.
 
 ## 3. Restaurar una VM
 
+`virtkeep restore <snapshot> <directorio>` crea el directorio con `<disco>.raw`, `nvram.fd`, `tpm/`, `domain.xml` y
+`manifest.json`, y lo borra si algo falla. El XML es el original: todavía hay que cambiar a mano las rutas, el formato
+de los discos y, si la VM original sigue existiendo, el nombre, el UUID y las direcciones MAC. Falta:
+
 - Restaurar todos los discos del punto, la NVRAM y el estado del TPM.
 - Generar el XML con las rutas nuevas y mostrarlo. Definir el dominio solo si se pide.
 - Con otro nombre, generar un UUID y direcciones MAC nuevos, para poder probar la copia sin chocar con la original.

@@ -1,0 +1,127 @@
+package job
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+
+	"github.com/inode64/virtkeep/internal/hypervisor"
+	"github.com/inode64/virtkeep/internal/manifest"
+)
+
+// The variables of the largest known firmware take 64 MiB.
+const maxStateFile = 128 << 20
+
+var errStateFile = errors.New("unexpected file in the state of the domain")
+
+// stateFile is a small file that belongs to the machine but not to its disks.
+type stateFile struct {
+	name string
+	data []byte
+}
+
+// readState reads the UEFI variables and the TPM. They are not part of the instant that libvirt freezes, so they are
+// read as soon as the backup has started.
+func readState(domain hypervisor.Domain) ([]stateFile, error) {
+	files := []stateFile{{name: manifest.DomainPath, data: []byte(domain.XML)}}
+
+	if domain.Firmware != "" {
+		data, err := readStateFile(filepath.Dir(domain.Firmware), filepath.Base(domain.Firmware))
+		if err != nil {
+			return nil, fmt.Errorf("read the UEFI variables: %w", err)
+		}
+
+		files = append(files, stateFile{name: manifest.FirmwarePath, data: data})
+	}
+
+	if domain.TPM == "" {
+		return files, nil
+	}
+
+	names, directory, err := listTPM(domain.TPM)
+	if err != nil {
+		return nil, fmt.Errorf("list the state of the TPM: %w", err)
+	}
+
+	for _, name := range names {
+		data, err := readStateFile(directory, name)
+		if err != nil {
+			return nil, fmt.Errorf("read the state of the TPM: %w", err)
+		}
+
+		files = append(files, stateFile{name: path.Join(manifest.TPMPath, name), data: data})
+	}
+
+	return files, nil
+}
+
+// listTPM returns the state files and the directory that contains them.
+func listTPM(location string) ([]string, string, error) {
+	information, err := os.Stat(location)
+	if err != nil {
+		return nil, "", fmt.Errorf("inspect it: %w", err)
+	}
+
+	if information.Mode().IsRegular() {
+		return []string{filepath.Base(location)}, filepath.Dir(location), nil
+	}
+
+	var names []string
+
+	err = fs.WalkDir(os.DirFS(location), ".", func(name string, entry fs.DirEntry, err error) error {
+		// Hidden files are locks, and the ones that start with TMP are being written.
+		if err == nil && entry.Type().IsRegular() && !strings.HasPrefix(entry.Name(), ".") &&
+			!strings.HasPrefix(entry.Name(), "TMP") {
+			names = append(names, name)
+		}
+
+		return err
+	})
+	if err != nil {
+		return nil, "", fmt.Errorf("walk %s: %w", location, err)
+	}
+
+	return names, location, nil
+}
+
+// readStateFile does not leave the directory: QEMU can write there, and virtkeep can read files that QEMU cannot.
+func readStateFile(directory, name string) ([]byte, error) {
+	root, err := os.OpenRoot(directory)
+	if err != nil {
+		return nil, fmt.Errorf("open the directory: %w", err)
+	}
+
+	data, err := readRegular(root, name)
+
+	return data, errors.Join(err, root.Close())
+}
+
+func readRegular(root *os.Root, name string) ([]byte, error) {
+	information, err := root.Lstat(name)
+	if err != nil {
+		return nil, fmt.Errorf("inspect the file: %w", err)
+	}
+
+	if !information.Mode().IsRegular() || information.Size() > maxStateFile {
+		return nil, fmt.Errorf("%w: %s, %v, %d bytes", errStateFile, name, information.Mode(), information.Size())
+	}
+
+	file, err := root.Open(name)
+	if err != nil {
+		return nil, fmt.Errorf("open the file: %w", err)
+	}
+
+	data, err := io.ReadAll(io.LimitReader(file, maxStateFile))
+
+	err = errors.Join(err, file.Close())
+	if err != nil {
+		return nil, fmt.Errorf("read the file: %w", err)
+	}
+
+	return data, nil
+}

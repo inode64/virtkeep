@@ -7,7 +7,7 @@ reutiliza su contenido **sin abrirlo**. virtkeep aprovecha esa regla: presenta e
 ficheros, pero solo da contenido a los que han cambiado.
 
 ```text
-/
+/vm/
   meta/
     manifest.json
     domain.xml
@@ -20,6 +20,9 @@ ficheros, pero solo da contenido a los que han cambiado.
       …
     vdb/…
 ```
+
+- Todo cuelga de `vm/`, que es el punto de montaje (apartado 3). Los demás comandos lo quitan con la sintaxis
+  `<snapshot>:vm` de Restic.
 
 - El nombre del fichero es el índice de la región; el directorio agrupa 1024 regiones.
 - La fecha de modificación es la de la captura en la que la región cambió por última vez. Debe ser estrictamente
@@ -45,7 +48,7 @@ igualmente.
 ## 3. Invocación
 
 ```text
-cd <montaje> && restic backup . --json --no-scan --ignore-inode \
+cd <directorio de trabajo de la VM> && restic backup vm --json --no-scan --ignore-inode \
   --parent <snapshot confirmado> --host <hipervisor> \
   --tag virtkeep --tag vm=<uuid> --tag run=<uuid> --tag files=<n>
 ```
@@ -54,8 +57,10 @@ cd <montaje> && restic backup . --json --no-scan --ignore-inode \
   después si está incompleto.
 
 - En un FULL, usar `--force` en lugar de `--parent`: sin ninguno de los dos, Restic elige un padre por su cuenta.
-- Directorio de montaje fijo por VM y ruta relativa: la detección de cambios depende de la ruta y la retención agrupa
-  por ella.
+- Directorio fijo por VM y ruta relativa: la detección de cambios depende de la ruta y la retención agrupa por ella.
+- **No arrancar Restic dentro del montaje.** Go detiene un hilo hasta que el proceso nuevo ha cambiado de directorio. Si
+  ese directorio lo sirve el propio virtkeep y en ese momento empieza una recolección de basura, nadie puede responder y
+  todo queda bloqueado. `TestUploadDuringGarbageCollection` lo reproduce.
 - `--ignore-inode` porque los inodos de FUSE no son estables. La fecha de modificación se sigue comprobando.
 - `--no-scan` y caché de atributos larga en FUSE: sin ellas, recorrer los metadatos cuesta varias veces más.
 - Contraseña con `RESTIC_PASSWORD_FILE` o `RESTIC_PASSWORD_COMMAND`. No registrar el entorno ni las URL con
@@ -72,9 +77,9 @@ cd <montaje> && restic backup . --json --no-scan --ignore-inode \
 
 ## 4. Evidencia
 
-Prototipos del 2026-12-23 con Restic 0.20.0, QEMU 10.2.3, go-fuse 2.12.1 y go-nbd 0.4.0. Los de regiones, NBD y
-navegación se repiten con los scripts de [`spikes/`](spikes/README.md). Falta convertirlos en pruebas de integración y
-probar con libvirt en el circuito.
+Prototipos del 2026-12-23 con Restic 0.20.0, QEMU 10.2.3, go-fuse 2.12.1 y go-nbd 0.4.0. Los de regiones y
+navegación se repiten con los scripts de [`spikes/`](spikes/README.md). El circuito completo, con libvirt, se comprueba
+con `make test-integration`.
 
 | Prueba | Resultado |
 | --- | --- |
@@ -84,7 +89,8 @@ probar con libvirt en el circuito.
 | Sin padre, marcadores con `EIO` | Código 3 y snapshot incompleto |
 | 262.144 ficheros (1 TiB a 4 MiB), 1024 modificados y repartidos | 4,6 s; unos 11 MB de metadatos nuevos |
 | `restic ls --json` de esos 262.144 ficheros | 1,8 s |
-| go-nbd contra `qemu-nbd` con un bitmap | Rangos modificados y asignación correctos |
+| FULL y 30 incrementales de dos discos con libvirt, escribiendo durante cada captura | Discos idénticos |
+| Incremental sin cambios | Cero regiones leídas |
 | Etiqueta `files` frente al resumen del snapshot | 64 de 64 en FULL e incremental; 3 de 64 en uno incompleto |
 | `forget --keep-daily 1`, dos copias válidas y una incompleta después | **Conserva la incompleta, borra las válidas** |
 | `restic copy` a otro repositorio | Conserva las etiquetas y el resumen |
@@ -127,7 +133,8 @@ virtkeep se ejecuta siempre en el hipervisor; el repositorio puede estar en cual
 | rclone | Necesita otro binario |
 
 Límites de subida y bajada mediante las opciones de Restic. Si el remoto falla, la copia falla y el siguiente
-incremental recoge los cambios.
+incremental recoge los cambios. Restic no falla enseguida: con el servidor caído, `restic snapshots` 0.20.0 reintentó
+durante 14 minutos. El límite de tiempo lo pone virtkeep.
 
 **Compartir repositorio.** Varios hipervisores en el mismo repositorio deduplican entre sí, pero cualquiera con la
 contraseña puede leer las copias de los demás. Por defecto, un repositorio por hipervisor.

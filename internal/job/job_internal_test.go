@@ -1,0 +1,347 @@
+package job
+
+import (
+	"context"
+	"encoding/binary"
+	"errors"
+	"io"
+	"log/slog"
+	"math"
+	"slices"
+	"syscall"
+	"testing"
+	"time"
+	"uuid"
+
+	"github.com/inode64/virtkeep/internal/capture"
+	"github.com/inode64/virtkeep/internal/hypervisor"
+	"github.com/inode64/virtkeep/internal/manifest"
+	"github.com/inode64/virtkeep/internal/region"
+	"github.com/inode64/virtkeep/internal/regionfs"
+	"github.com/inode64/virtkeep/internal/restic"
+)
+
+const (
+	testRegion = 10
+	testSize   = 45
+	testDisk   = "vda"
+	older      = "virtkeep-1"
+	newer      = "virtkeep-2"
+)
+
+var errFake = errors.New("fake failure")
+
+// fakeHypervisor implements the calls that the reconciliation needs.
+type fakeHypervisor struct {
+	Hypervisor
+
+	checkpoints []string
+}
+
+func (h *fakeHypervisor) Checkpoints(context.Context, hypervisor.Domain) ([]string, error) {
+	return slices.Clone(h.checkpoints), nil
+}
+
+func (h *fakeHypervisor) DiscardCheckpoint(_ context.Context, _ hypervisor.Domain, name string) error {
+	h.checkpoints = slices.DeleteFunc(h.checkpoints, func(other string) bool { return other == name })
+
+	return nil
+}
+
+type fakeRepository struct {
+	Repository
+
+	err       error
+	manifest  []byte
+	snapshots []restic.Snapshot
+	files     []restic.File
+}
+
+func (r fakeRepository) Snapshots(context.Context, ...string) ([]restic.Snapshot, error) {
+	return r.snapshots, r.err
+}
+
+func (r fakeRepository) Files(context.Context, string) ([]restic.File, error) {
+	return r.files, nil
+}
+
+func (r fakeRepository) Dump(_ context.Context, _, _ string, output io.Writer) error {
+	_, err := output.Write(r.manifest)
+
+	return err //nolint:wrapcheck // The fake returns the error as it is.
+}
+
+type fakeDisk struct {
+	content capture.Map
+	size    uint64
+}
+
+func (d fakeDisk) Size() uint64 { return d.size }
+
+func (d fakeDisk) Map(context.Context) (capture.Map, error) { return d.content, nil }
+
+func (fakeDisk) ReadAt(buffer []byte, offset uint64) error {
+	binary.BigEndian.PutUint32(buffer, uint32(offset&math.MaxUint32))
+
+	return nil
+}
+
+func testDomain(disks ...string) hypervisor.Domain {
+	var domain hypervisor.Domain
+
+	domain.Name, domain.UUID, domain.Disks = "vm", uuid.New(), disks
+
+	return domain
+}
+
+func testSnapshot(run string, total int) restic.Snapshot {
+	return restic.Snapshot{
+		ID: "snapshot-" + run, Time: time.Unix(0, 0), Tags: []string{productTag, runTag + "=" + run, "files=2"},
+		Summary: restic.Summary{SnapshotID: "", New: 0, Changed: 0, Unmodified: 0, Total: total},
+	}
+}
+
+// testRepository contains the given snapshots, all with one region of vda and the manifest.
+func testRepository(t *testing.T, snapshots ...restic.Snapshot) fakeRepository {
+	t.Helper()
+
+	layout := region.Layout{DiskSize: testSize, RegionSize: testRegion}
+
+	data, err := manifest.Manifest{
+		Created: time.Unix(0, 0), Domain: "vm", Checkpoint: "", Version: manifest.Version,
+		Disks: []manifest.Disk{manifest.NewDisk(testDisk, layout, region.Set{3: {}})},
+		Run:   uuid.New(), DomainUUID: uuid.New(), Full: true,
+	}.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return fakeRepository{
+		Repository: nil, err: nil, manifest: data, snapshots: snapshots,
+		files: []restic.File{
+			{ModTime: time.Unix(100, 0), Path: "/" + region.Path(testDisk, 3), Size: testRegion},
+			{ModTime: time.Unix(200, 0), Path: "/" + manifest.Path, Size: uint64(len(data))},
+		},
+	}
+}
+
+func testBackup(checkpoints []string, repository Repository) (*Backup, *fakeHypervisor) {
+	machine := &fakeHypervisor{Hypervisor: nil, checkpoints: checkpoints}
+
+	return &Backup{
+		Hypervisor: machine, Repository: repository, Logger: slog.New(slog.DiscardHandler),
+		Directory: "", Host: "", RegionSize: testRegion, ScratchReserve: 0,
+	}, machine
+}
+
+func TestReconcile(t *testing.T) {
+	t.Parallel()
+
+	const complete, incomplete = 2, 1
+
+	cases := []struct {
+		name        string
+		parent      string
+		disk        string
+		checkpoints []string
+		remaining   []string
+		snapshots   []restic.Snapshot
+	}{
+		{name: "first run", parent: "", disk: testDisk, checkpoints: nil, remaining: nil, snapshots: nil},
+		{
+			name: "normal", parent: older, disk: testDisk, checkpoints: []string{older},
+			remaining: []string{older}, snapshots: []restic.Snapshot{testSnapshot("1", complete)},
+		},
+		{
+			name: "killed before the snapshot", parent: older, disk: testDisk,
+			checkpoints: []string{older, newer}, remaining: []string{older},
+			snapshots: []restic.Snapshot{testSnapshot("1", complete), testSnapshot("2", incomplete)},
+		},
+		{
+			name: "killed before the confirmation", parent: newer, disk: testDisk,
+			checkpoints: []string{older, newer}, remaining: []string{newer},
+			snapshots: []restic.Snapshot{testSnapshot("1", complete), testSnapshot("2", complete)},
+		},
+		{
+			name: "deleted snapshot", parent: "", disk: testDisk, checkpoints: []string{older}, remaining: nil,
+			snapshots: nil,
+		},
+		{
+			name: "other disks", parent: "", disk: "vdb", checkpoints: []string{older}, remaining: nil,
+			snapshots: []restic.Snapshot{testSnapshot("1", complete)},
+		},
+	}
+
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			backup, machine := testBackup(test.checkpoints, testRepository(t, test.snapshots...))
+
+			base, err := backup.reconcile(t.Context(), testDomain(test.disk))
+
+			got := ""
+			if base != nil {
+				got = base.checkpoint
+			}
+
+			if got != test.parent || errors.Is(err, errNoParent) != (test.parent == "") {
+				t.Errorf("parent = %q, %v, want %q", got, err, test.parent)
+			}
+
+			if !slices.Equal(machine.checkpoints, test.remaining) {
+				t.Errorf("checkpoints = %v, want %v", machine.checkpoints, test.remaining)
+			}
+		})
+	}
+}
+
+func TestReconcileKeepsCheckpointsWithoutRepository(t *testing.T) {
+	t.Parallel()
+
+	repository := testRepository(t)
+	repository.err = errFake
+	backup, machine := testBackup([]string{older}, repository)
+
+	_, err := backup.reconcile(t.Context(), testDomain(testDisk))
+	if !errors.Is(err, errFake) || len(machine.checkpoints) != 1 {
+		t.Errorf("error = %v with checkpoints %v, want both untouched", err, machine.checkpoints)
+	}
+}
+
+func TestPlanReusesOnlyStoredCleanRegions(t *testing.T) {
+	t.Parallel()
+
+	stored, created := time.Unix(100, 0), time.Unix(200, 0)
+	layout := region.Layout{DiskSize: testSize, RegionSize: testRegion}
+	base := &parent{
+		latest: stored, regions: map[string]map[uint64]time.Time{testDisk: {0: stored, 1: stored, 2: stored}},
+		checkpoint: "", snapshotID: "", manifest: manifest.Manifest{},
+	}
+	base.manifest.Disks = []manifest.Disk{manifest.NewDisk(testDisk, layout, region.Set{0: {}, 1: {}, 2: {}})}
+
+	source := fakeDisk{size: testSize, content: capture.Map{
+		// Region 0 is clean, 1 was written, 2 was discarded, 3 never had data and 4 is new.
+		Data:  []region.Extent{{Offset: 0, Length: 20}, {Offset: 40, Length: 5}},
+		Dirty: []region.Extent{{Offset: 15, Length: 1}, {Offset: 20, Length: 10}, {Offset: 40, Length: 5}},
+	}}
+
+	var tree plan
+
+	err := tree.addDisk(t.Context(), testDisk, source, base, testRegion, created)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if tree.read != 2 || len(tree.files) != 3 {
+		t.Fatalf("planned %d files with %d reads, want 3 and 2", len(tree.files), tree.read)
+	}
+
+	if file := tree.files[0]; file.Content != nil || !file.ModTime.Equal(stored) {
+		t.Errorf("the clean region would be read: %+v", file)
+	}
+
+	if file := tree.files[1]; file.Content == nil || !file.ModTime.Equal(created) {
+		t.Errorf("the written region would not be read: %+v", file)
+	}
+
+	content, err := tree.files[2].Content()
+	if err != nil || len(content) != 5 || content[3] != 40 {
+		t.Errorf("the last region = %v, %v, want 5 bytes from 40", content, err)
+	}
+
+	if got := tree.disks[0].Present(); got != 3 {
+		t.Errorf("the manifest has %d regions, want 3", got)
+	}
+
+	source.size++
+
+	err = tree.addDisk(t.Context(), testDisk, source, base, testRegion, created)
+	if !errors.Is(err, errLayoutChanged) {
+		t.Errorf("a resized disk gave %v, want errLayoutChanged", err)
+	}
+}
+
+func TestVerify(t *testing.T) {
+	t.Parallel()
+
+	tree := plan{files: make([]regionfs.File, 3), disks: nil, read: 1}
+
+	cases := []struct {
+		total, unmodified, read int
+		valid                   bool
+	}{
+		{total: 3, unmodified: 2, read: 1, valid: true},
+		{total: 2, unmodified: 2, read: 1, valid: false},
+		{total: 3, unmodified: 1, read: 1, valid: false},
+		{total: 3, unmodified: 2, read: 2, valid: false},
+	}
+
+	for index, test := range cases {
+		summary := restic.Summary{
+			SnapshotID: "", New: 0, Changed: 0, Unmodified: test.unmodified, Total: test.total,
+		}
+
+		err := verify(summary, tree, test.read)
+		if (err == nil) != test.valid {
+			t.Errorf("case %d: verify() = %v, want valid = %v", index, err, test.valid)
+		}
+	}
+}
+
+func TestWorkspaceHasOneOwner(t *testing.T) {
+	t.Parallel()
+
+	directory, domain, logger := t.TempDir(), testDomain(testDisk), slog.New(slog.DiscardHandler)
+
+	first, err := openWorkspace(directory, domain)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = openWorkspace(directory, domain)
+	if !errors.Is(err, ErrBusy) {
+		t.Errorf("the second owner got %v, want ErrBusy", err)
+	}
+
+	first.close(t.Context(), logger)
+
+	second, err := openWorkspace(directory, domain)
+	if err != nil {
+		t.Fatalf("the lock was not released: %v", err)
+	}
+
+	second.close(t.Context(), logger)
+}
+
+// TestLockIsReleasedWithCopies keeps a copy of the descriptor, as a process that is being started does until its exec.
+func TestLockIsReleasedWithCopies(t *testing.T) {
+	t.Parallel()
+
+	backup, _ := testBackup(nil, nil)
+	directory, domain := t.TempDir(), testDomain(testDisk)
+
+	first, err := openWorkspace(directory, domain)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	inherited, err := syscall.Dup(int(first.lock.Fd()))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	first.close(t.Context(), backup.Logger)
+
+	second, err := openWorkspace(directory, domain)
+	if err != nil {
+		t.Errorf("the lock is still held: %v", err)
+	} else {
+		second.close(t.Context(), backup.Logger)
+	}
+
+	err = syscall.Close(inherited)
+	if err != nil {
+		t.Error(err)
+	}
+}

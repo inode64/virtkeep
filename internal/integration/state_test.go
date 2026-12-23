@@ -1,0 +1,214 @@
+//go:build integration
+
+package integration_test
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/inode64/virtkeep/internal/hypervisor"
+	"github.com/inode64/virtkeep/internal/job"
+	"github.com/inode64/virtkeep/internal/recovery"
+	"github.com/inode64/virtkeep/internal/restic"
+)
+
+// TestWholeMachine checks that the UEFI variables and the TPM are stored and restored with the disks.
+func TestWholeMachine(t *testing.T) {
+	t.Parallel()
+
+	machine := newLabWith(t, parts{
+		attributes: " firmware='efi'", system: "", image: "", script: "", memory: 256,
+		devices: "<tpm model='tpm-crb'><backend type='emulator' version='2.0'/></tpm>",
+	})
+	machine.write("vdb", 7*regionSize, block, 4)
+	// The firmware changes its variables while it starts, and they are compared with the live file.
+	machine.command("virsh", "suspend", machine.name)
+
+	domain, err := machine.client.Domain(t.Context(), machine.name)
+	check(t, err)
+
+	result := machine.run(machine.backup())
+	restored := filepath.Join(t.TempDir(), "restored")
+	check(t, recovery.Machine(t.Context(), machine.repository, result.SnapshotID, restored))
+
+	for disk, want := range machine.digests() {
+		if fileDigest(t, filepath.Join(restored, disk+".raw")) != want {
+			t.Errorf("the restored %s differs from the disk", disk)
+		}
+	}
+
+	if got := readFile(t, filepath.Join(restored, "domain.xml")); string(got) != domain.XML {
+		t.Error("the restored definition differs")
+	}
+
+	if !bytes.Equal(readFile(t, filepath.Join(restored, "nvram.fd")), readFile(t, domain.Firmware)) {
+		t.Error("the restored UEFI variables differ")
+	}
+
+	const permanent = "tpm2/tpm2-00.permall"
+
+	got := readFile(t, filepath.Join(restored, "tpm", permanent))
+	if len(got) == 0 || !bytes.Equal(got, readFile(t, filepath.Join(domain.TPM, permanent))) {
+		t.Error("the restored TPM differs")
+	}
+}
+
+// TestKilledLibvirt kills the daemon during the capture. QEMU keeps the backup job, so the next run has to find it.
+func TestKilledLibvirt(t *testing.T) {
+	t.Parallel()
+
+	if isSystem() {
+		t.Skip("the system daemon is shared with the other tests")
+	}
+
+	machine, backup := prepared(t)
+	killed := *backup
+	killed.Hypervisor = writingHypervisor{Hypervisor: machine.client, write: func() {
+		pid := machine.signal(filepath.Join(machine.runtime, "virtqemud.pid"), syscall.SIGKILL)
+		for syscall.Kill(pid, 0) == nil {
+			time.Sleep(pollPeriod)
+		}
+	}}
+
+	_, err := killed.Run(t.Context(), machine.name)
+	if !errors.Is(err, hypervisor.ErrDisconnected) {
+		t.Fatalf("error = %v, want ErrDisconnected", err)
+	}
+
+	// virsh starts the daemon again.
+	machine.command("virsh", "domstate", machine.name)
+
+	err = machine.client.Close()
+	if err != nil {
+		t.Logf("the old connection reported: %v", err)
+	}
+
+	machine.connect()
+	machine.write("vda", 3*regionSize, block, 3)
+	requireIncremental(machine, machine.backup(), 2)
+}
+
+func TestScratchReserveIsCheckedBeforeStarting(t *testing.T) {
+	t.Parallel()
+
+	machine, backup := prepared(t)
+	huge := *backup
+	huge.ScratchReserve = 1 << 62
+
+	_, err := huge.Run(t.Context(), machine.name)
+	if !errors.Is(err, job.ErrScratch) {
+		t.Fatalf("error = %v, want ErrScratch", err)
+	}
+
+	requireIncremental(machine, backup, 1)
+}
+
+// TestCancelledBackupClosesTheJob checks that the job does not stay open while restic is still stopping.
+func TestCancelledBackupClosesTheJob(t *testing.T) {
+	t.Parallel()
+
+	machine, backup := prepared(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancelled := *backup
+	cancelled.Repository = failingRepository{
+		Repository: machine.repository,
+		backup: func(context.Context, restic.BackupRequest) (restic.Summary, error) {
+			cancel()
+			machine.waitNoJob() //nolint:contextcheck // The context of the backup has just been cancelled.
+
+			return restic.Summary{}, errInjected
+		},
+	}
+
+	_, err := cancelled.Run(ctx, machine.name)
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("error = %v, want context.Canceled", err)
+	}
+
+	requireIncremental(machine, backup, 1)
+}
+
+// TestScratchFillsUp writes to the disk during the capture until a small file system runs out of its reserve. No write
+// of the guest may fail: the content of the next backup proves it.
+func TestScratchFillsUp(t *testing.T) {
+	t.Parallel()
+
+	if !isSystem() {
+		t.Skip("only root can mount a small file system for the scratch files")
+	}
+
+	const (
+		used    = 60
+		total   = "size=64m,mode=711"
+		reserve = 24 << 20
+	)
+
+	machine := newLab(t)
+	backup := machine.backup()
+	backup.ScratchReserve = reserve
+
+	check(t, os.Mkdir(backup.Directory, 0o700))
+	check(t, syscall.Mount("scratch", backup.Directory, "tmpfs", 0, total))
+	t.Cleanup(func() { check(t, syscall.Unmount(backup.Directory, 0)) })
+
+	machine.write("vda", 0, used*regionSize, 1)
+	machine.run(backup)
+
+	filling := *backup
+	filling.Repository = failingRepository{
+		Repository: machine.repository,
+		backup: func(ctx context.Context, _ restic.BackupRequest) (restic.Summary, error) {
+			for region := range used {
+				machine.write("vda", region*regionSize, regionSize, 2) //nolint:contextcheck // The guest does not stop.
+
+				if ctx.Err() != nil {
+					break
+				}
+			}
+
+			// The guest can write everything before the next look at the free space.
+			select {
+			case <-ctx.Done():
+				return restic.Summary{}, context.Cause(ctx)
+			case <-time.After(stopLimit):
+				return restic.Summary{}, errInjected
+			}
+		},
+	}
+
+	_, err := filling.Run(t.Context(), machine.name)
+	if !errors.Is(err, job.ErrScratch) {
+		t.Fatalf("error = %v, want ErrScratch", err)
+	}
+
+	result := machine.run(backup)
+	if result.Full {
+		t.Error("the backup after abandoning one must be incremental")
+	}
+
+	machine.verify(t, result.SnapshotID, machine.digests())
+}
+
+func (l *lab) waitNoJob() {
+	l.t.Helper()
+
+	domain, err := l.client.Domain(l.t.Context(), l.name)
+	check(l.t, err)
+
+	for deadline := time.Now().Add(readyLimit); time.Now().Before(deadline); time.Sleep(pollPeriod) {
+		socket, err := l.client.ActiveBackup(l.t.Context(), domain)
+		check(l.t, err)
+
+		if socket == "" {
+			return
+		}
+	}
+
+	l.t.Error("the backup job is still open")
+}

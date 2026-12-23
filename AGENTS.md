@@ -23,6 +23,7 @@
 ## Reglas que protegen los datos
 
 - Una región sin cambios debe devolver siempre `EIO`. Nunca ceros ni un fichero disperso.
+- No arranques Restic con el directorio de trabajo dentro del árbol FUSE: puede bloquear el proceso entero.
 - Pasa siempre `--parent` en un incremental y `--force` en un FULL.
 - Un código 3 de Restic es un fallo, aunque haya creado un snapshot.
 - Crea el checkpoint en la misma llamada que inicia el backup.
@@ -36,6 +37,10 @@
 ## Calidad
 
 - `make check` debe pasar antes de dar una tarea por terminada. `make fmt` corrige el formato.
+- Ejecuta también `make test-integration` si el cambio afecta a la captura, el árbol, Restic, los checkpoints o la
+  restauración, y `make test-system` si afecta además a permisos, al directorio de trabajo o al scratch.
+- Las pruebas de integración corren en paralelo y el detector de carreras multiplica su memoria: compara los discos por
+  su huella, sin guardar copias, y no lances más de dos suites a la vez.
 - No desactives linters, amplíes exclusiones ni subas umbrales para que pase un cambio. Un `nolint` necesita el linter
   concreto y una explicación.
 - Se puede usar cualquier librería que compile sin CGO y tenga una licencia compatible con Apache-2.0. `.golangci.yml`

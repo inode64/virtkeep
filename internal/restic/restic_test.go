@@ -1,0 +1,166 @@
+package restic_test
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/inode64/virtkeep/internal/restic"
+)
+
+const report = `{"message_type":"status","percent_done":0.5}
+{"message_type":"summary","files_new":1,"files_changed":2,"files_unmodified":3,"total_files_processed":6,` +
+	`"snapshot_id":"abc"}
+`
+
+// fake returns a repository whose command prints a fixed output and records its arguments.
+func fake(t *testing.T, output, script string) (*restic.Repository, func() []string) {
+	t.Helper()
+
+	directory := t.TempDir()
+	binary := filepath.Join(directory, "restic")
+	files := map[string]string{
+		binary: "#!/bin/sh\nprintf '%s\\n' \"$@\" >\"$0.arguments\"\ncat \"$0.output\"\n" + script,
+		filepath.Join(directory, "restic.output"): output,
+	}
+
+	for path, content := range files {
+		err := os.WriteFile(path, []byte(content), 0o700) //nolint:gosec // The test has to run this script.
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	return restic.New(binary, os.Environ()), func() []string {
+		content, err := os.ReadFile(binary + ".arguments") //nolint:gosec // The path is inside the test directory.
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return strings.Fields(string(content))
+	}
+}
+
+func request(t *testing.T, parent string) restic.BackupRequest {
+	t.Helper()
+
+	return restic.BackupRequest{Directory: t.TempDir(), Host: "host", Parent: parent, Tags: []string{"files=6"}}
+}
+
+func TestBackupArguments(t *testing.T) {
+	t.Parallel()
+
+	repository, arguments := fake(t, report, "")
+
+	summary, err := repository.Backup(t.Context(), request(t, "parent"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := restic.Summary{SnapshotID: "abc", New: 1, Changed: 2, Unmodified: 3, Total: 6}
+	if summary != want {
+		t.Errorf("summary = %+v, want %+v", summary, want)
+	}
+
+	got := strings.Join(arguments(), " ")
+	if !strings.Contains(got, "--parent parent") || strings.Contains(got, "--force") {
+		t.Errorf("incremental arguments: %s", got)
+	}
+
+	_, err = repository.Backup(t.Context(), request(t, ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := arguments(); !slices.Contains(got, "--force") || slices.Contains(got, "--parent") {
+		t.Errorf("full arguments: %s", got)
+	}
+}
+
+func TestIncompleteBackupIsAnError(t *testing.T) {
+	t.Parallel()
+
+	repository, _ := fake(t, report, "echo 'cannot read' >&2\nexit 3\n")
+
+	summary, err := repository.Backup(t.Context(), request(t, ""))
+	if !errors.Is(err, restic.ErrIncomplete) || !strings.Contains(err.Error(), "cannot read") {
+		t.Errorf("error = %v, want ErrIncomplete with the diagnostics", err)
+	}
+
+	if summary.SnapshotID != "abc" {
+		t.Errorf("the unusable snapshot is not identified: %+v", summary)
+	}
+}
+
+func TestBackupWithoutSummaryIsAnError(t *testing.T) {
+	t.Parallel()
+
+	for _, output := range []string{"", `{"message_type":"status"}`, "not json"} {
+		repository, _ := fake(t, output, "")
+
+		_, err := repository.Backup(t.Context(), request(t, ""))
+		if err == nil {
+			t.Errorf("output %q was accepted", output)
+		}
+	}
+}
+
+func TestSnapshots(t *testing.T) {
+	t.Parallel()
+
+	repository, arguments := fake(t, `[
+		{"id":"a","tags":["virtkeep","run=1","files=6"],"summary":{"total_files_processed":6}},
+		{"id":"b","tags":["virtkeep","run=2","files=6"],"summary":{"total_files_processed":5}},
+		{"id":"c","tags":["virtkeep","run=3"],"summary":{"total_files_processed":0}},
+		{"id":"d","tags":["virtkeep","run=4","files=6"]}
+	]`, "")
+
+	snapshots, err := repository.Snapshots(t.Context(), "virtkeep", "vm=1")
+	if err != nil || len(snapshots) != 4 {
+		t.Fatalf("Snapshots() = %v, %v, want 4", snapshots, err)
+	}
+
+	if !slices.Contains(arguments(), "virtkeep,vm=1") {
+		t.Errorf("arguments = %v, want both tags required", arguments())
+	}
+
+	for index, complete := range []bool{true, false, false, false} {
+		if got := snapshots[index].Complete(); got != complete {
+			t.Errorf("snapshot %s: Complete() = %v, want %v", snapshots[index].ID, got, complete)
+		}
+	}
+
+	if got := snapshots[1].Tag("run"); got != "2" {
+		t.Errorf("Tag(run) = %q, want 2", got)
+	}
+}
+
+func TestFilesSkipsOtherEntries(t *testing.T) {
+	t.Parallel()
+
+	repository, _ := fake(t, `{"struct_type":"snapshot","id":"a"}
+{"struct_type":"node","type":"dir","path":"/disks"}
+{"struct_type":"node","type":"file","path":"/disks/x","size":7,"mtime":"2026-01-02T03:04:05.000000006Z"}
+`, "")
+
+	files, err := repository.Files(t.Context(), "a")
+	if err != nil || len(files) != 1 {
+		t.Fatalf("Files() = %v, %v, want one file", files, err)
+	}
+
+	if got := files[0]; got.Path != "/disks/x" || got.Size != 7 || got.ModTime.Nanosecond() != 6 {
+		t.Errorf("Files() = %+v", got)
+	}
+}
+
+func TestForgetNothingRunsNothing(t *testing.T) {
+	t.Parallel()
+
+	err := restic.New("/nonexistent", nil).Forget(t.Context())
+	if err != nil {
+		t.Errorf("Forget() without snapshots = %v", err)
+	}
+}

@@ -91,8 +91,8 @@ Restauración y navegación por archivos (ver `RECOVERY_DESIGN.md`).
 7. Copiar el XML, la NVRAM y el estado del TPM.
 8. Conectar por NBD, consultar asignación y bitmap, y calcular las regiones que hay que leer.
 9. Con staging: leer las regiones a disco local y cerrar el job. Sin staging: se leerán bajo demanda.
-10. Montar el árbol y ejecutar `restic backup` con el snapshot confirmado como padre.
-11. Desmontar y cerrar el job de libvirt si sigue abierto.
+10. Montar el árbol y ejecutar `restic backup`, desde fuera del montaje, con el snapshot confirmado como padre.
+11. Desmontar, cerrar el job de libvirt si sigue abierto y esperar a que termine.
 12. Verificar el snapshot (`RESTIC_DESIGN.md`, apartado 5).
 13. Borrar el checkpoint anterior: este es el paso que confirma la copia.
 14. Liberar el bloqueo.
@@ -124,8 +124,11 @@ internal/
   capture/             # NBD, mapa de bloques, staging
   config/
   hypervisor/          # go-libvirt
+  integration/         # pruebas con libvirt, QEMU, FUSE y Restic reales
   job/                 # flujo, bloqueo y reconciliación
+  manifest/            # descripción de un snapshot
   recovery/
+  region/              # división de un disco en regiones
   regionfs/            # FUSE
   restic/
 docs/
@@ -139,27 +142,8 @@ Módulo: `github.com/inode64/virtkeep`. No crear `pkg/` ni directorios vacíos p
 
 ## 7. Interfaces
 
-Solo en las fronteras que las pruebas necesitan sustituir. Orientativas:
-
-```go
-type Hypervisor interface {
-    Domains(ctx context.Context) ([]Domain, error)
-    BeginBackup(ctx context.Context, req BackupRequest) (Backup, error)
-    EndBackup(ctx context.Context, domain uuid.UUID) error
-    DeleteCheckpoint(ctx context.Context, domain uuid.UUID, name string) error
-}
-
-type BlockSource interface {
-    io.ReaderAt
-    Extents(ctx context.Context) (iter.Seq2[Extent, error], error)
-}
-
-type Repository interface {
-    Backup(ctx context.Context, req SnapshotRequest) (Snapshot, error)
-    Files(ctx context.Context, snapshotID string) (iter.Seq2[File, error], error)
-    Forget(ctx context.Context, snapshotIDs ...string) error
-}
-```
+Solo en las fronteras que las pruebas necesitan sustituir, y declaradas por quien las usa: `Hypervisor` y `Repository` en
+`internal/job`, y otra `Repository`, con lo mínimo para leer, en `internal/recovery`.
 
 ## 8. Seguridad
 

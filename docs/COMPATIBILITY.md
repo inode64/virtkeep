@@ -1,0 +1,53 @@
+# Compatibilidad
+
+## Versiones probadas
+
+Las pruebas de integración pasan con estas dos combinaciones, comprobadas el 2026-12-24:
+
+| Componente | Mínima | Actual |
+| --- | --- | --- |
+| libvirt | 7.6.0 | 12.6.0 |
+| QEMU | 6.1.0 | 10.2.3 |
+| Restic | 0.17.0 | 0.20.0 |
+| fusermount3 | 3.10.5 | 3.18.3 |
+| rest-server | 0.15.0 | 0.15.0 |
+
+En las dos: `virtqemud` con `qemu:///session`, y con `qemu:///system` como root y QEMU en otro usuario; Linux 7.3.10,
+x86-64; y Alpine Linux 3.25.1 con UEFI como invitado. La mínima se probó con los paquetes de Fedora 35, pero con
+ese mismo núcleo.
+
+Las versiones de Go y de las librerías están en `go.mod`.
+
+Sin comprobar: el demonio único `libvirtd`, núcleos antiguos, SELinux y AppArmor, invitados Windows, el agente invitado,
+discos con cadena de backing files y otras arquitecturas.
+
+## Mínimos
+
+| Componente | Mínimo | Motivo |
+| --- | --- | --- |
+| libvirt | 7.6.0 | Primera versión con copias incrementales mediante `virDomainBackupBegin` |
+| QEMU | 6.1 | La que exige libvirt 7.6.0 para esa función |
+| Restic | 0.17.0 | Resumen dentro del snapshot; la sintaxis `<snapshot>:<carpeta>` es de la 0.16.0 |
+
+## Discos
+
+| Tipo | Estado |
+| --- | --- |
+| qcow2 | Admitido |
+| raw, LVM y otros formatos | La copia se rechaza con un error; no se omite el disco en silencio |
+| CD-ROM, disquete y discos de solo lectura | No se copian |
+
+## Comportamiento comprobado de libvirt y QEMU
+
+| Situación | Resultado |
+| --- | --- |
+| `DomainAbortJob` durante una copia | Cierra el job, borra el scratch y conserva el checkpoint nuevo |
+| Borrar el checkpoint nuevo | Sus cambios pasan al anterior |
+| `TRIM` del invitado | Marca el rango como modificado; se lee como cero |
+| Apagado ordenado | Conserva el bitmap |
+| `SIGKILL` a QEMU | Se pierde el bitmap; solo se puede borrar el checkpoint con «solo metadatos» |
+| Reiniciar `virtqemud` con una copia en curso | El job y el export NBD siguen activos |
+| Segunda copia simultánea del mismo dominio | Espera unos 30 segundos y falla |
+| Scratch lleno | Falla la escritura del invitado; la copia sigue siendo coherente |
+| Dominio apagado | No admite copias; arrancado en pausa, sí |
+| Cambiar el tamaño de un disco con checkpoints | Permitido; virtkeep hace un FULL |
