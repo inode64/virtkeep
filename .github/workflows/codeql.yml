@@ -18,6 +18,8 @@ concurrency:
 jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
+    # A private repository cannot publish the alerts without GitHub Code Security.
+    if: github.event.repository.private == false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:

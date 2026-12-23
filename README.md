@@ -83,10 +83,10 @@ make test-system         # las mismas como root, con QEMU en otro usuario; AS_RO
 Con `VIRTKEEP_GUEST_IMAGE=<imagen qcow2>` se añade una prueba con un sistema operativo real. Sirve una imagen
 «cloudinit» de Alpine Linux; necesita también `mkisofs`.
 
-`make tools` necesita Go, Python 3 y npm. Las mismas comprobaciones se ejecutan en GitHub Actions, junto con CodeQL.
-Las pruebas de integración no se ejecutan allí: necesitan KVM, QEMU, libvirt, FUSE y Restic. `make test-system` no toca
-el libvirt del equipo: usa uno propio, con ficheros y dispositivos privados. Las versiones probadas están en
-[`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md).
+`make tools` necesita Go, Python 3 y npm. Las mismas comprobaciones se ejecutan en GitHub Actions, junto con CodeQL
+cuando el repositorio es público. Las pruebas de integración no se ejecutan allí: necesitan KVM, QEMU, libvirt, FUSE y
+Restic. `make test-system` no toca el libvirt del equipo: usa uno propio, con ficheros y dispositivos privados. Las
+versiones probadas están en [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md).
 
 ## Licencia
 
