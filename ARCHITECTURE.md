@@ -1,0 +1,169 @@
+# Arquitectura de virtkeep
+
+## 1. Principios
+
+1. libvirt y QEMU determinan qué bloques han cambiado.
+2. Restic almacena, cifra, deduplica, replica y aplica la retención. virtkeep no duplica nada de eso.
+3. Cada snapshot es completo. No hay cadenas, deltas ni recolección de objetos propia; consolidar es borrar snapshots.
+4. No depender de APIs internas ni del formato privado de Restic.
+5. Un solo binario, sin CGO. Una dependencia nueva debe respetarlo.
+6. Sin base de datos. libvirt sabe qué checkpoints hay y el repositorio sabe qué copias son válidas; el UUID de
+   ejecución une ambos.
+
+## 2. Vista general
+
+```text
+┌───────────────────────── hipervisor ─────────────────────────┐
+│ libvirt ◄── socket Unix ──┐                                  │
+│                           │                                  │
+│ QEMU ── NBD, socket Unix ─► virtkeep ── FUSE ──► restic ─────┼──► repositorio
+│                              (regiones, solo lectura)        │    local o remoto
+└──────────────────────────────────────────────────────────────┘
+```
+
+virtkeep se ejecuta como root en el hipervisor: necesita los sockets de libvirt y QEMU, la NVRAM, el estado del TPM y
+montar FUSE.
+
+## 3. Componentes
+
+### CLI
+
+Único punto de entrada. Las copias continuas las lanza cron o un timer del sistema: cada ejecución hace un incremental
+de las VM configuradas y termina. Si más adelante hay un modo servicio, será un subcomando del mismo binario.
+
+| Comando | Función |
+| --- | --- |
+| `backup` | FULL o incremental, según corresponda |
+| `consolidate` | Aplicar la retención y liberar espacio, solo sobre el repositorio |
+| `snapshots`, `status` | Listar puntos y comprobar la antigüedad de las copias |
+| `browse` | Navegar por los archivos de un punto |
+| `restore` | Recuperar discos o la VM |
+| `replicate` | Copiar a los repositorios secundarios lo que les falte |
+| `verify`, `doctor` | Comprobar copias y entorno |
+
+### Hipervisor (`internal/hypervisor`)
+
+Adaptador sobre `digitalocean/go-libvirt`, que habla el protocolo RPC de libvirt sin `libvirt.so`. Se encarga de:
+
+- Descubrir dominios, discos y capacidades.
+- Iniciar y cerrar el backup (`DomainBackupBegin`, `DomainBackupGetXMLDesc`, `DomainAbortJob`).
+- Gestionar checkpoints (`DomainListAllCheckpoints`, `DomainCheckpointDelete`).
+- Coordinar freeze y thaw (`DomainFsfreeze`, `DomainFsthaw`).
+- Leer el XML, la NVRAM y el estado del TPM.
+
+La ruta del socket es configurable: cambia entre `libvirtd` y los demonios modulares (`virtqemud`).
+
+### Captura (`internal/capture`)
+
+Cliente NBD sobre `digitalocean/go-nbd`. NBD no es un flujo: el cliente consulta el estado de los bloques y lee los
+rangos que quiere.
+
+- `base:allocation` indica qué zonas no están asignadas y se leen como cero.
+- `qemu:dirty-bitmap:<nombre>` indica qué bloques han cambiado desde el checkpoint.
+- El export muestra el disco **completo** en el instante de la captura, así que también se puede leer la parte no
+  modificada de una región.
+
+Si el servidor no ofrece el contexto del bitmap, no se continúa como incremental.
+
+### Árbol de regiones (`internal/regionfs`)
+
+Sistema de ficheros FUSE de solo lectura con una entrada por región. Leer una región modificada devuelve datos; leer una
+sin cambios devuelve **siempre** `EIO`, también a root.
+
+### Almacén (`internal/restic`)
+
+Ejecuta `restic` con argumentos separados, salida JSON, cancelación y códigos de salida interpretados.
+
+### Recuperación (`internal/recovery`)
+
+Restauración y navegación por archivos (ver `RECOVERY_DESIGN.md`).
+
+## 4. Flujo de backup de una VM
+
+1. Adquirir el bloqueo de la VM (`flock`). Si está ocupado, omitir esta VM.
+2. Consultar los checkpoints en libvirt y los snapshots en el repositorio, y reconciliarlos (`BACKUP_DESIGN.md`,
+   apartado 6). Si el repositorio no responde, terminar sin tocar la VM.
+3. Decidir FULL o incremental y comprobar el espacio de scratch y staging.
+4. Congelar los sistemas de ficheros si la política lo pide.
+5. Llamar **una vez** a `DomainBackupBegin` con el XML del backup y el del checkpoint nuevo: ambos quedan en el mismo
+   instante.
+6. Descongelar inmediatamente, también si el paso 5 falla.
+7. Copiar el XML, la NVRAM y el estado del TPM.
+8. Conectar por NBD, consultar asignación y bitmap, y calcular las regiones que hay que leer.
+9. Con staging: leer las regiones a disco local y cerrar el job. Sin staging: se leerán bajo demanda.
+10. Montar el árbol y ejecutar `restic backup` con el snapshot confirmado como padre.
+11. Desmontar y cerrar el job de libvirt si sigue abierto.
+12. Verificar el snapshot (`RESTIC_DESIGN.md`, apartado 5).
+13. Borrar el checkpoint anterior: este es el paso que confirma la copia.
+14. Liberar el bloqueo.
+
+Si algo falla entre los pasos 5 y 12, se borra el checkpoint **nuevo**: libvirt fusiona sus cambios con el anterior y el
+siguiente incremental los recoge.
+
+## 5. Estado
+
+No se guarda ninguno. Cada dato tiene un único origen:
+
+| Dato | Origen |
+| --- | --- |
+| Checkpoint vigente | libvirt, por el prefijo `virtkeep-` |
+| Snapshot que le corresponde | Repositorio, por la etiqueta `run=<uuid>` |
+| Si un snapshot está completo | Resumen que Restic guarda en el propio snapshot (`RESTIC_DESIGN.md`, apartado 5) |
+| Fecha de cada región | `restic ls` del snapshot padre |
+| Qué falta por replicar | Etiquetas `run=` presentes en el primario y ausentes en el secundario |
+| Historial y errores | Logs del sistema |
+
+La fase en curso (`preparing`, `capturing`, `storing`, `verifying`) solo aparece en los logs, junto al UUID de
+ejecución.
+
+## 6. Estructura del código
+
+```text
+cmd/virtkeep/          # único binario
+internal/
+  capture/             # NBD, mapa de bloques, staging
+  config/
+  hypervisor/          # go-libvirt
+  job/                 # flujo, bloqueo y reconciliación
+  recovery/
+  regionfs/            # FUSE
+  restic/
+docs/
+  adr/
+  COMPATIBILITY.md
+spikes/                # prototipos desechables, cada uno con su módulo
+tools/                 # versiones y scripts de las comprobaciones
+```
+
+Módulo: `github.com/inode64/virtkeep`. No crear `pkg/` ni directorios vacíos para fases futuras.
+
+## 7. Interfaces
+
+Solo en las fronteras que las pruebas necesitan sustituir. Orientativas:
+
+```go
+type Hypervisor interface {
+    Domains(ctx context.Context) ([]Domain, error)
+    BeginBackup(ctx context.Context, req BackupRequest) (Backup, error)
+    EndBackup(ctx context.Context, domain uuid.UUID) error
+    DeleteCheckpoint(ctx context.Context, domain uuid.UUID, name string) error
+}
+
+type BlockSource interface {
+    io.ReaderAt
+    Extents(ctx context.Context) (iter.Seq2[Extent, error], error)
+}
+
+type Repository interface {
+    Backup(ctx context.Context, req SnapshotRequest) (Snapshot, error)
+    Files(ctx context.Context, snapshotID string) (iter.Seq2[File, error], error)
+    Forget(ctx context.Context, snapshotIDs ...string) error
+}
+```
+
+## 8. Seguridad
+
+- Sockets NBD, scratch y staging en directorios que solo puedan leer root y el usuario de QEMU: contienen datos del
+  invitado sin cifrar.
+- Repositorio remoto de solo añadir cuando sea posible: un hipervisor comprometido no debe poder borrar sus copias.
+- Las imágenes de los invitados no son de confianza.

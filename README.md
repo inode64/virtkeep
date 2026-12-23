@@ -1,0 +1,82 @@
+# virtkeep
+
+Copias de seguridad continuas de máquinas virtuales QEMU/KVM gestionadas por libvirt, con [Restic](https://restic.net)
+como almacén. Un solo binario en Go.
+
+> **Estado:** diseño y prototipos. Todavía no hay nada que instalar.
+
+## Qué hace
+
+- **Copia de forma continua**: un FULL inicial y, desde entonces, solo los bloques modificados. No hace falta repetir el
+  FULL periódicamente.
+- **Consolida sin tocar la VM**: cada incremental produce un snapshot de Restic completo, así que las copias intermedias
+  se pueden borrar en cualquier momento.
+- **Ahorra espacio**: Restic deduplica y comprime entre copias, discos y VM.
+- **Permite navegar por los archivos** de cualquier copia, sin restaurarla ni arrancar la VM.
+- Guarda también la definición de la VM (XML), la NVRAM de UEFI y el estado del TPM emulado.
+- Se ejecuta en el propio hipervisor y almacena en un repositorio local o remoto.
+- Restaura discos o VM completas.
+
+## Cómo funciona
+
+1. libvirt inicia el backup y crea un checkpoint en el mismo instante.
+2. virtkeep lee por NBD qué bloques han cambiado.
+3. Presenta cada disco a Restic como un árbol de ficheros de tamaño fijo (*regiones*). Solo las regiones modificadas
+   tienen contenido legible; las demás se reutilizan del snapshot anterior.
+4. Si Restic termina bien y el resultado se verifica, el checkpoint nuevo sustituye al anterior.
+
+virtkeep no tiene base de datos: todo lo que necesita saber está en libvirt y en el repositorio.
+
+## Ejecución local, almacenamiento local o remoto
+
+virtkeep se instala en cada hipervisor y habla con libvirt y QEMU por sockets Unix. No administra hipervisores a
+distancia. El repositorio puede estar en un disco local o en cualquier destino remoto de Restic: REST server, S3, SFTP,
+etc.
+
+## Dependencias
+
+| En ejecución | Uso |
+| --- | --- |
+| libvirt y QEMU | Ya presentes en el hipervisor |
+| `restic` | Almacenamiento; se invoca como proceso externo |
+| `guestmount` (opcional) | Navegar por los archivos de una copia de forma aislada |
+
+El binario se compila con `CGO_ENABLED=0`. No necesita Python, `libvirt.so` ni `libnbd.so`.
+
+| Librería Go | Uso |
+| --- | --- |
+| [`digitalocean/go-libvirt`](https://github.com/digitalocean/go-libvirt) | API de libvirt, sin CGO |
+| [`digitalocean/go-nbd`](https://github.com/digitalocean/go-nbd) | Cliente NBD con dirty bitmaps, sin CGO |
+| [`hanwen/go-fuse`](https://github.com/hanwen/go-fuse) | Árbol de regiones que lee Restic |
+
+## Por qué no virtnbdbackup
+
+[virtnbdbackup](https://github.com/abbbi/virtnbdbackup) usa la misma API de libvirt y es un proyecto maduro. virtkeep
+existe porque busca otra cosa:
+
+- **Un solo binario**, sin intérprete de Python ni sus módulos en el hipervisor.
+- **Mejor rendimiento**, con lectura y subida en paralelo. Es un objetivo que se medirá (ver
+  [`ROADMAP.md`](ROADMAP.md)), no un resultado demostrado.
+- **Restic como almacén**: cifrado, deduplicación entre VM, destinos remotos y retención sin formato propio.
+
+## Documentación
+
+- [`SPEC.md`](SPEC.md): requisitos y criterios de aceptación.
+- [`ARCHITECTURE.md`](ARCHITECTURE.md): componentes, flujo y estructura del código.
+- [`BACKUP_DESIGN.md`](BACKUP_DESIGN.md): copias continuas, checkpoints y fallos.
+- [`RESTIC_DESIGN.md`](RESTIC_DESIGN.md): modelo de regiones, repositorios y consolidación.
+- [`RECOVERY_DESIGN.md`](RECOVERY_DESIGN.md): restauración y navegación por archivos.
+- [`ROADMAP.md`](ROADMAP.md): fases y criterios de salida.
+
+## Desarrollo
+
+```sh
+make tools   # instala en bin/ las versiones fijadas en tools/versions.mk
+make check   # análisis estático, seguridad, compilación y pruebas
+```
+
+`make tools` necesita Go, Python 3 y npm. Las mismas comprobaciones se ejecutan en GitHub Actions, junto con CodeQL.
+
+## Licencia
+
+[Apache License 2.0](LICENSE).

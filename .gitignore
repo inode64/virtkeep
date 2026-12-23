@@ -1,0 +1,25 @@
+# Build output and locally installed analysis tools
+/bin/
+
+# Test binaries, coverage profiles and other test artifacts
+*.test
+*.out
+*.coverprofile
+
+# Private working material must not enter public commits.
+/CODEX_PROMPT.md
+/hosts
+/reports/
+/.claude/
+.env*
+!.env.example
+
+# Go workspace file
+go.work
+go.work.sum
+
+# Editor/IDE
+.idea/
+.vscode/
+.history
+.codex

@@ -1,0 +1,171 @@
+# Diseño del almacenamiento en Restic
+
+## 1. Modelo de regiones
+
+Restic compara cada fichero con el del snapshot padre. Si coinciden la ruta, el tamaño y la fecha de modificación,
+reutiliza su contenido **sin abrirlo**. virtkeep aprovecha esa regla: presenta el disco completo como un árbol de
+ficheros, pero solo da contenido a los que han cambiado.
+
+```text
+/
+  meta/
+    manifest.json
+    domain.xml
+    nvram.fd                  # si existe
+    tpm/…                     # si existe
+  disks/
+    vda/
+      00000/00000000          # región 0
+      00000/00000001          # región 1
+      …
+    vdb/…
+```
+
+- El nombre del fichero es el índice de la región; el directorio agrupa 1024 regiones.
+- La fecha de modificación es la de la captura en la que la región cambió por última vez. Debe ser estrictamente
+  posterior a cualquiera del snapshot padre.
+- Las fechas se leen del propio snapshot padre con `restic ls --json`. No hace falta estado local para continuar.
+- Las regiones sin asignar no tienen fichero y constan en el manifiesto. Una región ausente que no figure en él es un
+  error, no un cero.
+
+### Manifiesto
+
+JSON versionado, sin una entrada por bloque: tamaño virtual y de región de cada disco, rangos de regiones ausentes,
+formato original, UUID de ejecución y de VM, nombre del checkpoint, tipo de lectura, consistencia obtenida y versiones
+de virtkeep, QEMU, libvirt y Restic. Todo se conoce antes de ejecutar Restic.
+
+## 2. Regla crítica: una región sin cambios nunca es legible
+
+Si Restic no usa el snapshot padre, abre todos los ficheros. Con marcadores legibles guardaría ceros y terminaría **sin
+ningún error**: una copia corrupta que parece correcta.
+
+Por eso las regiones sin cambios devuelven `EIO`. No sustituirlo por ficheros dispersos ni por permisos: root los lee
+igualmente.
+
+## 3. Invocación
+
+```text
+cd <montaje> && restic backup . --json --no-scan --ignore-inode \
+  --parent <snapshot confirmado> --host <hipervisor> \
+  --tag virtkeep --tag vm=<uuid> --tag run=<uuid> --tag files=<n>
+```
+
+- `files` es el número total de ficheros que debe contener el snapshot. Se conoce antes de empezar y permite detectar
+  después si está incompleto.
+
+- En un FULL, usar `--force` en lugar de `--parent`: sin ninguno de los dos, Restic elige un padre por su cuenta.
+- Directorio de montaje fijo por VM y ruta relativa: la detección de cambios depende de la ruta y la retención agrupa
+  por ella.
+- `--ignore-inode` porque los inodos de FUSE no son estables. La fecha de modificación se sigue comprobando.
+- `--no-scan` y caché de atributos larga en FUSE: sin ellas, recorrer los metadatos cuesta varias veces más.
+- Contraseña con `RESTIC_PASSWORD_FILE` o `RESTIC_PASSWORD_COMMAND`. No registrar el entorno ni las URL con
+  credenciales.
+- `RESTIC_CACHE_DIR` configurable: por defecto acaba en el directorio personal de root.
+
+| Código de Restic | Significado | Acción |
+| --- | --- | --- |
+| 0 | Correcto | Verificar |
+| 1 | Error, sin snapshot | Fallo |
+| 3 | Lecturas fallidas, **snapshot incompleto creado** | Fallo; descartar ese snapshot |
+| 10, 12 | Repositorio inexistente o contraseña incorrecta | Fallo de configuración |
+| 11 | Repositorio bloqueado | Reintentar con límite de tiempo |
+
+## 4. Evidencia
+
+Prototipos del 2026-12-23 con Restic 0.20.0, QEMU 10.2.3, go-fuse 2.12.1 y go-nbd 0.4.0. Los de regiones, NBD y
+navegación se repiten con los scripts de [`spikes/`](spikes/README.md). Falta convertirlos en pruebas de integración y
+probar con libvirt en el circuito.
+
+| Prueba | Resultado |
+| --- | --- |
+| 64 regiones de 4 MiB, 3 modificadas en 64 KiB | 3 abiertas, 61 reutilizadas, 2 MB añadidos |
+| Olvidar los demás snapshots, `prune` y restaurar | Disco idéntico; `restic check` correcto |
+| Sin padre, marcadores legibles | Código 0 y **contenido corrupto** |
+| Sin padre, marcadores con `EIO` | Código 3 y snapshot incompleto |
+| 262.144 ficheros (1 TiB a 4 MiB), 1024 modificados y repartidos | 4,6 s; unos 11 MB de metadatos nuevos |
+| `restic ls --json` de esos 262.144 ficheros | 1,8 s |
+| go-nbd contra `qemu-nbd` con un bitmap | Rangos modificados y asignación correctos |
+| Etiqueta `files` frente al resumen del snapshot | 64 de 64 en FULL e incremental; 3 de 64 en uno incompleto |
+| `forget --keep-daily 1`, dos copias válidas y una incompleta después | **Conserva la incompleta, borra las válidas** |
+| `restic copy` a otro repositorio | Conserva las etiquetas y el resumen |
+| Leer archivos de dos copias de un ext4 de 1 GiB, en local | Cada una da su versión; 2 regiones y unos 50 ms |
+
+En la prueba de escala los ficheros eran de 2 KiB: mide el coste del número de ficheros, no el de leer 1 TiB.
+
+### Tamaño de región
+
+| Tamaño | Ficheros por TiB | Efecto |
+| --- | --- | --- |
+| 1 MiB | 1.048.576 | Menos lectura por cambio, más metadatos |
+| **4 MiB** (valor inicial) | 262.144 | Equilibrio |
+| 16 MiB | 65.536 | Menos metadatos, más lectura por cambio disperso |
+
+Se fija por disco en su primer FULL. El valor por defecto definitivo se decide en un ADR con cargas reales.
+
+## 5. Verificación antes de confirmar
+
+1. Código de salida 0.
+2. Las regiones que Restic ha abierto son exactamente las que había que leer.
+3. En un incremental, el resumen JSON cuadra: ficheros modificados, nuevos y reutilizados suman los esperados.
+
+Después, cualquier máquina puede saber si un snapshot está completo sin estado local: la etiqueta `files` debe coincidir
+con `summary.total_files_processed` de `restic snapshots --json`. Antes de usarlo como padre o de restaurarlo, comprobar
+además `restic ls --json` contra su manifiesto; es la misma lectura que da las fechas de las regiones.
+
+Un snapshot incompleto no se usa nunca como padre ni se ofrece para restaurar.
+
+## 6. Repositorios locales y remotos
+
+virtkeep se ejecuta siempre en el hipervisor; el repositorio puede estar en cualquier backend de Restic.
+
+| Destino | Notas |
+| --- | --- |
+| Local o montado | Lo más rápido; no protege si se pierde el hipervisor |
+| REST server | Recomendado en remoto: admite modo de solo añadir y no necesita más binarios |
+| S3 y compatibles | Integrado en Restic; proteger el borrado con las políticas del proveedor |
+| SFTP | Necesita el cliente `ssh`; sin modo de solo añadir |
+| rclone | Necesita otro binario |
+
+Límites de subida y bajada mediante las opciones de Restic. Si el remoto falla, la copia falla y el siguiente
+incremental recoge los cambios.
+
+**Compartir repositorio.** Varios hipervisores en el mismo repositorio deduplican entre sí, pero cualquiera con la
+contraseña puede leer las copias de los demás. Por defecto, un repositorio por hipervisor.
+
+## 7. Solo añadir
+
+Con un repositorio de solo añadir, el hipervisor puede crear snapshots pero no borrarlos. Entonces:
+
+- `virtkeep consolidate` se ejecuta en otra máquina, con otras credenciales. No necesita libvirt.
+- Un snapshot incompleto no se puede borrar desde el hipervisor: queda identificado por la etiqueta `files` y lo elimina
+  la consolidación.
+- La máquina de mantenimiento debe revisar los snapshots antes de aplicar la retención: un atacante podría añadir
+  snapshots falsos para desplazar a los buenos.
+
+## 8. Replicación
+
+- `restic copy` entre repositorios, solo de snapshots completos.
+- Lo pendiente se calcula comparando las etiquetas `run` de ambos repositorios. No hay cola.
+- Inicializar el secundario con los parámetros de troceado del primario; si no, no deduplican entre sí.
+- Con un primario remoto, copiar desde el hipervisor obliga a descargar los datos. Preferir ejecutar la copia junto al
+  almacenamiento.
+
+## 9. Consolidación y mantenimiento
+
+Cada snapshot ya es un FULL sintético, así que consolidar no reconstruye nada: solo borra puntos. `virtkeep consolidate`
+hace, en este orden:
+
+1. Olvidar los snapshots incompletos. Tiene que ser lo primero: Restic no los distingue y puede conservar uno a costa de
+   las copias válidas (apartado 4).
+2. Aplicar la política de cada VM con `restic forget` (`--keep-last`, `--keep-hourly`, `--keep-daily`…), filtrando por
+   la etiqueta `vm=<uuid>`. No agrupar por etiquetas: `run` es distinta en cada copia y cada una formaría su propio
+   grupo.
+3. Liberar el espacio con `restic prune` si toca según su propia frecuencia: bloquea el repositorio y es lo más costoso.
+
+Reglas:
+
+- No olvidar una copia en curso: un snapshot incompleto reciente solo se borra si ha pasado un margen configurable.
+- Conservar siempre el último snapshot completo de cada VM: es el padre del siguiente incremental. Si falta, el
+  siguiente será un FULL.
+- Mostrar qué se va a borrar con `--dry-run`.
+- `restic check` periódico, con lectura parcial de datos. No sustituye a una prueba de restauración.
