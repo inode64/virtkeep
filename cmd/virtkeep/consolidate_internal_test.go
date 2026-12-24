@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -32,15 +31,8 @@ func maintenance(t *testing.T, command, configuration string, arguments ...strin
  "summary":{"total_files_processed":2}},
 {"id":"s6","time":"2026-01-02T00:00:00Z","hostname":"HOST","tags":["virtkeep"]}]`
 
-	program := filepath.Join(t.TempDir(), "restic")
-	script := "#!/bin/sh\necho \"$@\" >>\"$0.calls\"\ncase \"$*\" in *snapshots*) cat <<'END'\n" +
-		strings.ReplaceAll(list, "HOST", host) + "\nEND\nesac\n"
-
-	//nolint:gosec // It has to be executable.
-	err = os.WriteFile(program, []byte(script), 0o700)
-	if err != nil {
-		t.Fatal(err)
-	}
+	program := fakeProgram(t, "echo \"$@\" >>\"$0.calls\"\ncase \"$*\" in *snapshots*) cat <<'END'\n"+
+		strings.ReplaceAll(list, "HOST", host)+"\nEND\nesac\n")
 
 	var stdout, stderr bytes.Buffer
 

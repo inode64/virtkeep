@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/inode64/virtkeep/internal/restic"
@@ -26,6 +27,11 @@ func fake(t *testing.T, output, script string) (*restic.Repository, func() []str
 		binary: "#!/bin/sh\nprintf '%s\\n' \"$@\" >\"$0.arguments\"\ncat \"$0.output\"\n" + script,
 		filepath.Join(directory, "restic.output"): output,
 	}
+
+	// A process that another test started meanwhile would inherit the open file, and the system does not run a program
+	// that somebody can still write.
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
 
 	for path, content := range files {
 		err := os.WriteFile(path, []byte(content), 0o700) //nolint:gosec // The test has to run this script.

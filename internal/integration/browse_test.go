@@ -248,7 +248,16 @@ func (l *lab) provideGuestmount() {
 	l.t.Log("guestmount is not installed; fuse2fs takes its place")
 
 	directory := l.t.TempDir()
+
+	// A process that another test started meanwhile would inherit the open file, and the system does not run a program
+	// that somebody can still write.
+	syscall.ForkLock.RLock()
+
 	//nolint:gosec // It has to be executable.
-	check(l.t, os.WriteFile(filepath.Join(directory, "guestmount"), []byte(fakeGuestmount), 0o700))
+	err = os.WriteFile(filepath.Join(directory, "guestmount"), []byte(fakeGuestmount), 0o700)
+
+	syscall.ForkLock.RUnlock()
+	check(l.t, err)
+
 	l.setEnvironment("PATH", directory+":"+os.Getenv("PATH"))
 }

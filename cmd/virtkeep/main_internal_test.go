@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -34,6 +35,25 @@ func configure(t *testing.T, content string) string {
 	path := filepath.Join(t.TempDir(), "virtkeep.yaml")
 
 	err := os.WriteFile(path, []byte(content), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return path
+}
+
+// fakeProgram writes a script that takes the place of restic.
+func fakeProgram(t *testing.T, script string) string {
+	t.Helper()
+
+	path := filepath.Join(t.TempDir(), "restic")
+
+	// A process that another test started meanwhile would inherit the open file, and the system does not run a program
+	// that somebody can still write.
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
+
+	err := os.WriteFile(path, []byte("#!/bin/sh\n"+script), 0o700) //nolint:gosec // It has to be executable.
 	if err != nil {
 		t.Fatal(err)
 	}

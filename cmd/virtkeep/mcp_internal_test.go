@@ -3,8 +3,6 @@ package main
 import (
 	"encoding/json/v2"
 	"io"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -21,17 +19,9 @@ const snapshotList = `[
 func assistant(t *testing.T, script string) *mcp.ClientSession {
 	t.Helper()
 
-	program := filepath.Join(t.TempDir(), "restic")
-
-	//nolint:gosec // It has to be executable.
-	err := os.WriteFile(program, []byte("#!/bin/sh\n"+script), 0o700)
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	values := newSettings("mcp", io.Discard)
 
-	err = values.parse([]string{configOption, configure(t, "{}"), resticOption, program})
+	err := values.parse([]string{configOption, configure(t, "{}"), resticOption, fakeProgram(t, script)})
 	if err != nil {
 		t.Fatal(err)
 	}
