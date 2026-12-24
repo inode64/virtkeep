@@ -104,10 +104,10 @@ En la prueba de escala los ficheros eran de 2 KiB: mide el coste del número de 
 | Tamaño | Ficheros por TiB | Efecto |
 | --- | --- | --- |
 | 1 MiB | 1.048.576 | Menos lectura por cambio, más metadatos |
-| **4 MiB** (valor inicial) | 262.144 | Equilibrio |
+| **4 MiB** (por defecto) | 262.144 | Equilibrio |
 | 16 MiB | 65.536 | Menos metadatos, más lectura por cambio disperso |
 
-Se fija por disco en su primer FULL. El valor por defecto definitivo se decide en un ADR con cargas reales.
+Se fija por disco en su primer FULL. Las medidas están en [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md).
 
 ## 5. Verificación antes de confirmar
 

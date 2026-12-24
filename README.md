@@ -116,9 +116,12 @@ El binario se compila con `CGO_ENABLED=0`. No necesita Python, `libvirt.so` ni `
 existe porque busca otra cosa:
 
 - **Un solo binario**, sin intérprete de Python ni sus módulos en el hipervisor.
-- **Mejor rendimiento**, con lectura y subida en paralelo. Es un objetivo que se medirá (ver
-  [`ROADMAP.md`](ROADMAP.md)), no un resultado demostrado.
 - **Restic como almacén**: cifrado, deduplicación entre VM, destinos remotos y retención sin formato propio.
+- **Sin volver a hacer un FULL**: cada copia incremental es completa, y se pueden borrar las antiguas sin reescribir
+  nada.
+
+No es más rápido. En un repositorio local tarda más y gasta más CPU, casi toda de Restic:
+[`docs/PERFORMANCE.md`](docs/PERFORMANCE.md) tiene las medidas y cómo repetirlas.
 
 ## Documentación
 
@@ -127,6 +130,7 @@ existe porque busca otra cosa:
 - [`BACKUP_DESIGN.md`](BACKUP_DESIGN.md): copias continuas, checkpoints y fallos.
 - [`RESTIC_DESIGN.md`](RESTIC_DESIGN.md): modelo de regiones, repositorios y consolidación.
 - [`RECOVERY_DESIGN.md`](RECOVERY_DESIGN.md): restauración y navegación por archivos.
+- [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md): comparación con virtnbdbackup y sus consecuencias.
 - [`ROADMAP.md`](ROADMAP.md): fases y criterios de salida.
 
 ## Desarrollo

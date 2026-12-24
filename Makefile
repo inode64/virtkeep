@@ -97,7 +97,7 @@ deadcode:
 
 lint-shell:
 	shellcheck --shell=sh tools/check-deadcode.sh tools/test-system.sh
-	shellcheck spikes/*/run.sh
+	shellcheck tools/benchmark.sh spikes/*/run.sh
 
 lint-workflows:
 	actionlint

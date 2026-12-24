@@ -30,9 +30,8 @@ webhook), la definición de la VM restaurada con las rutas nuevas y MCP, solo co
 
 ## Fase 2 — Incrementales continuos
 
-- Medición de rendimiento frente a virtnbdbackup, con la misma VM, los mismos cambios y el mismo destino: duración del
-  job, tiempo total, CPU, memoria, datos leídos y espacio ocupado. Publicar el método y los resultados, también si no
-  son favorables.
+- ✔ Medición de rendimiento frente a virtnbdbackup, con la misma VM, los mismos cambios y el mismo destino:
+  [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md).
 
 **Salida:** criterios 2, 4, 5 y 6.
 
@@ -64,8 +63,8 @@ binario.
 | Modelo de regiones frente a packs y deltas propios | [ADR 1](docs/adr/0001-modelo-de-regiones.md) |
 | Un solo binario, sin CGO | [ADR 2](docs/adr/0002-un-solo-binario-sin-cgo.md) |
 | Sin base de datos ni estado local | [ADR 3](docs/adr/0003-sin-estado-local.md) |
-| Tamaño de región por defecto | Inicial de 4 MiB; medir |
-| Límite y ubicación de scratch y staging | Reserva de 1 GiB para el scratch; staging pendiente |
+| Tamaño de región por defecto | 4 MiB, [medido](docs/PERFORMANCE.md) |
+| Límite y ubicación de scratch y staging | Reserva de 1 GiB; staging solo con un repositorio remoto y hasta 16 GiB |
 | Tratamiento de VM apagadas | [ADR 4](docs/adr/0004-vm-apagadas.md) |
 | `restic mount` como fuente para navegar | Funciona en local; medir en remoto |
 | Montaje de los sistemas de ficheros del invitado | `guestmount`, o el disco como fichero |

@@ -185,8 +185,9 @@ internal/
 docs/
   adr/
   COMPATIBILITY.md
+  PERFORMANCE.md
 spikes/                # prototipo desechable, con su módulo
-tools/                 # versiones y scripts de las comprobaciones
+tools/                 # versiones, scripts de las comprobaciones y comparación de rendimiento
 ```
 
 Módulo: `github.com/inode64/virtkeep`. No crear `pkg/` ni directorios vacíos para fases futuras.
