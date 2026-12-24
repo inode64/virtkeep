@@ -111,9 +111,10 @@ En ambos casos:
 - Comprobar el espacio libre antes de empezar y vigilarlo durante la captura. Se mira cada 200 ms.
 - Al llegar al umbral, abortar la copia: tiene prioridad que la VM siga funcionando. El job se cierra en ese momento,
   sin esperar a que Restic termine.
-- El umbral (`-scratch-reserve`, 1 GiB) es obligatorio. Con el scratch lleno **falla la escritura del invitado**, no
-  la copia: recibe un error de E/S en cada bloque que necesite guardar su contenido antiguo. Al cerrar el job vuelve a
-  escribir con normalidad.
+- El umbral debe ser positivo. `backup` y `doctor` rechazan `scratch_reserve: 0` en la sección `backup`. Quita esa
+  clave para usar 1 GiB o indica otra cantidad. `-scratch-reserve` tiene prioridad sobre el fichero. Con el scratch
+  lleno **falla la escritura del invitado** en cada bloque que necesite guardar su contenido antiguo. Al cerrar
+  el job vuelve a escribir con normalidad.
 - Limitar la duración de la copia (`-timeout`, 24 h). Si el servidor remoto desaparece, Restic no falla enseguida: en la
   prueba tardó 14 minutos. Mientras tanto el job sigue abierto y el scratch crece.
 - El sistema de ficheros del scratch tiene que estar montado antes de arrancar la VM si el sistema no comparte los

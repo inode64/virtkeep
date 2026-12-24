@@ -111,8 +111,8 @@ Restauración y navegación por archivos (ver `RECOVERY_DESIGN.md`).
    apartado 6). Si el repositorio no responde, terminar sin tocar la VM.
 3. Decidir FULL o incremental y comprobar el espacio de scratch y staging.
 4. Congelar los sistemas de ficheros si la política lo pide.
-5. Llamar **una vez** a `DomainBackupBegin` con el XML del backup y el del checkpoint nuevo: ambos quedan en el mismo
-   instante.
+5. Llamar **una vez** a `DomainBackupBegin` con el XML del backup. Si algún disco admite incrementales, incluir en
+   esa llamada el XML del checkpoint nuevo para que ambos queden en el mismo instante.
 6. Descongelar inmediatamente, también si el paso 5 falla.
 7. Copiar el XML, la NVRAM y el estado del TPM.
 8. Conectar por NBD, consultar asignación y bitmap, y calcular las regiones que hay que leer.
@@ -120,7 +120,7 @@ Restauración y navegación por archivos (ver `RECOVERY_DESIGN.md`).
 10. Montar el árbol y ejecutar `restic backup`, desde fuera del montaje, con el snapshot confirmado como padre.
 11. Desmontar, cerrar el job de libvirt si sigue abierto y esperar a que termine.
 12. Verificar el snapshot (`RESTIC_DESIGN.md`, apartado 5).
-13. Borrar el checkpoint anterior: este es el paso que confirma la copia.
+13. Si había un checkpoint anterior, borrarlo para confirmar la copia.
 14. Liberar el bloqueo.
 
 Si algo falla entre los pasos 5 y 12, se borra el checkpoint **nuevo**: libvirt fusiona sus cambios con el anterior y el

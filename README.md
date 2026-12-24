@@ -20,11 +20,11 @@ como almacén. Un solo binario en Go.
 
 ## Cómo funciona
 
-1. libvirt inicia el backup y crea un checkpoint en el mismo instante.
+1. libvirt inicia el backup y, si algún disco admite incrementales, crea su checkpoint en el mismo instante.
 2. virtkeep lee por NBD qué bloques han cambiado.
 3. Presenta cada disco a Restic como un árbol de ficheros de tamaño fijo (*regiones*). Solo las regiones modificadas
    tienen contenido legible; las demás se reutilizan del snapshot anterior.
-4. Si Restic termina bien y el resultado se verifica, el checkpoint nuevo sustituye al anterior.
+4. Si Restic termina bien y el resultado se verifica, el checkpoint nuevo sustituye al anterior cuando lo hay.
 
 virtkeep no tiene base de datos: todo lo que necesita saber está en libvirt y en el repositorio.
 
@@ -36,21 +36,28 @@ etc.
 
 ## Instalación
 
-Hace falta Go; las [dependencias](#dependencias) en ejecución son aparte.
+Para compilar hace falta la versión de Go que indica [`go.mod`](go.mod). Instala también las
+[dependencias en ejecución](#dependencias). En una instalación nueva, prepara el fichero de contraseña de Restic y
+define `RESTIC_REPOSITORY` y `RESTIC_PASSWORD_FILE` para inicializar el repositorio si aún no existe.
 
 ```sh
 make build
 sudo make install             # en /usr/local; con PREFIX=/usr, en /usr
-restic init                   # con RESTIC_REPOSITORY y RESTIC_PASSWORD_FILE, si el repositorio no existe
+restic init                   # solo para un repositorio nuevo
 sudo install -d -m 700 /etc/virtkeep
-sudo install -m 600 examples/virtkeep.yaml /etc/virtkeep/virtkeep.yaml   # y adaptarlo
+sudo install -m 600 examples/virtkeep.yaml /etc/virtkeep/virtkeep.yaml   # solo la primera vez
+sudoedit /etc/virtkeep/virtkeep.yaml
 sudo virtkeep doctor
 ```
 
-La instalación no activa nada. Con systemd, estos timers copian las VM cada día, y cada semana comprueban el
-repositorio y borran las copias que la retención no conserva:
+En el YAML indica el mismo repositorio y fichero de contraseña, las VM y la retención. Quita los secundarios y
+avisos de ejemplo que no vayas a usar. `doctor` intenta abrir también cada secundario configurado.
+
+La instalación no activa nada. Con systemd, estos timers copian las VM cada día y comprueban el repositorio cada
+semana. Solo si `verify` termina bien se ejecuta `consolidate`. La replicación se programa aparte.
 
 ```sh
+sudo systemctl daemon-reload
 sudo systemctl enable --now virtkeep-backup.timer virtkeep-maintenance.timer
 sudo systemctl edit virtkeep-backup.timer   # otro horario: OnCalendar= vacío y debajo OnCalendar=hourly
 ```
@@ -61,8 +68,10 @@ hipervisor, el mantenimiento se programa en otra máquina. Para Gentoo hay un eb
 
 ## Configuración
 
-virtkeep lee `/etc/virtkeep/virtkeep.yaml`, u otro fichero con `-config`. [`examples/virtkeep.yaml`](examples/virtkeep.yaml)
-explica todas las claves. Solo hacen falta el repositorio, su contraseña y las VM:
+Como root, virtkeep lee `/etc/virtkeep/virtkeep.yaml`. Sin privilegios busca `virtkeep/virtkeep.yaml` en
+`$XDG_CONFIG_HOME` o, por defecto, en `$HOME/.config`. Para elegir otro fichero usa `-config` antes de los nombres
+de las VM. [`examples/virtkeep.yaml`](examples/virtkeep.yaml) explica todas las claves. Para copiar basta con
+el repositorio, su contraseña y las VM.
 
 ```yaml
 restic:
@@ -85,8 +94,9 @@ virtkeep consolidate    # borra las copias que la retención no conserva; admite
 virtkeep replicate      # copia a los repositorios secundarios lo que les falte
 virtkeep verify         # comprueba el repositorio y la última copia de cada VM; con -restore, la restaura y la borra
 
+mkdir -p /mnt/web                            # directorio libre para el montaje
 virtkeep browse web /mnt/web                 # archivos de la última copia, hasta Ctrl+C
-virtkeep browse -at 2026-01-31 web /mnt/web  # los de la última copia de ese día
+virtkeep browse -at 2026-01-31 web /mnt/web  # última copia hasta el final de ese día, en hora local
 
 virtkeep restore 1a2b3c4d /srv/web                 # escribe la VM en un directorio nuevo; con -define, la da de alta
 virtkeep restore -disk vda 1a2b3c4d /srv/vda.raw   # solo un disco
@@ -94,9 +104,11 @@ virtkeep restore -disk vda -disk vdb 1a2b3c4d /srv/discos   # varios, en un dire
 ```
 
 `restore` recibe el identificador de una copia, que muestra `snapshots`, y nunca sobrescribe nada.
+Para usar `consolidate` añade una política de retención. Para `replicate` configura los
+[repositorios secundarios](RESTIC_DESIGN.md#8-replicación).
 
-`list`, `snapshots` y `status` admiten `-json`. Todos menos `doctor`, `backup`, `list` y `restore -define` funcionan
-sin libvirt, desde cualquier máquina con acceso al repositorio. Las VM de la configuración son las del propio hipervisor:
+`list`, `snapshots` y `status` admiten `-json`. Solo necesitan libvirt `doctor`, `backup`, `list`, `restore -define` y
+la consulta `list_machines` de MCP. Las VM de la configuración son las del propio hipervisor:
 en otra máquina se usa un fichero sin `machines`, y `consolidate`, `replicate`, `verify` y `status` se aplican a todas
 las del repositorio.
 

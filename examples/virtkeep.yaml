@@ -39,7 +39,7 @@ backup:
   # QEMU keeps here the old content of the blocks that the machines overwrite during a backup.
   directory: /var/lib/virtkeep
   # A backup is abandoned before its file system has less free space than this: if it filled up, the writes of the
-  # machine would fail.
+  # machine would fail. Both backup and doctor require a positive reserve.
   scratch_reserve: 1GiB
   # Whether the changes are copied to that directory before they are stored, so that a slow repository does not hold the
   # machine: "never", "always", or "auto", which does it when they fit in the limit and in the free space, unless the

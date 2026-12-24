@@ -240,8 +240,9 @@ Reglas:
 
 1. `restic check` comprueba su estructura. Con `-read 5%` lee además esa parte de los datos, elegida al azar; con
    `-read 1/7`, `2/7`… cada día una distinta, para leerlo todo en una semana.
-2. En la última copia completa de cada VM, que estén todas las regiones que anuncia el manifiesto, con su tamaño, y
-   ninguna más.
+2. En la última copia completa de cada VM, comprobar que existe `meta/domain.xml` y tiene contenido, y que bajo
+   `disks/` están exactamente las regiones del manifiesto con sus rutas y tamaños. Estas mismas comprobaciones se
+   hacen antes de reutilizar un snapshot como padre.
 3. Con `-restore`, una prueba de restauración (ver [`RECOVERY_DESIGN.md`](RECOVERY_DESIGN.md)).
 
 Un problema no detiene las demás comprobaciones. Una VM configurada sin ninguna copia también es un fallo.

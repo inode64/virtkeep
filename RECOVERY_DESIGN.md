@@ -8,7 +8,8 @@
 
 ## 2. Restaurar un disco
 
-1. Localizar el snapshot y leer su manifiesto. Rechazar versiones desconocidas.
+1. Localizar el snapshot y leer su manifiesto. Rechazar versiones desconocidas, listas de discos vacías y nombres
+   repetidos ([ADR 5](docs/adr/0005-validacion-de-discos.md)).
 2. Crear el destino, un fichero nuevo con el tamaño virtual exacto. Si ya existe algo con ese nombre, es un error: no
    hay ninguna opción para sobrescribirlo ni para escribir en un dispositivo de bloques.
 3. Leer `restic dump --archive tar` y escribir cada región en su posición. No hace falta espacio para una segunda copia.
@@ -99,8 +100,10 @@ Por eso tiene un límite de tiempo.
 
 - Hace lo mismo que `restore`: lee del repositorio todas las regiones, y Restic comprueba el hash de cada fragmento.
 - Antes mira que quepa, dejando libre la reserva del directorio de trabajo. Con `-directory` se elige otro.
-- Al terminar informa de lo que ha escrito y de cuánto ha tardado, y lo borra. Si alguien mata el proceso, lo borra la
-  siguiente prueba. Solo puede haber una a la vez en cada directorio.
+- La columna `RESTORED` suma los bytes de las regiones presentes, con la longitud real de la última. Excluye los
+  huecos y los metadatos. Si el total desborda el contador, la prueba falla antes de escribir.
+- Al terminar informa de cuánto ha tardado y borra la VM. Si alguien mata el proceso, la borra la siguiente prueba.
+  Solo puede haber una a la vez en cada directorio.
 
 No comprueba que el sistema operativo arranque. Como opción posterior, arrancar la VM restaurada sin red y esperar al
 agente del invitado.
