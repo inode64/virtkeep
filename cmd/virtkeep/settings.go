@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"os/user"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -98,14 +99,20 @@ func defaultFile() string {
 	return filepath.Join(directory, "virtkeep", "virtkeep.yaml")
 }
 
-// userDirectory returns the directory that the session daemon of libvirt also uses for its configuration.
+// userDirectory returns the directory that the session daemon of libvirt also uses for its configuration. Without the
+// variables, both look for the home of the user. It is never relative: the current directory can belong to others.
 func userDirectory() string {
 	directory, err := os.UserConfigDir()
-	if err != nil {
-		return ""
+	if err == nil {
+		return directory
 	}
 
-	return directory
+	account, err := user.Current()
+	if err != nil {
+		return "/.config"
+	}
+
+	return filepath.Join(string(filepath.Separator), account.HomeDir, ".config")
 }
 
 func (s *settings) addLibvirt() {

@@ -112,12 +112,12 @@ func (s *settings) checkRestic(ctx context.Context) (string, error) {
 }
 
 func checkRepository(ctx context.Context, repository *restic.Repository) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, repositoryLimit)
+	ctx, cancel := context.WithTimeoutCause(ctx, repositoryLimit, errNoAnswer)
 	defer cancel()
 
 	err := repository.Check(ctx)
 	if err != nil {
-		return "", fmt.Errorf("open it: %w", err)
+		return "", fmt.Errorf("open it: %w", errors.Join(context.Cause(ctx), err))
 	}
 
 	return "it exists and the password is right", nil

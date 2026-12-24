@@ -102,6 +102,11 @@ func TestRun(t *testing.T) {
 			arguments: []string{statusName, configOption, empty, "-max-age", "0s"}, code: exitUsage,
 		},
 		{
+			name: "no time to browse", stdout: "", stderr: "the limit",
+			arguments: []string{"browse", configOption, empty, resticOption, missingFile, "-limit", "0s", "vm", "x"},
+			code:      exitUsage,
+		},
+		{
 			name: "list needs libvirt", stdout: "", stderr: "connect to libvirt",
 			arguments: []string{"list", configOption, empty, socketOption, missingFile}, code: exitFailure,
 		},
@@ -187,6 +192,22 @@ func TestPrecedence(t *testing.T) {
 
 	if values.file != path || values.flags.NArg() != 1 {
 		t.Errorf("file = %q, arguments = %q", values.file, values.flags.Args())
+	}
+}
+
+// TestNoHome checks that the file of the current directory, which anyone could have written, is not the default one.
+func TestNoHome(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root does not use its home")
+	}
+
+	t.Setenv("HOME", "")
+	t.Setenv("XDG_CONFIG_HOME", "")
+
+	for _, path := range []string{defaultFile(), defaults().Libvirt.TPMDirectory} {
+		if !filepath.IsAbs(path) {
+			t.Errorf("%q depends on the current directory", path)
+		}
 	}
 }
 

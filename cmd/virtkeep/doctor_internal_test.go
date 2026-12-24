@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"math"
 	"os"
@@ -8,8 +9,10 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/inode64/virtkeep/internal/job"
+	"github.com/inode64/virtkeep/internal/restic"
 )
 
 // TestMissingMountProgram checks that the device is not enough: without the program, no backup could mount its files.
@@ -53,5 +56,18 @@ func TestDoctorScratch(t *testing.T) {
 	_, err = values.checkScratch(path)
 	if !errors.Is(err, syscall.ENOTDIR) {
 		t.Errorf("regular file: %v", err)
+	}
+}
+
+// TestSilentRepository checks that the reason is reported, and not only the signal that ended restic.
+func TestSilentRepository(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithTimeoutCause(t.Context(), 100*time.Millisecond, errNoAnswer)
+	defer cancel()
+
+	_, err := checkRepository(ctx, restic.New(fakeProgram(t, "exec sleep 60\n"), nil))
+	if !errors.Is(err, errNoAnswer) {
+		t.Errorf("checkRepository() = %v, want %v", err, errNoAnswer)
 	}
 }

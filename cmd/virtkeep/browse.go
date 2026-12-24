@@ -36,6 +36,10 @@ func browseCommand(ctx context.Context, arguments []string, _, stderr io.Writer)
 		return err
 	}
 
+	if *limit <= 0 {
+		return fmt.Errorf("%w: the limit must be positive", errUsage)
+	}
+
 	before, err := parseMoment(*moment)
 	if err != nil {
 		return fmt.Errorf("%w: %w", errUsage, err)

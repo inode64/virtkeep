@@ -31,3 +31,19 @@ func TestStagedReads(t *testing.T) {
 		t.Fatalf("truncated stage: %v, %v", status, entry.tree.Err())
 	}
 }
+
+// TestStagedEmptyFile checks that a file without content also counts as read. If not, its backup would be rejected.
+func TestStagedEmptyFile(t *testing.T) {
+	t.Parallel()
+
+	entry := new(node)
+	entry.tree = new(Tree)
+	entry.tree.read = make(map[string]struct{})
+	entry.file.Staged = io.NewSectionReader(strings.NewReader("NEXT"), 0, 0)
+	handle := stagedHandle{node: entry}
+
+	result, status := handle.Read(t.Context(), make([]byte, 8), 0)
+	if status != 0 || result == nil || result.Size() != 0 || entry.tree.Read() != 1 {
+		t.Fatalf("empty stage: %v, %d files read", status, entry.tree.Read())
+	}
+}

@@ -3,9 +3,11 @@
 package integration_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -76,6 +78,32 @@ func TestStagedChanges(t *testing.T) {
 	requireIncremental(machine, backup, 1)
 
 	requireNoStagingFiles(t, backup.Directory+"/"+domain.UUID.String())
+}
+
+// TestStagedEmptyState stores a state file without content through the local copy, as without it.
+func TestStagedEmptyState(t *testing.T) {
+	t.Parallel()
+
+	const empty = "tpm2/empty"
+
+	machine := newLabWith(t, withState())
+
+	domain, err := machine.client.Domain(t.Context(), machine.name)
+	check(t, err)
+	check(t, os.WriteFile(filepath.Join(domain.TPM, empty), nil, 0o600))
+
+	for _, staging := range []job.Staging{job.StagingNever, job.StagingAlways} {
+		backup := machine.backup()
+		backup.Staging = staging
+
+		var stored bytes.Buffer
+
+		check(t, machine.repository.Dump(t.Context(), machine.run(backup).SnapshotID, "/meta/tpm/"+empty, &stored))
+
+		if stored.Len() != 0 {
+			t.Errorf("%v: the empty file has %d bytes", staging, stored.Len())
+		}
+	}
 }
 
 func requireNoStagingFiles(t *testing.T, directory string) {

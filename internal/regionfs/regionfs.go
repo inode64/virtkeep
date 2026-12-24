@@ -247,6 +247,11 @@ func (h *stagedHandle) Read(_ context.Context, buffer []byte, offset int64) (fus
 	}
 
 	if offset >= file.Staged.Size() {
+		// Nothing else can be read from an empty file.
+		if file.Staged.Size() == 0 {
+			h.node.tree.record(file.Name)
+		}
+
 		return fuse.ReadResultData(nil), fs.OK
 	}
 
