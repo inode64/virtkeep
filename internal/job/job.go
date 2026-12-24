@@ -194,7 +194,7 @@ func (b *Backup) advance(
 		base.compare = request.Compare || b.isDue(base.manifest.WholeRead)
 	}
 
-	result, err := b.wait(ctx, request, domain, space, base)
+	result, unmerged, err := b.wait(ctx, request, domain, space, base)
 	if base == nil || !needsFull(err) {
 		return result, err
 	}
@@ -205,23 +205,19 @@ func (b *Backup) advance(
 	b.Logger.WarnContext(ctx, "incremental backup is not possible, making a full one",
 		"next_run", request.Run, "error", err)
 
-	if errors.Is(err, errLayoutChanged) {
-		return b.replace(ctx, request, domain, space, base.checkpoint)
+	previous := []string{base.checkpoint}
+	if unmerged != "" {
+		previous = append(previous, unmerged)
 	}
 
-	err = b.Hypervisor.DiscardCheckpoint(ctx, domain, base.checkpoint)
-	if err != nil {
-		return Result{}, fmt.Errorf("discard the unusable checkpoint: %w", err)
-	}
-
-	return b.wait(ctx, request, domain, space, nil)
+	return b.replace(ctx, request, domain, space, previous...)
 }
 
 // replace keeps the previous checkpoints until the full backup is confirmed.
 func (b *Backup) replace(
 	ctx context.Context, request Request, domain hypervisor.Domain, space *workspace, previous ...string,
 ) (Result, error) {
-	result, err := b.wait(ctx, request, domain, space, nil)
+	result, _, err := b.wait(ctx, request, domain, space, nil)
 	if err != nil {
 		return result, err
 	}
@@ -237,14 +233,14 @@ func (b *Backup) replace(
 	return result, nil
 }
 
-// wait makes the backup when it is the turn of the machine.
+// wait returns any checkpoint left by an unsuccessful attempt so a replacement can retire it.
 func (b *Backup) wait(
 	ctx context.Context, request Request, domain hypervisor.Domain, space *workspace, base *parent,
-) (Result, error) {
+) (Result, string, error) {
 	if base == nil || base.compare || len(domain.Whole) != 0 {
 		err := b.waitFull(ctx, domain)
 		if err != nil {
-			return Result{}, err
+			return Result{}, "", err
 		}
 		defer b.Slots.leaveFull()
 	}
@@ -364,10 +360,10 @@ func (b *Backup) refresh(
 // attempt makes one backup. If it fails, the changes recorded by the previous checkpoint are preserved.
 func (b *Backup) attempt(
 	ctx context.Context, request Request, domain hypervisor.Domain, space *workspace, base *parent,
-) (Result, error) {
+) (Result, string, error) {
 	domain, err := b.refresh(ctx, request, domain, base)
 	if err != nil {
-		return Result{}, err
+		return Result{}, "", err
 	}
 
 	order := hypervisor.BackupRequest{
@@ -387,12 +383,12 @@ func (b *Backup) attempt(
 
 	err = errors.Join(space.clean(), b.checkScratch(space.scratch()))
 	if err != nil {
-		return Result{}, err
+		return Result{}, "", err
 	}
 
 	consistency, err := b.begin(ctx, domain, order, request.Freeze)
 	if err != nil {
-		return Result{}, err
+		return Result{}, "", err
 	}
 
 	// From here on the job and the checkpoint exist, so the cleanup must run even if the context ends.
@@ -407,9 +403,9 @@ func (b *Backup) attempt(
 		consistency: consistency,
 	})
 	if err != nil {
-		b.rollback(cleanup, domain, order.Checkpoint, result.SnapshotID)
+		unmerged := b.rollback(cleanup, domain, order.Checkpoint, result.SnapshotID)
 
-		return Result{}, err
+		return Result{}, unmerged, err
 	}
 
 	if base != nil {
@@ -419,7 +415,7 @@ func (b *Backup) attempt(
 	b.Logger.InfoContext(ctx, "the backup is stored", "snapshot", result.SnapshotID, "files", result.Files,
 		"read", result.Read, "duration", time.Since(started).Round(time.Millisecond))
 
-	return result, b.compare(ctx, base, result)
+	return result, "", b.compare(ctx, base, result)
 }
 
 // confirm deletes the previous checkpoint. A failure is not fatal: the next run finds both checkpoints and finishes.
@@ -431,20 +427,26 @@ func (b *Backup) confirm(ctx context.Context, domain hypervisor.Domain, previous
 }
 
 // rollback deletes the new checkpoint first, if there is one: without it, the snapshot can never become a parent.
-func (b *Backup) rollback(ctx context.Context, domain hypervisor.Domain, checkpoint, snapshotID string) {
+func (b *Backup) rollback(ctx context.Context, domain hypervisor.Domain, checkpoint, snapshotID string) string {
+	var unmerged string
+
 	if checkpoint != "" {
 		err := b.Hypervisor.DeleteCheckpoint(ctx, domain, checkpoint)
 		if err != nil {
-			b.Logger.ErrorContext(ctx, "the checkpoint of the failed run remains until the next one", "error", err)
+			unmerged = checkpoint
+
+			b.Logger.ErrorContext(ctx, "cannot merge the checkpoint of the failed run", "error", err)
 		}
 	}
 
 	if snapshotID == "" {
-		return
+		return unmerged
 	}
 
 	err := b.Repository.Forget(ctx, snapshotID)
 	if err != nil {
 		b.Logger.WarnContext(ctx, "the unusable snapshot remains in the repository", "error", err)
 	}
+
+	return unmerged
 }

@@ -382,3 +382,68 @@ func TestInterruptedCheckpointWithoutBitmap(t *testing.T) {
 
 	requireFull(machine, backup)
 }
+
+// A failed merge leaves both the previous checkpoint and the new one until the FULL is verified.
+func TestFullAfterFailedMerge(t *testing.T) {
+	t.Parallel()
+
+	machine, backup := prepared(t)
+	parent := machine.checkpoints()[0]
+	domain, err := machine.client.Domain(t.Context(), machine.name)
+	check(t, err)
+
+	backup.Hypervisor = forgetfulHypervisor{Hypervisor: machine.client}
+	backup.Repository = failingRepository{
+		Repository: machine.repository,
+		backup: func(ctx context.Context, request restic.BackupRequest) (restic.Summary, error) {
+			if request.Parent != "" {
+				// Forcing Restic to read unchanged regions makes the incremental fail after BeginBackup.
+				request.Parent = ""
+			} else {
+				got, listErr := machine.client.Checkpoints(ctx, domain)
+				check(t, listErr)
+
+				if len(got) != 3 || !slices.Contains(got, parent) {
+					t.Errorf("checkpoints during the full backup = %v, want all three", got)
+				}
+			}
+
+			return machine.repository.Backup(ctx, request)
+		},
+	}
+
+	requireFull(machine, backup)
+}
+
+type brokenParent struct{ job.Hypervisor }
+
+func (h brokenParent) BeginBackup(ctx context.Context, domain hypervisor.Domain, order hypervisor.BackupRequest) error {
+	if order.Incremental != "" {
+		return hypervisor.ErrBrokenCheckpoint
+	}
+
+	return h.Hypervisor.BeginBackup(ctx, domain, order)
+}
+
+func TestBrokenParentSurvivesFailedFull(t *testing.T) {
+	t.Parallel()
+
+	machine, backup := prepared(t)
+	before := machine.checkpoints()
+	backup.Hypervisor = brokenParent{Hypervisor: machine.client}
+	backup.Repository = failingRepository{
+		Repository: machine.repository,
+		backup: func(context.Context, restic.BackupRequest) (restic.Summary, error) {
+			return restic.Summary{}, errInjected
+		},
+	}
+
+	_, err := backup.Run(t.Context(), machine.request())
+	if !errors.Is(err, errInjected) {
+		t.Fatalf("error = %v, want the injected one", err)
+	}
+
+	if got := machine.checkpoints(); !slices.Equal(got, before) {
+		t.Errorf("checkpoints after the failed full backup = %v, want %v", got, before)
+	}
+}
