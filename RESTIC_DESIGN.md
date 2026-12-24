@@ -239,6 +239,7 @@ Reglas:
   anteriores. Si libvirt no proporciona el UUID, se busca el nombre entre las copias de este hipervisor. Si pertenece
   a varios UUID o dos nombres configurados eligen la misma VM, la orden falla antes de borrar.
 - Con nombres en la orden, se aplica a esas VM sean de quien sean. Si dos tienen el mismo nombre hay que usar su UUID.
+  La política propia solo se aplica al UUID configurado en este hipervisor. Los demás usan la retención general.
 - Con `retention: {}` en una VM no se borra nada de ella. Sin ningún valor es un error, no la retención general.
 - Una copia con fecha futura, de cuando el reloj estaba mal, cuenta como la más antigua: así no oculta a las siguientes
   en `status`, `restore` o `replicate`, ni las desplaza de la retención.

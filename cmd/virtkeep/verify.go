@@ -122,7 +122,7 @@ func (s *settings) verificationGroups(
 		return nil, err
 	}
 
-	return []machineBackups{{name: point.Machine, points: []catalog.Point{point}}}, nil
+	return []machineBackups{{name: point.Machine, local: "", points: []catalog.Point{point}}}, nil
 }
 
 // absent returns the configured machines that have no backups.

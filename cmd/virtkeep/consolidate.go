@@ -116,13 +116,15 @@ func (s *settings) excess(
 		current := group.latest()
 
 		policy := s.Retention
-		if own := s.Machine(group.name).Retention; own != nil {
-			policy = *own
+		if group.local != "" {
+			if own := s.Machine(group.local).Retention; own != nil {
+				policy = *own
 
-			if policy.IsZero() {
-				logger.InfoContext(ctx, "keeping every backup", "domain", group.name, "uuid", current.UUID)
+				if policy.IsZero() {
+					logger.InfoContext(ctx, "keeping every backup", "domain", group.name, "uuid", current.UUID)
 
-				continue
+					continue
+				}
 			}
 		}
 
@@ -233,7 +235,7 @@ func selectMachines(
 			local = names[last.UUID]
 		}
 
-		group := machineBackups{name: cmp.Or(local, last.Machine), points: history}
+		group := machineBackups{name: cmp.Or(local, last.Machine), local: local, points: history}
 		if len(arguments) != 0 {
 			if !slices.ContainsFunc(arguments, group.matches) {
 				continue
@@ -278,9 +280,10 @@ func requireNames(groups []machineBackups, names []string) error {
 	return nil
 }
 
-// machineBackups keeps the name used for the policy separate from the names recorded in the snapshots.
+// machineBackups has a local policy only if the host and UUID match the configuration.
 type machineBackups struct {
 	name   string
+	local  string
 	points []catalog.Point
 }
 

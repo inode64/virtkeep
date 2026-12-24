@@ -106,6 +106,15 @@ func TestConsolidate(t *testing.T) {
 			configuration: keepOne + "\nmachines: [{name: web}]", arguments: []string{"u2"}, code: 0,
 			calls: "unlock\n" + list + "forget s4\nprune\n", output: "s4",
 		},
+		"foreign UUID with a configured name": {
+			configuration: "retention: {last: 30}\nmachines: [{name: db, retention: {last: 1}}]",
+			arguments:     []string{"u2"}, code: 0, calls: "unlock\n" + list + "prune\n", output: "kept=2",
+		},
+		"foreign UUID without general retention": {
+			configuration: "machines: [{name: db, retention: {last: 1}}]",
+			arguments:     []string{"u2"}, code: exitFailure, calls: "unlock\n" + list,
+			output: "does not say how many backups to keep: db",
+		},
 		"simulation": {
 			configuration: keepOne, arguments: []string{"-dry-run"}, code: 0, calls: list, output: "s4",
 		},
