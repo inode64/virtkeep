@@ -82,7 +82,7 @@ func (b *Backup) begin(
 		return "", err
 	}
 
-	thawed, thawErr := b.thaw(ctx, domain)
+	thawed, thawErr := b.thaw(ctx, domain, nil)
 	if err != nil {
 		return "", errors.Join(err, thawErr)
 	}
@@ -126,12 +126,9 @@ func (b *Backup) freeze(ctx context.Context, domain hypervisor.Domain, policy Fr
 		return true, nil
 	}
 
-	if !errors.Is(err, hypervisor.ErrNoAgent) {
-		// The guest can obey after the limit, or it can be frozen since a run that was killed.
-		_, thawErr := b.thaw(ctx, domain)
-		if thawErr != nil {
-			return false, errors.Join(err, thawErr)
-		}
+	err = b.undo(ctx, domain, err)
+	if errors.Is(err, errFrozen) {
+		return false, err
 	}
 
 	if ctx.Err() != nil {
@@ -139,6 +136,19 @@ func (b *Backup) freeze(ctx context.Context, domain hypervisor.Domain, policy Fr
 	}
 
 	return false, b.accept(ctx, err, policy)
+}
+
+// undo thaws a guest that did not confirm the freeze: it can obey later, or be frozen since a run that was killed. It
+// returns why the guest is not frozen.
+func (b *Backup) undo(ctx context.Context, domain hypervisor.Domain, cause error) error {
+	_, err := b.thaw(ctx, domain, func(failure error) bool {
+		// An agent that is not there, or that knows neither of the orders, has not frozen anything. The first one is
+		// also what libvirt says before 11.2 when the answer takes too long.
+		return errors.Is(cause, hypervisor.ErrNoAgent) && errors.Is(failure, hypervisor.ErrNoAgent) ||
+			errors.Is(cause, hypervisor.ErrRefused) && errors.Is(failure, hypervisor.ErrRefused)
+	})
+
+	return errors.Join(cause, err)
 }
 
 // accept decides if a backup that is not consistent is better than none.
@@ -157,8 +167,9 @@ func (b *Backup) accept(ctx context.Context, cause error, policy Freeze) error {
 	return nil
 }
 
-// thaw insists, also when the program is being stopped, because a frozen guest cannot write anything.
-func (b *Backup) thaw(ctx context.Context, domain hypervisor.Domain) (int, error) {
+// thaw insists, also when the program is being stopped, because a frozen guest cannot write anything. It only gives up
+// before the limit after a failure that is harmless.
+func (b *Backup) thaw(ctx context.Context, domain hypervisor.Domain, harmless func(error) bool) (int, error) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), thawLimit)
 	defer cancel()
 
@@ -166,6 +177,10 @@ func (b *Backup) thaw(ctx context.Context, domain hypervisor.Domain) (int, error
 		count, err := b.Hypervisor.Thaw(ctx, domain)
 		if err == nil {
 			return count, nil
+		}
+
+		if harmless != nil && harmless(err) {
+			return 0, err
 		}
 
 		b.Logger.ErrorContext(ctx, "the guest may be frozen, trying again", "error", err)

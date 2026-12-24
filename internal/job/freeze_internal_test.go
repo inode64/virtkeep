@@ -95,44 +95,75 @@ func (h *freezingHypervisor) DeleteCheckpoint(context.Context, hypervisor.Domain
 	return nil
 }
 
+const (
+	whole  = "freeze begin thaw "
+	undone = "freeze thaw begin "
+)
+
+// beginning is what happens to a machine when its backup begins.
+type beginning struct {
+	machine *freezingHypervisor
+	policy  Freeze
+	want    manifest.Consistency
+	err     error
+	calls   string
+}
+
 func TestBegin(t *testing.T) {
 	t.Parallel()
 
 	const (
-		none       = manifest.Consistency("")
 		crash      = manifest.CrashConsistent
 		filesystem = manifest.FilesystemConsistent
-		whole      = "freeze begin thaw "
 	)
 
 	obeys, fails, nothing := reply{nil, 2}, reply{errFake, 0}, reply{nil, 0}
-	absent := reply{hypervisor.ErrNoAgent, 0}
-	cases := map[string]struct {
-		machine *freezingHypervisor
-		policy  Freeze
-		want    manifest.Consistency
-		err     error
-		calls   string
-	}{
-		"never":              {freezing(obeys, nil), FreezeNever, crash, nil, onlyBegin},
-		"frozen":             {freezing(obeys, nil, obeys), FreezeRequire, filesystem, nil, whole},
-		"no agent":           {freezing(absent, nil), FreezeTry, crash, nil, "freeze begin "},
-		"no agent, required": {freezing(absent, nil), FreezeRequire, none, hypervisor.ErrNoAgent, "freeze "},
+
+	testBeginnings(t, map[string]beginning{
+		"never":  {freezing(obeys, nil), FreezeNever, crash, nil, onlyBegin},
+		"frozen": {freezing(obeys, nil, obeys), FreezeRequire, filesystem, nil, whole},
 		// A machine that is off has nothing to freeze, unless somebody resumes it.
-		"off":     {started(true, true), FreezeRequire, manifest.PoweredOff, nil, onlyBegin},
-		"resumed": {started(true, false), FreezeRequire, crash, nil, onlyBegin},
-		// Nobody knows if the guest obeyed, so it has to be thawed before going on.
-		"failed freeze":   {freezing(fails, nil, obeys), FreezeTry, crash, nil, "freeze thaw begin "},
-		"no file systems": {freezing(nothing, nil, obeys), FreezeRequire, none, errNothingFrozen, "freeze thaw "},
-		"failed backup":   {freezing(obeys, errFake, obeys), FreezeTry, none, errFake, whole},
+		"off":           {started(true, true), FreezeRequire, manifest.PoweredOff, nil, onlyBegin},
+		"resumed":       {started(true, false), FreezeRequire, crash, nil, onlyBegin},
+		"failed backup": {freezing(obeys, errFake, obeys), FreezeTry, "", errFake, whole},
 		"late thaw": {
 			freezing(obeys, nil, fails, fails, obeys), FreezeTry, filesystem, nil, whole + strings.Repeat("thaw ", 2),
 		},
 		"thawed alone": {freezing(obeys, nil, nothing), FreezeTry, crash, nil, whole},
 		"thawed alone, required": {
-			freezing(obeys, nil, nothing), FreezeRequire, none, errThawedAlone, whole + "end delete ",
+			freezing(obeys, nil, nothing), FreezeRequire, "", errThawedAlone, whole + "end delete ",
 		},
-	}
+	})
+}
+
+// TestBeginUnfrozen checks the guests that do not confirm the freeze. Nobody knows if they obeyed, so they have to be
+// thawed before going on.
+func TestBeginUnfrozen(t *testing.T) {
+	t.Parallel()
+
+	const crash = manifest.CrashConsistent
+
+	obeys, fails, nothing := reply{nil, 2}, reply{errFake, 0}, reply{nil, 0}
+	absent, refused := reply{hypervisor.ErrNoAgent, 0}, reply{hypervisor.ErrRefused, 0}
+
+	testBeginnings(t, map[string]beginning{
+		"no agent":           {freezing(absent, nil, absent), FreezeTry, crash, nil, undone},
+		"no agent, required": {freezing(absent, nil, absent), FreezeRequire, "", hypervisor.ErrNoAgent, "freeze thaw "},
+		"unknown orders":     {freezing(refused, nil, refused), FreezeTry, crash, nil, undone},
+		"failed freeze":      {freezing(fails, nil, obeys), FreezeTry, crash, nil, undone},
+		"no file systems":    {freezing(nothing, nil, obeys), FreezeRequire, "", errNothingFrozen, "freeze thaw "},
+		// Libvirt stopped waiting, but the guest obeyed.
+		"late freeze": {freezing(absent, nil, obeys), FreezeTry, crash, nil, undone},
+		// It can be frozen while the two orders do not fail in the same way.
+		"refused freeze, no agent": {
+			freezing(refused, nil, absent, fails, obeys), FreezeTry, crash, nil,
+			"freeze " + strings.Repeat("thaw ", 3) + onlyBegin,
+		},
+	})
+}
+
+func testBeginnings(t *testing.T, cases map[string]beginning) {
+	t.Helper()
 
 	for name, test := range cases {
 		t.Run(name, func(t *testing.T) {

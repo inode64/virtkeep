@@ -20,7 +20,7 @@ const (
 	agentDevice = "<channel type='unix'><target type='virtio' name='org.qemu.guest_agent.0'/></channel>"
 
 	// The image has no agent, but it has Python. This one obeys the first freeze as the agent of QEMU does, and rejects
-	// the others.
+	// the two next ones. Then it does not know either of the orders, and the last freeze takes too long.
 	agentScript = `#!/bin/sh
 modprobe virtio_console
 cat >/agent.py <<'END'
@@ -44,13 +44,17 @@ while True:
             mark = b"\xff" if name == "guest-sync-delimited" else b""
         elif name == "guest-fsfreeze-freeze":
             orders += 1
-            if orders == 1:
+            if orders in (1, 5):
                 for place in places:
                     fcntl.ioctl(place, FREEZE, 0)
                     frozen.append(place)
+                if orders == 5:
+                    time.sleep(8)
                 answer = {"return": len(frozen)}
             else:
                 answer = {"error": {"class": "GenericError", "desc": "the guest refuses"}}
+        elif orders == 4:
+            answer = {"error": {"class": "CommandNotFound", "desc": "unknown order"}}
         elif name == "guest-fsfreeze-thaw":
             answer = {"return": len(frozen)}
             while frozen:
@@ -90,18 +94,25 @@ func TestFrozenGuest(t *testing.T) {
 		t.Errorf("error = %v, want the one of the guest", err)
 	}
 
-	request = machine.request()
-	request.Freeze = job.FreezeTry
+	for _, guest := range []string{"refuses", "does not know the order", "answers late"} {
+		// It is less than what the last one needs. By default there is no limit.
+		machine.command("virsh", "guest-agent-timeout", machine.name, "--timeout", "5")
 
-	result, err = backup.Run(t.Context(), request)
-	check(t, err)
+		request = machine.request()
+		request.Freeze = job.FreezeTry
 
-	if result.Full {
-		t.Error("the rejected backup lost the checkpoint")
+		result, err = backup.Run(t.Context(), request)
+		if err != nil {
+			t.Fatalf("the guest %s: %v", guest, err)
+		}
+
+		if result.Full {
+			t.Error("the rejected backup lost the checkpoint")
+		}
+
+		machine.requireConsistency(result.SnapshotID, manifest.CrashConsistent)
+		machine.requireWriting()
 	}
-
-	machine.requireConsistency(result.SnapshotID, manifest.CrashConsistent)
-	machine.requireWriting()
 }
 
 // requireConsistency compares what the snapshot says with what the file system says: ext4 has a mark while it has

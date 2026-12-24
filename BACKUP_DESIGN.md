@@ -181,7 +181,8 @@ La política `freeze` es general o de cada VM: `never`, `try` (por defecto; si n
 - Si el thaw falla, se repite durante dos minutos. Si sigue fallando, la copia se abandona con un error grave: el
   invitado puede estar bloqueado, y se arregla con `virsh domfsthaw`.
 - El freeze espera como mucho un minuto. Si falla o no responde también se hace thaw, porque el invitado puede obedecer
-  tarde. Eso libera además a un invitado que quedó congelado porque mataron a virtkeep entre las dos órdenes.
+  tarde. Eso libera además a un invitado que quedó congelado porque mataron a virtkeep entre las dos órdenes. Si el
+  agente rechaza las dos órdenes, o no responde a ninguna, no ha congelado nada y se aplica la política.
 - Si al hacer thaw ya no quedaba nada congelado, el invitado no esperó (Windows lo hace a los pocos segundos): la copia
   es `crash-consistent`.
 - No se cambia el tiempo de espera del agente en libvirt, porque afectaría a otros programas.
