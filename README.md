@@ -119,6 +119,9 @@ Para usar `consolidate` añade una política de retención. Para `replicate` con
 copias pendientes de envío a cualquiera de ellos. Si no puede consultar un secundario, falla antes de borrar.
 Programa la replicación antes de consolidar y vigila el espacio si algún destino se desconecta.
 
+Con `machines` configurado, `doctor` y `status` avisan por stderr si falta alguna VM local, incluso apagada.
+Usa `exclude_machines: [laboratorio]` para silenciar ese aviso. La selección de copias se mantiene.
+
 `list`, `snapshots` y `status` admiten `-json`. Solo necesitan libvirt `doctor`, `backup`, `list`, `restore -define` y
 la consulta `list_machines` de MCP. Las VM de la configuración son las del propio hipervisor:
 en otra máquina se usa un fichero sin `machines`, y `consolidate`, `replicate`, `verify` y `status` se aplican a todas

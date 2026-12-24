@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"io"
+	"slices"
 
 	"github.com/inode64/virtkeep/internal/catalog"
 )
@@ -57,4 +59,32 @@ func (s *settings) domainIDs(ctx context.Context) (map[string]string, error) {
 	}
 
 	return identifiers, errors.Join(context.Cause(ctx), closeErr)
+}
+
+func (s *settings) warnUnlisted(ctx context.Context, output io.Writer) error {
+	// Repository-only hosts have no local inventory to check.
+	if len(s.Machines) == 0 {
+		return nil
+	}
+
+	client, err := s.connect()
+	if err != nil {
+		// Status also works offline. Doctor reports connection errors separately.
+		return write(output, "WARN cannot check for unlisted machines: %v\n", err)
+	}
+
+	names, err := client.Names(ctx)
+
+	err = errors.Join(err, client.Close())
+	if err != nil {
+		return write(output, "WARN cannot check for unlisted machines: %v\n", err)
+	}
+
+	for _, name := range names {
+		if !s.Configured(name) && !slices.Contains(s.ExcludeMachines, name) {
+			err = errors.Join(err, write(output, "WARN local machine %q is missing from machines\n", name))
+		}
+	}
+
+	return err
 }

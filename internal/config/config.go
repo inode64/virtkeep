@@ -49,11 +49,12 @@ type Config struct {
 	// Notifiers are the channels that receive the warnings, by name.
 	Notifiers map[string]notify.Channel `yaml:"notifiers"`
 	// Secondaries are the repositories that receive a copy of the backups, by name. See Secondary.
-	Secondaries map[string]Restic `yaml:"secondaries"`
-	Libvirt     Libvirt           `yaml:"libvirt"`
-	Restic      Restic            `yaml:"restic"`
-	Machines    []Machine         `yaml:"machines"`
-	Backup      Backup            `yaml:"backup"`
+	Secondaries     map[string]Restic `yaml:"secondaries"`
+	Libvirt         Libvirt           `yaml:"libvirt"`
+	Restic          Restic            `yaml:"restic"`
+	ExcludeMachines []string          `yaml:"exclude_machines"`
+	Machines        []Machine         `yaml:"machines"`
+	Backup          Backup            `yaml:"backup"`
 	// Retention is the general one. Nothing is deleted without it.
 	Retention retention.Policy `yaml:"retention"`
 }
@@ -226,8 +227,13 @@ func (c *Config) decode(data []byte) error {
 	}
 
 	return errors.Join(
-		c.validatePaths(), c.Restic.validate(), validateMachines(c.Machines), validateNotifiers(c.Notifiers),
-		validateChecks(c.Healthchecks), c.validateRetention(), c.validateSecondaries(),
+		c.validatePaths(),
+		c.Restic.validate(),
+		validateMachines(c.Machines, c.ExcludeMachines),
+		validateNotifiers(c.Notifiers),
+		validateChecks(c.Healthchecks),
+		c.validateRetention(),
+		c.validateSecondaries(),
 	)
 }
 
@@ -413,8 +419,16 @@ func (b Backup) Validate() error {
 	return nil
 }
 
-func validateMachines(machines []Machine) error {
+func validateMachines(machines []Machine, excluded []string) error {
 	seen := make(map[string]struct{}, len(machines))
+
+	for _, name := range excluded {
+		if _, exists := seen[name]; name == "" || exists {
+			return fmt.Errorf("%w: empty or repeated name in exclude_machines", errInvalid)
+		}
+
+		seen[name] = struct{}{}
+	}
 
 	for _, machine := range machines {
 		if machine.Name == "" {

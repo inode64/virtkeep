@@ -35,16 +35,9 @@ type Disk struct {
 // Machines lists the virtual machines, also the ones that are not running. The function returns the disks that the
 // configuration excludes from a machine.
 func (c *Client) Machines(ctx context.Context, excluded func(name string) []string) ([]Machine, error) {
-	err := c.ready(ctx)
+	handles, err := c.domains(ctx)
 	if err != nil {
 		return nil, err
-	}
-
-	const everything = libvirt.ConnectListDomainsActive | libvirt.ConnectListDomainsInactive
-
-	handles, _, err := c.connection.ConnectListAllDomains(1, everything)
-	if err != nil {
-		return nil, fmt.Errorf("list the domains: %w", err)
 	}
 
 	machines := make([]Machine, 0, len(handles))
@@ -140,4 +133,37 @@ func parseDisks(description string, exclude []string) ([]Disk, error) {
 	}
 
 	return disks, nil
+}
+
+func (c *Client) domains(ctx context.Context) ([]libvirt.Domain, error) {
+	err := c.ready(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	const everything = libvirt.ConnectListDomainsActive | libvirt.ConnectListDomainsInactive
+
+	handles, _, err := c.connection.ConnectListAllDomains(1, everything)
+	if err != nil {
+		return nil, fmt.Errorf("list the domains: %w", err)
+	}
+
+	return handles, nil
+}
+
+// Names includes inactive domains and requires no access to their disks or XML.
+func (c *Client) Names(ctx context.Context) ([]string, error) {
+	handles, err := c.domains(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	names := make([]string, len(handles))
+	for index, handle := range handles {
+		names[index] = handle.Name
+	}
+
+	slices.Sort(names)
+
+	return names, nil
 }

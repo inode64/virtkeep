@@ -95,6 +95,8 @@ func TestDecodeRejects(t *testing.T) {
 		"password in variables": "restic: {environment: {RESTIC_PASSWORD: x}}",
 		"wrong variable":        "restic: {environment: {A=B: x}}",
 		"unnamed machine":       "machines: [{exclude: [vdb]}]",
+		"excluded twice":        "exclude_machines: [a, a]",
+		"excluded configured":   "machines: [{name: a}]\nexclude_machines: [a]",
 		"repeated machine":      "machines: [{name: web}, {name: web}]",
 		"machine without key":   "machines: [web]",
 		"wrong check":           "machines: [{name: web, healthchecks: hc.example.org/ping/x}]",

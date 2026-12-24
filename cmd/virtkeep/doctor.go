@@ -80,7 +80,7 @@ func doctorCommand(ctx context.Context, arguments []string, stdout, stderr io.Wr
 		failures = append(failures, write(stdout, "%-4s %s: %s\n", state, item.name, detail))
 	}
 
-	return errors.Join(failures...)
+	return errors.Join(errors.Join(failures...), values.warnUnlisted(ctx, stderr))
 }
 
 func (s *settings) checkLibvirt(ctx context.Context) (string, error) {

@@ -292,3 +292,30 @@ func TestRenamedMachine(t *testing.T) {
 		t.Errorf("status without libvirt = %+v", offline)
 	}
 }
+
+func TestUnlistedMachine(t *testing.T) {
+	t.Parallel()
+
+	binary := buildCommand(t)
+	machine := newLab(t)
+	off, _ := machine.defineOff()
+	path := machine.listMachines(machine.name)
+	machine.command(binary, "backup", "-config", path)
+
+	for _, excluded := range []bool{false, true} {
+		if excluded {
+			data := readFile(t, path)
+			check(t, os.WriteFile(filepath.Join(machine.directory, "virtkeep.yaml"),
+				fmt.Appendf(data, "exclude_machines: [%s]\n", off), 0o600))
+		}
+
+		for _, command := range []string{"status", "doctor"} {
+			output, err := machine.process(binary, command, "-config", path).CombinedOutput()
+			check(t, err)
+
+			if strings.Contains(string(output), fmt.Sprintf("%q is missing from machines", off)) == excluded {
+				t.Errorf("%s, excluded %t: %s", command, excluded, output)
+			}
+		}
+	}
+}

@@ -152,6 +152,7 @@ func statusCommand(ctx context.Context, arguments []string, stdout, stderr io.Wr
 		return err
 	}
 
+	inventoryErr := values.warnUnlisted(ctx, stderr)
 	statuses, err := values.status(ctx)
 
 	var warnErr error
@@ -169,7 +170,7 @@ func statusCommand(ctx context.Context, arguments []string, stdout, stderr io.Wr
 		err = writeStatus(stdout, statuses)
 	}
 
-	return errors.Join(err, warnErr, requireRecent(statuses))
+	return errors.Join(inventoryErr, err, warnErr, requireRecent(statuses))
 }
 
 func requireRecent(statuses []catalog.Status) error {
