@@ -60,17 +60,29 @@ func backupCommand(ctx context.Context, arguments []string, stdout, stderr io.Wr
 
 	// One machine that fails must not leave the others without a backup.
 	failures := make([]error, len(machines))
+	outputs := make([]error, len(machines))
 	slots := job.NewSlots(values.Backup.Parallel, values.Backup.ParallelFull)
 
 	var wait sync.WaitGroup
 
 	for index, machine := range machines {
-		wait.Go(func() { failures[index] = values.backUp(ctx, machine, slots, stdout, stderr) })
+		wait.Go(func() {
+			result, err := values.backUp(ctx, machine, slots, stderr)
+			if err != nil {
+				failures[index] = err
+
+				return
+			}
+
+			// Without anybody to read it, the backup is stored just the same.
+			outputs[index] = write(stdout, "%s %s %s read=%d files=%d\n",
+				machine.Name, result.SnapshotID, readKind(result.Full), result.Read, result.Files)
+		})
 	}
 
 	wait.Wait()
 
-	return values.summarize(ctx, machines, failures)
+	return errors.Join(values.summarize(ctx, machines, failures), errors.Join(outputs...))
 }
 
 // lockedWriter is shared by the backups that run at the same time.
@@ -113,8 +125,8 @@ func (s *settings) summarize(ctx context.Context, machines []config.Machine, fai
 
 // backUp makes the backup of a machine and reports it to its check.
 func (s *settings) backUp(
-	ctx context.Context, machine config.Machine, slots *job.Slots, stdout, stderr io.Writer,
-) error {
+	ctx context.Context, machine config.Machine, slots *job.Slots, stderr io.Writer,
+) (job.Result, error) {
 	reports := newReporter(machine.Healthchecks, stderr, slog.String("domain", machine.Name))
 
 	result, err := s.runBackup(ctx, slots, reports.base, job.Request{
@@ -123,13 +135,7 @@ func (s *settings) backUp(
 		Compare: s.compare,
 	})
 
-	err = reports.finish(ctx, err)
-	if err != nil {
-		return err
-	}
-
-	return write(stdout, "%s %s %s read=%d files=%d\n",
-		machine.Name, result.SnapshotID, readKind(result.Full), result.Read, result.Files)
+	return result, reports.finish(ctx, err)
 }
 
 // runBackup uses its own connection, so that a restart of libvirt only affects one machine.

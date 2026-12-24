@@ -76,7 +76,8 @@ El bitmap indica cuánto hay que leer **antes** de empezar, así que el modo por
 
 - Si el repositorio es un directorio, se lee bajo demanda: no retiene a la VM, y copiar antes los cambios hizo la copia
   entre dos y cuatro veces más lenta. Con un directorio montado por red conviene `always`.
-- Si las regiones modificadas caben en el límite (`staging_limit`, 16 GiB) y en el espacio libre, se usa staging.
+- Si las regiones modificadas caben en el límite (`staging_limit`, 16 GiB) y en el espacio libre, se usa staging. No es
+  libre el espacio que va a ocupar el staging de otra VM de la misma ejecución.
 - Si no caben, como suele pasar en un FULL grande, se lee bajo demanda.
 
 Con `always` la copia falla si no hay espacio, y con `never` siempre se lee bajo demanda.
@@ -105,7 +106,8 @@ En ambos casos:
 ## 5. Cuándo hacer FULL
 
 - No hay checkpoint confirmado o no existe en libvirt.
-- El snapshot padre no está en el repositorio.
+- El snapshot padre no está en el repositorio, o ha perdido datos: le faltan regiones, no tienen su tamaño, o Restic no
+  puede leerlo o reutilizarlo aunque el repositorio responda.
 - El bitmap falta o está marcado como inconsistente. libvirt responde con el error 109 al iniciar el backup.
 - El servidor NBD no ofrece el contexto del bitmap.
 - Ha cambiado el tamaño de un disco, su identidad o su cadena de backing files de un modo no validado.
@@ -119,8 +121,9 @@ del hipervisor necesitan un FULL a la vez, y por eso el límite de FULL simultá
 incrementales.
 
 Los límites son `parallel` y `parallel_full`, los dos 1 por defecto, y valen dentro de una ejecución de `virtkeep
-backup`. Una VM que espera su turno para un FULL deja su sitio a las demás. El tiempo de espera no cuenta para `timeout`,
-y Healthchecks recibe el inicio cuando la lectura va a empezar.
+backup`. Una VM que espera su turno para un FULL deja su sitio a las demás y, si solo está encendida para su copia, se
+apaga mientras tanto. El tiempo de espera no cuenta para `timeout`, y Healthchecks recibe el inicio cuando la lectura va
+a empezar.
 
 **Contraste periódico.** Una región mal capturada se heredaría en todos los snapshots siguientes. Cada cierto tiempo
 (`compare_every`, desactivado por defecto) o con `virtkeep backup -compare`, un incremental lee la VM entera:
@@ -130,6 +133,7 @@ y Healthchecks recibe el inicio cuando la lectura va a empezar.
 - Si hay alguna, la copia nueva ya es correcta y se conserva, pero la ejecución falla y avisa: las copias anteriores
   tienen el contenido viejo de esas regiones.
 - La fecha de la última lectura completa va en el manifiesto y pasa de una copia a la siguiente. Un FULL también cuenta.
+  Una fecha muy futura, de cuando el reloj estaba mal, no aplaza el contraste.
 - Ocupa un turno de FULL, porque cuesta la misma lectura.
 
 ## 6. Reconciliación tras una interrupción
@@ -147,9 +151,9 @@ pasó, sin guardar nada más. Al empezar, con la VM bloqueada:
 | --- | --- | --- |
 | Ninguno | — | FULL |
 | C1 | Completo | Incremental desde C1 |
-| C1 | Falta o está incompleto | Borrar C1 y hacer un FULL |
+| C1 | Falta, está incompleto o ha perdido datos | Borrar C1 y hacer un FULL |
 | C1 → C2 | Completo | Borrar C1; incremental desde C2 |
-| C1 → C2 | Falta o está incompleto | Borrar C2 y volver a evaluar C1 |
+| C1 → C2 | Falta, está incompleto o ha perdido datos | Borrar C2 y volver a evaluar C1 |
 | Cualquiera | El repositorio no responde | No tocar nada y terminar con error |
 
 Este es también el camino normal: no hay un modo de recuperación aparte.
@@ -158,7 +162,7 @@ Con Ctrl+C, `SIGTERM` o al cerrarse el terminal, la copia se abandona, se cierra
 `nohup` la protege del cierre del terminal.
 
 Una VM puede esperar horas a que le llegue el turno. Sus discos se vuelven a leer justo antes de empezar: si entretanto
-se ha conectado otro, entra en la copia, que entonces es un FULL.
+se ha conectado otro, entra en la copia, que entonces es un FULL. Si la VM se ha apagado, se aplica `powered_off`.
 
 Si la verificación rechaza un snapshot, borrar primero el checkpoint nuevo y después el snapshot, para que una
 interrupción entre ambos no lo dé por bueno.
@@ -212,6 +216,7 @@ Las marcadas con ✔ están en `internal/integration` y se ejecutan con `make te
 - ✔ Todas las filas de la tabla del apartado 6.
 - ✔ Dos ejecuciones simultáneas sobre la misma VM.
 - ✔ Repositorio remoto caído al empezar y a mitad de la subida.
+- ✔ Repositorio que ha perdido datos del padre, antes y después de `restic repair snapshots`.
 - ✔ Scratch a punto de llenarse mientras el invitado escribe: se abandona la copia y no falla ninguna escritura (solo
   con `make test-system`).
 - ✔ Staging: el job está cerrado al empezar la subida, lo que se escribe durante ella no entra en la copia y una subida
@@ -227,6 +232,7 @@ Las marcadas con ✔ están en `internal/integration` y se ejecutan con `make te
 - Disco retirado, snapshot externo y block commit.
 - ✔ Checkpoints de otra herramienta en el mismo dominio.
 - ✔ VM apagada, VM en pausa y VM que alguien reanuda durante su copia.
+- ✔ VM apagada que espera su turno, y VM que se apaga mientras espera (prueba unitaria).
 - ✔ VM apagada que dejó en pausa una copia interrumpida, y VM con la memoria guardada, que no se arranca.
 - VM migrada.
 - ✔ Freeze de los sistemas de ficheros de un Linux real, que quedan sin cambios pendientes en el diario, y rechazo del

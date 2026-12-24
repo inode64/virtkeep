@@ -32,25 +32,43 @@ func (s *Staging) UnmarshalText(text []byte) error {
 // MarshalText is the opposite of UnmarshalText.
 func (s Staging) MarshalText() ([]byte, error) { return []byte(s), nil }
 
-// stages decides before reading anything, because the size of the changes is already known.
-func (b *Backup) stages(directory string, size uint64) (bool, error) {
+// reserve decides before reading anything, because the size of the changes is already known. If they are copied, their
+// space is not offered to other backups until the caller releases it.
+func (b *Backup) reserve(directory string, size uint64) (bool, error) {
 	if b.Staging != StagingAuto && b.Staging != StagingAlways {
 		return false, nil
 	}
+
+	b.Slots.mutex.Lock()
+	defer b.Slots.mutex.Unlock()
 
 	free, err := workdir.Free(directory)
 	if err != nil {
 		return false, err
 	}
 
-	fits := free >= b.ScratchReserve && free-b.ScratchReserve >= size
+	reserved := b.ScratchReserve + b.Slots.copying
+	fits := free >= reserved && free-reserved >= size
 
 	if b.Staging == StagingAlways && !fits {
 		return false, fmt.Errorf("%w: the changes are %d bytes and there are %d free in %s, with %d reserved",
-			ErrSpace, size, free, directory, b.ScratchReserve)
+			ErrSpace, size, free, directory, reserved)
 	}
 
-	return fits && (b.Staging == StagingAlways || size <= b.StagingLimit), nil
+	staged := fits && (b.Staging == StagingAlways || size <= b.StagingLimit)
+	if staged {
+		b.Slots.copying += size
+	}
+
+	return staged, nil
+}
+
+// release is called when the copy has ended: from then on, the free space already tells what it takes.
+func (b *Backup) release(size uint64) {
+	b.Slots.mutex.Lock()
+	defer b.Slots.mutex.Unlock()
+
+	b.Slots.copying -= size
 }
 
 // stage copies the content of the tree to a local file, unless it is better to read the machine directly. In that case
@@ -58,10 +76,11 @@ func (b *Backup) stages(directory string, size uint64) (bool, error) {
 func (b *Backup) stage(ctx context.Context, space *workspace, tree plan) (*os.File, error) {
 	size := tree.size()
 
-	staged, err := b.stages(space.path, size)
+	staged, err := b.reserve(space.path, size)
 	if err != nil || !staged {
 		return nil, err
 	}
+	defer b.release(size)
 
 	started := time.Now()
 

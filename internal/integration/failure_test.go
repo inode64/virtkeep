@@ -88,13 +88,13 @@ func TestFailedUploadLosesNoChanges(t *testing.T) {
 	requireIncremental(machine, backup, 2)
 }
 
-// TestIgnoredParentIsRejected makes Restic read everything, which must fail instead of storing zeros.
-func TestIgnoredParentIsRejected(t *testing.T) {
+// TestIgnoredParentForcesFull makes Restic read everything. The attempt must fail instead of storing zeros.
+func TestIgnoredParentForcesFull(t *testing.T) {
 	t.Parallel()
 
 	machine, backup := prepared(t)
-	failing := *backup
-	failing.Repository = failingRepository{
+	ignoring := *backup
+	ignoring.Repository = failingRepository{
 		Repository: machine.repository,
 		backup: func(ctx context.Context, request restic.BackupRequest) (restic.Summary, error) {
 			request.Parent = ""
@@ -103,19 +103,79 @@ func TestIgnoredParentIsRejected(t *testing.T) {
 		},
 	}
 
-	_, err := failing.Run(t.Context(), machine.request())
-	if !errors.Is(err, restic.ErrIncomplete) {
-		t.Fatalf("error = %v, want ErrIncomplete", err)
-	}
+	requireFull(machine, &ignoring)
 
 	snapshots, err := machine.repository.Snapshots(t.Context(), "virtkeep")
 	check(t, err)
 
-	if len(snapshots) != 1 {
-		t.Errorf("snapshots = %d, want only the valid one", len(snapshots))
+	if len(snapshots) != 2 {
+		t.Errorf("snapshots = %d, want only the two valid ones", len(snapshots))
 	}
 
+	machine.write("vda", regionSize, block, 3)
 	requireIncremental(machine, backup, 1)
+}
+
+// requireFull checks that the backup is right although it cannot continue the previous one.
+func requireFull(machine *lab, backup *job.Backup) {
+	machine.t.Helper()
+
+	result := machine.run(backup)
+	if !result.Full {
+		machine.t.Errorf("result = %+v, want a full one", result)
+	}
+
+	machine.verify(machine.t, result.SnapshotID, machine.digests())
+
+	if got := machine.checkpoints(); len(got) != 1 {
+		machine.t.Errorf("checkpoints = %v, want one", got)
+	}
+}
+
+// TestDamagedParent loses a file of the repository, and the administrator repairs it as the manual of restic says.
+func TestDamagedParent(t *testing.T) {
+	t.Parallel()
+
+	const largest, everything, index = "ls -S $PWD/*/* | head -n 1", "echo $PWD", "index"
+
+	for name, test := range map[string]struct {
+		lost    string
+		repairs []string
+	}{
+		"lost regions":      {largest, []string{index}},
+		"shortened regions": {largest, []string{index, "snapshots --forget"}},
+		"lost everything":   {everything, []string{index}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			machine, _ := prepared(t)
+			// The largest file will be the one with these regions, and the next backup only replaces one of them.
+			machine.setEnvironment("RESTIC_COMPRESSION", "off")
+
+			backup := machine.backup()
+
+			machine.write("vda", 0, 4*regionSize, 3)
+			requireIncremental(machine, backup, 4)
+
+			lost := machine.command("sh", "-c", `cd "$RESTIC_REPOSITORY/data" && `+test.lost)
+
+			machine.write("vda", regionSize, block, 4)
+			requireIncremental(machine, backup, 1)
+
+			// Without its cache, restic cannot find there what it has lost.
+			machine.command("rm", "-rf", strings.TrimSpace(lost), filepath.Join(machine.directory, "cache", "restic"))
+
+			for _, repair := range test.repairs {
+				machine.command("restic", append([]string{"-q", "repair"}, strings.Fields(repair)...)...)
+			}
+
+			machine.write("vda", regionSize, block, 5)
+			requireFull(machine, backup)
+			machine.write("vda", 2*regionSize, block, 6)
+			requireIncremental(machine, backup, 1)
+		})
+	}
 }
 
 func TestKilledBeforeConfirming(t *testing.T) {

@@ -24,6 +24,7 @@ const (
 	// Root is the directory that contains the files of every snapshot.
 	Root string = "vm"
 
+	exitFailure    = 1
 	exitIncomplete = 3
 	interruptGrace = 30 * time.Second
 	maxDiagnostic  = 4 << 10
@@ -39,6 +40,14 @@ var (
 		"and the password as in a URL, such as %2F for /")
 )
 
+// Unfinished reports whether restic ended for a reason that says nothing about what it was reading: somebody killed it,
+// the repository was locked or the password was wrong. They have their own codes.
+func Unfinished(err error) bool {
+	exitErr, found := errors.AsType[*exec.ExitError](err)
+
+	return found && exitErr.ExitCode() != exitFailure
+}
+
 // Repository runs restic against the repository that the environment selects.
 type Repository struct {
 	binary      string
@@ -49,6 +58,11 @@ type Repository struct {
 
 // New returns a repository. The environment must contain the restic variables, such as RESTIC_REPOSITORY.
 func New(binary string, environment []string) *Repository {
+	// It would hide the snapshots of any other computer, and nobody could tell that from an empty repository.
+	environment = slices.DeleteFunc(slices.Clone(environment), func(variable string) bool {
+		return strings.HasPrefix(variable, "RESTIC_HOST=")
+	})
+
 	return &Repository{binary: binary, environment: environment, options: nil}
 }
 

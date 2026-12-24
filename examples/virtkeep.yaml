@@ -77,7 +77,7 @@ machines:
     # Disks that are not backed up, by their target name in the definition of the machine. Changing the list makes the
     # next backup a full one.
     exclude: [vdb]
-    # Replace the general ones. An empty retention keeps every backup.
+    # Replace the general ones. "retention: {}" keeps every backup.
     max_age: 2h
     freeze: require
     powered_off: start

@@ -332,7 +332,8 @@ func reader(source disk, layout region.Layout, index uint64) func() ([]byte, err
 }
 
 func (p *plan) addMetadata(request storeRequest, state []stateFile, created time.Time) error {
-	wholeRead := created
+	// The creation can be a date in the future, if the clock was wrong when the parent was made.
+	wholeRead := time.Now().UTC()
 	if request.base != nil && !request.base.compare {
 		wholeRead = request.base.manifest.WholeRead
 	}

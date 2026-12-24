@@ -152,6 +152,19 @@ func TestBackupWithoutSummaryIsAnError(t *testing.T) {
 	}
 }
 
+// TestHostIsNotLimited sets the variable that makes restic show only the snapshots of one computer.
+func TestHostIsNotLimited(t *testing.T) {
+	t.Parallel()
+
+	binary, _ := fakeProgram(t, "[]", `printf '%s' "$RESTIC_HOST" >&2; [ -z "$RESTIC_HOST" ]`)
+	repository := restic.New(binary, append(os.Environ(), "RESTIC_HOST=other"))
+
+	_, err := repository.Snapshots(t.Context(), "virtkeep")
+	if err != nil {
+		t.Errorf("restic only sees some of the snapshots: %v", err)
+	}
+}
+
 func TestSnapshots(t *testing.T) {
 	t.Parallel()
 

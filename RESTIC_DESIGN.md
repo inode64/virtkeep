@@ -122,6 +122,10 @@ comprueba mientras se escribe.
 
 Un snapshot incompleto no se usa nunca como padre ni se ofrece para restaurar.
 
+**Repositorio dañado.** `restic repair snapshots` quita de los snapshots lo que se ha perdido, pero les deja las etiquetas
+y el resumen: `status` los sigue contando como completos, y es `virtkeep verify` quien dice que les faltan datos. La
+copia siguiente de esas VM es un FULL, que vuelve a guardar lo que falte.
+
 ## 6. Repositorios locales y remotos
 
 virtkeep se ejecuta siempre en el hipervisor; el repositorio puede estar en cualquier backend de Restic.
@@ -211,7 +215,7 @@ Reglas:
   por ejemplo porque el nombre del equipo es otro, es un fallo. Sin VM en la configuración, por ejemplo en una máquina de
   mantenimiento, se aplica a todas.
 - Con nombres en la orden, se aplica a esas VM sean de quien sean. Si dos tienen el mismo nombre hay que usar su UUID.
-- Con `retention: {}` en una VM no se borra nada de ella.
+- Con `retention: {}` en una VM no se borra nada de ella. Sin ningún valor es un error, no la retención general.
 - Una copia con fecha futura, de cuando el reloj estaba mal, cuenta como la más antigua: así no oculta a las siguientes
   en `status`, `restore` o `replicate`, ni las desplaza de la retención.
 - No hay que cuidar las copias en curso: `forget` y `prune` necesitan el repositorio en exclusiva. Copias y

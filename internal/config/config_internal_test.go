@@ -103,6 +103,7 @@ func TestDecodeRejects(t *testing.T) {
 		"negative age":          "machines: [{name: web, max_age: -1h}]",
 		"negative retention":    "retention: {daily: -1}",
 		"wrong own retention":   "machines: [{name: web, retention: {last: -1}}]",
+		"valueless retention":   "retention: {last: 1}\nmachines:\n  - name: web\n    retention:\n    # last: 9\n",
 		"unknown period":        "retention: {minutely: 1}",
 		"unnamed secondary":     "secondaries: {'': {repository: /copies}}",
 		"empty secondary":       "secondaries: {offsite: {password_file: /p}}",

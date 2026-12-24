@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"math"
+	"slices"
 	"strings"
 	"time"
 	"uuid"
@@ -200,13 +201,19 @@ func (d Disk) Present() uint64 {
 
 // IsAbsent reports whether a region has no file.
 func (d Disk) IsAbsent(index uint64) bool {
-	for _, absent := range d.Absent {
-		if index >= absent.First && index <= absent.Last {
-			return true
+	// They are in order, and a fragmented disk has many.
+	_, found := slices.BinarySearchFunc(d.Absent, index, func(absent Range, index uint64) int {
+		switch {
+		case absent.Last < index:
+			return -1
+		case absent.First > index:
+			return 1
+		default:
+			return 0
 		}
-	}
+	})
 
-	return false
+	return found
 }
 
 func (d Disk) validate() error {

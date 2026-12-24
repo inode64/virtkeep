@@ -13,6 +13,7 @@ import (
 	"github.com/inode64/virtkeep/internal/catalog"
 	"github.com/inode64/virtkeep/internal/hypervisor"
 	"github.com/inode64/virtkeep/internal/manifest"
+	"github.com/inode64/virtkeep/internal/recovery"
 	"github.com/inode64/virtkeep/internal/region"
 	"github.com/inode64/virtkeep/internal/restic"
 )
@@ -33,9 +34,9 @@ type parent struct {
 // the next backup must be full.
 func (b *Backup) reconcile(ctx context.Context, domain hypervisor.Domain) (*parent, error) {
 	// The repository goes first: if it does not answer, no checkpoint is touched.
-	snapshots, err := b.Repository.Snapshots(ctx, catalog.ProductTag, catalog.DomainTag+"="+domain.UUID.String())
+	snapshots, err := b.snapshots(ctx, domain)
 	if err != nil {
-		return nil, fmt.Errorf("list the snapshots of the domain: %w", err)
+		return nil, err
 	}
 
 	checkpoints, err := b.Hypervisor.Checkpoints(ctx, domain)
@@ -72,7 +73,16 @@ func (b *Backup) reconcile(ctx context.Context, domain hypervisor.Domain) (*pare
 	return base, nil
 }
 
-// load returns the backup of a checkpoint, or errNoParent if it is missing, incomplete or not comparable.
+func (b *Backup) snapshots(ctx context.Context, domain hypervisor.Domain) ([]restic.Snapshot, error) {
+	snapshots, err := b.Repository.Snapshots(ctx, catalog.ProductTag, catalog.DomainTag+"="+domain.UUID.String())
+	if err != nil {
+		return nil, fmt.Errorf("list the snapshots of the domain: %w", err)
+	}
+
+	return snapshots, nil
+}
+
+// load returns the backup of a checkpoint, or errNoParent if it is missing, incomplete, damaged or not comparable.
 func (b *Backup) load(
 	ctx context.Context, domain hypervisor.Domain, checkpoint string, snapshots []restic.Snapshot,
 ) (*parent, error) {
@@ -89,7 +99,7 @@ func (b *Backup) load(
 
 	files, description, err := b.contents(ctx, snapshot.ID)
 	if err != nil {
-		return nil, fmt.Errorf("inspect the snapshot %s: %w", snapshot.ID, err)
+		return nil, b.reject(ctx, domain, fmt.Errorf("inspect the snapshot %s: %w", snapshot.ID, err))
 	}
 
 	base := &parent{
@@ -103,6 +113,23 @@ func (b *Backup) load(
 	}
 
 	return base, nil
+}
+
+// reject decides what a parent that cannot be read means. Restic fails in the same way when the snapshot has lost data
+// and when the repository does not answer, so it is asked again: only in the first case is a full backup the solution.
+func (b *Backup) reject(ctx context.Context, domain hypervisor.Domain, cause error) error {
+	if restic.Unfinished(cause) {
+		return cause
+	}
+
+	_, err := b.snapshots(ctx, domain)
+	if err != nil {
+		return errors.Join(cause, err)
+	}
+
+	b.Logger.WarnContext(ctx, "the previous backup is damaged, so it cannot be continued", "error", cause)
+
+	return errNoParent
 }
 
 // contents reads both parts at the same time, because opening the repository takes longer than reading them.
@@ -120,6 +147,10 @@ func (b *Backup) contents(ctx context.Context, snapshotID string) ([]restic.File
 	wait.Wait()
 
 	err = errors.Join(filesErr, err)
+	if err == nil {
+		err = recovery.Check(description, files)
+	}
+
 	if err != nil {
 		return nil, manifest.Manifest{}, fmt.Errorf("read the snapshot: %w", err)
 	}

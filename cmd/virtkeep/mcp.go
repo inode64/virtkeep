@@ -75,7 +75,7 @@ func (s *settings) mcpServer() *mcp.Server {
 		})
 
 	addQuery(server, toolStatus, "Tell for each machine when its last complete backup was made. The state is \"ok\", "+
-		"\"late\" when it is older than the configured limit, or \"never\".",
+		"\"late\" when it is older than the configured limit or its date is in the future, or \"never\".",
 		func(ctx context.Context, _ noInput) (any, error) {
 			statuses, err := s.status(ctx)
 

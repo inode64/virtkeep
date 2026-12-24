@@ -31,7 +31,8 @@ No se arranca una VM que tenga:
 - La serie de incrementales continúa igual, porque el apagado ordenado de QEMU conserva el bitmap.
 - El manifiesto indica `powered-off`. No hace falta el agente, aunque `freeze` sea `require`.
 - Mientras dura la copia, la VM ocupa memoria y redes, y se ejecutan los hooks de libvirt. Quien quiera usarla tiene que
-  reanudarla: `virsh start` responde que ya está activa.
+  reanudarla: `virsh start` responde que ya está activa. Si tiene que esperar a que se lean otras VM enteras, se apaga y
+  se vuelve a arrancar cuando le toca.
 - Si virtkeep muere entre el arranque y la marca, que son dos llamadas seguidas, la VM queda en pausa y sin marca. Hay
   que apagarla a mano.
 - Una VM que no ha cambiado también se arranca. Saber que no hay cambios exige consultar el bitmap, y para eso tiene que

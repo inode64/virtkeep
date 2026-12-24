@@ -1,0 +1,193 @@
+package job
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+	"uuid"
+
+	"github.com/inode64/virtkeep/internal/hypervisor"
+	"github.com/inode64/virtkeep/internal/restic"
+)
+
+// poweredOffHypervisor has machines that are off, and fails when their backup has lasted an hour.
+type poweredOffHypervisor struct {
+	Hypervisor
+
+	// running are the machines that are on, and looks how many times a backup has looked for each one.
+	running map[string]bool
+	looks   map[string]int
+	// stopsLater is a machine that its user turns off after the first look.
+	stopsLater string
+	begun      []string
+	// most is the largest number of machines that were on at the same time.
+	most  int
+	mutex sync.Mutex
+}
+
+// poweredOff returns the machines, of which only these are on.
+func poweredOff(running ...string) *poweredOffHypervisor {
+	machines := &poweredOffHypervisor{
+		Hypervisor: nil, mutex: sync.Mutex{}, running: make(map[string]bool), looks: make(map[string]int),
+		stopsLater: "", begun: nil, most: 0,
+	}
+
+	for _, name := range running {
+		machines.running[name] = true
+	}
+
+	return machines
+}
+
+func (h *poweredOffHypervisor) Domain(_ context.Context, name string, _ ...string) (hypervisor.Domain, error) {
+	h.mutex.Lock()
+	defer h.mutex.Unlock()
+
+	h.looks[name]++
+	if name == h.stopsLater && h.looks[name] > 1 {
+		delete(h.running, name)
+	}
+
+	if !h.running[name] {
+		return hypervisor.Domain{}, hypervisor.ErrInactive
+	}
+
+	return namedDomain(name), nil
+}
+
+func (h *poweredOffHypervisor) StartIdle(_ context.Context, name string, _ ...string) (hypervisor.Domain, error) {
+	h.mutex.Lock()
+	defer h.mutex.Unlock()
+
+	h.running[name] = true
+	h.most = max(h.most, len(h.running))
+
+	if name == h.stopsLater {
+		h.stopsLater = ""
+	}
+
+	return namedDomain(name), nil
+}
+
+func (h *poweredOffHypervisor) StopIdle(_ context.Context, domain hypervisor.Domain) (bool, error) {
+	h.mutex.Lock()
+	defer h.mutex.Unlock()
+
+	delete(h.running, domain.Name)
+
+	return false, nil
+}
+
+func (*poweredOffHypervisor) Idle(context.Context, hypervisor.Domain) (bool, error) { return true, nil }
+
+func (*poweredOffHypervisor) ActiveBackup(context.Context, hypervisor.Domain) (string, error) {
+	return "", nil
+}
+
+func (*poweredOffHypervisor) Busy(context.Context, hypervisor.Domain) (bool, error) {
+	return false, nil
+}
+
+func (*poweredOffHypervisor) Checkpoints(context.Context, hypervisor.Domain) ([]string, error) {
+	return nil, nil
+}
+
+func (h *poweredOffHypervisor) BeginBackup(
+	_ context.Context, domain hypervisor.Domain, _ hypervisor.BackupRequest,
+) error {
+	h.mutex.Lock()
+
+	if h.running[domain.Name] {
+		h.begun = append(h.begun, domain.Name)
+	}
+
+	h.mutex.Unlock()
+	time.Sleep(time.Hour)
+
+	return errFake
+}
+
+// namedDomain returns a machine whose UUID depends on its name.
+func namedDomain(name string) hypervisor.Domain {
+	domain := testDomain(testDisk)
+	domain.Name, domain.UUID = name, uuid.UUID{0: name[0]}
+
+	return domain
+}
+
+type emptyRepository struct{ Repository }
+
+func (emptyRepository) Snapshots(context.Context, ...string) ([]restic.Snapshot, error) {
+	return []restic.Snapshot{}, nil
+}
+
+// TestMachinesWaitTurnedOff makes the first backup of several machines that are off. They must not be started until
+// their turn, which can take hours.
+func TestMachinesWaitTurnedOff(t *testing.T) {
+	t.Parallel()
+
+	directory := t.TempDir()
+
+	synctest.Test(t, func(t *testing.T) {
+		names := []string{"a", "b", "c", "d", "e"}
+		machines := poweredOff()
+		runAll(t, machines, directory, NewSlots(2, 1), names)
+
+		// One is being read, and another one can be finding out that it has to wait.
+		if machines.most > 2 || !slices.Equal(slices.Sorted(slices.Values(machines.begun)), names) {
+			t.Errorf("%d machines were on at the same time, and the backups were %v", machines.most, machines.begun)
+		}
+
+		if len(machines.running) != 0 {
+			t.Errorf("these machines are still on: %v", machines.running)
+		}
+	})
+}
+
+// TestTurnedOffWhileWaiting turns off a machine while it waits for another one.
+func TestTurnedOffWhileWaiting(t *testing.T) {
+	t.Parallel()
+
+	directory := t.TempDir()
+
+	synctest.Test(t, func(t *testing.T) {
+		names := []string{"a", "b"}
+		machines := poweredOff("b")
+		machines.stopsLater = "b"
+
+		runAll(t, machines, directory, NewSlots(2, 1), names)
+
+		if !slices.Equal(machines.begun, names) || len(machines.running) != 0 {
+			t.Errorf("the backups were %v, and these machines are still on: %v", machines.begun, machines.running)
+		}
+	})
+}
+
+// runAll starts a backup of each machine every second, and waits for all of them.
+func runAll(t *testing.T, machines Hypervisor, directory string, slots *Slots, names []string) {
+	t.Helper()
+
+	backup, _ := testBackup(nil, emptyRepository{Repository: nil})
+	backup.Hypervisor, backup.Directory, backup.Slots, backup.Timeout = machines, directory, slots, 2*time.Hour
+
+	var wait sync.WaitGroup
+
+	for _, name := range names {
+		wait.Go(func() {
+			_, err := backup.Run(t.Context(), Request{
+				Machine: name, PoweredOff: PoweredOffStart, Freeze: FreezeNever, Run: uuid.New(),
+				Started: nil, Exclude: nil, Compare: false,
+			})
+			if !errors.Is(err, errFake) {
+				t.Errorf("machine %s: %v", name, err)
+			}
+		})
+		time.Sleep(time.Second)
+	}
+
+	wait.Wait()
+}

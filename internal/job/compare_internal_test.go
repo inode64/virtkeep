@@ -75,3 +75,50 @@ func TestCompare(t *testing.T) {
 		}
 	}
 }
+
+// TestWrongClock corrects a clock that was a year ahead when the machine was read whole.
+func TestWrongClock(t *testing.T) {
+	t.Parallel()
+
+	const month = 30 * 24 * time.Hour
+
+	backup, _ := testBackup(nil, nil)
+	backup.CompareEvery = month
+
+	now := time.Now()
+	for wholeRead, want := range map[time.Time]bool{
+		now.Add(-month): true, now.Add(-month / 2): false, now.Add(12 * month): true, now.Add(time.Minute): false,
+	} {
+		if got := backup.isDue(wholeRead); got != want {
+			t.Errorf("read whole on %v: due = %v", wholeRead, got)
+		}
+	}
+
+	// The regions have to be newer than the ones of the parent, but this date must not stay in the future.
+	base := &parent{
+		latest: now.Add(12 * month), regions: nil, checkpoint: "", snapshotID: "", manifest: manifest.Manifest{},
+		compare: true,
+	}
+
+	var (
+		tree    plan
+		request storeRequest
+		encoded []byte
+	)
+
+	request.base = base
+
+	err := tree.addMetadata(request, nil, base.latest.Add(time.Second))
+	if err == nil {
+		encoded, err = tree.files[0].Content()
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	stored, err := manifest.Decode(encoded)
+	if err != nil || backup.isDue(stored.WholeRead) || stored.WholeRead.After(time.Now()) {
+		t.Errorf("the comparison is dated on %v, %v", stored.WholeRead, err)
+	}
+}

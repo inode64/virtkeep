@@ -214,10 +214,37 @@ func (c *Config) decode(data []byte) error {
 		return fmt.Errorf("%w: %w", errInvalid, err)
 	}
 
+	err = requireRetention(data)
+	if err != nil {
+		return err
+	}
+
 	return errors.Join(
 		c.validatePaths(), c.Restic.validate(), validateMachines(c.Machines), validateNotifiers(c.Notifiers),
 		validateChecks(c.Healthchecks), c.validateRetention(), c.validateSecondaries(),
 	)
+}
+
+// requireRetention rejects a machine whose retention has no value, as when all its lines are comments. It would get the
+// general one, and an empty retention is how somebody says that every backup has to be kept.
+func requireRetention(data []byte) error {
+	var written struct {
+		Machines []map[string]any `yaml:"machines"`
+	}
+
+	err := yaml.Load(data, &written)
+	if err != nil {
+		return fmt.Errorf("%w: %w", errInvalid, err)
+	}
+
+	for _, machine := range written.Machines {
+		if value, found := machine["retention"]; found && value == nil {
+			return fmt.Errorf("%w: the retention of the machine %v has no value: write {} to keep every backup, or "+
+				"delete it to use the general one", errInvalid, machine["name"])
+		}
+	}
+
+	return nil
 }
 
 func (c *Config) validateSecondaries() error {

@@ -13,6 +13,7 @@ import (
 
 	"github.com/inode64/virtkeep/internal/capture"
 	"github.com/inode64/virtkeep/internal/hypervisor"
+	"github.com/inode64/virtkeep/internal/regionfs"
 	"github.com/inode64/virtkeep/internal/restic"
 )
 
@@ -166,8 +167,7 @@ func (b *Backup) advance(
 	}
 
 	if base != nil {
-		base.compare = request.Compare ||
-			(b.CompareEvery > 0 && time.Since(base.manifest.WholeRead) >= b.CompareEvery)
+		base.compare = request.Compare || b.isDue(base.manifest.WholeRead)
 	}
 
 	result, err := b.wait(ctx, request, domain, space, base)
@@ -194,7 +194,7 @@ func (b *Backup) wait(
 	ctx context.Context, request Request, domain hypervisor.Domain, space *workspace, base *parent,
 ) (Result, error) {
 	if base == nil || base.compare {
-		err := b.Slots.enterFull(ctx)
+		err := b.waitFull(ctx, domain)
 		if err != nil {
 			return Result{}, err
 		}
@@ -211,8 +211,30 @@ func (b *Backup) wait(
 	return b.attempt(ctx, request, domain, space, base)
 }
 
+// waitFull waits until the machine can be read whole. That can take hours, so a machine that is only on for its backup
+// is turned off meanwhile, and refresh starts it again.
+func (b *Backup) waitFull(ctx context.Context, domain hypervisor.Domain) error {
+	if b.Slots.tryFull() {
+		return nil
+	}
+
+	b.Logger.InfoContext(ctx, "waiting for the other machines that are being read whole")
+
+	err := b.stopIdle(ctx, domain)
+	if err != nil {
+		return err
+	}
+
+	return b.Slots.enterFull(ctx)
+}
+
 func needsFull(err error) bool {
-	return errors.Is(err, hypervisor.ErrBrokenCheckpoint) ||
+	// When restic opens a region that it had to reuse, the parent has lost its content. If another program opens it,
+	// restic does not fail.
+	damaged := errors.Is(err, restic.ErrIncomplete) && errors.Is(err, regionfs.ErrUnchanged)
+
+	return damaged ||
+		errors.Is(err, hypervisor.ErrBrokenCheckpoint) ||
 		errors.Is(err, capture.ErrNoBitmap) ||
 		errors.Is(err, errLayoutChanged)
 }
@@ -270,17 +292,17 @@ func (b *Backup) endInterrupted(ctx context.Context, domain hypervisor.Domain, s
 	return true, nil
 }
 
-// refresh describes the machine again, because its disks can change while it waits for its turn.
+// refresh describes the machine again, because its disks can change while it waits for its turn, and it can be off.
 func (b *Backup) refresh(
 	ctx context.Context, request Request, domain hypervisor.Domain, base *parent,
 ) (hypervisor.Domain, error) {
-	current, err := b.Hypervisor.Domain(ctx, request.Machine, request.Exclude...)
+	current, err := b.inspect(ctx, request)
 	if err != nil {
-		return current, fmt.Errorf("inspect the domain again: %w", err)
+		return current, err
 	}
 
 	if current.UUID != domain.UUID {
-		return current, fmt.Errorf("%w: %s", errReplaced, request.Machine)
+		return current, errors.Join(fmt.Errorf("%w: %s", errReplaced, request.Machine), b.stopIdle(ctx, current))
 	}
 
 	if base != nil && !slices.Equal(current.Disks, domain.Disks) {

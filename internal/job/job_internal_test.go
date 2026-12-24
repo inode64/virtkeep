@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"math"
+	"os/exec"
 	"slices"
 	"syscall"
 	"testing"
@@ -52,10 +53,12 @@ func (h *fakeHypervisor) DiscardCheckpoint(_ context.Context, _ hypervisor.Domai
 type fakeRepository struct {
 	Repository
 
-	err       error
-	manifest  []byte
-	snapshots []restic.Snapshot
-	files     []restic.File
+	err error
+	// unreadable is the failure to read a file of a snapshot.
+	unreadable error
+	manifest   []byte
+	snapshots  []restic.Snapshot
+	files      []restic.File
 }
 
 func (r fakeRepository) Snapshots(context.Context, ...string) ([]restic.Snapshot, error) {
@@ -69,7 +72,7 @@ func (r fakeRepository) Files(context.Context, string) ([]restic.File, error) {
 func (r fakeRepository) Dump(_ context.Context, _, _ string, output io.Writer) error {
 	_, err := output.Write(r.manifest)
 
-	return err //nolint:wrapcheck // The fake returns the error as it is.
+	return errors.Join(err, r.unreadable)
 }
 
 type fakeDisk struct {
@@ -123,7 +126,7 @@ func testRepository(t *testing.T, snapshots ...restic.Snapshot) fakeRepository {
 	}
 
 	return fakeRepository{
-		Repository: nil, err: nil, manifest: data, snapshots: snapshots,
+		Repository: nil, err: nil, unreadable: nil, manifest: data, snapshots: snapshots,
 		files: []restic.File{
 			{ModTime: time.Unix(100, 0), Path: "/" + region.Path(testDisk, 3), Size: testRegion},
 			{ModTime: time.Unix(200, 0), Path: "/" + manifest.Path, Size: uint64(len(data))},
@@ -214,6 +217,72 @@ func TestReconcileKeepsCheckpointsWithoutRepository(t *testing.T) {
 	_, err := backup.reconcile(t.Context(), testDomain(testDisk))
 	if !errors.Is(err, errFake) || len(machine.checkpoints) != 1 {
 		t.Errorf("error = %v with checkpoints %v, want both untouched", err, machine.checkpoints)
+	}
+}
+
+// fadingRepository only answers the first time.
+type fadingRepository struct {
+	Repository
+
+	asked *bool
+}
+
+func (r fadingRepository) Snapshots(ctx context.Context, tags ...string) ([]restic.Snapshot, error) {
+	if *r.asked {
+		return nil, errFake
+	}
+
+	*r.asked = true
+
+	return r.Repository.Snapshots(ctx, tags...)
+}
+
+// failure returns the error of a program that ends like this.
+func failure(t *testing.T, script string) error {
+	t.Helper()
+
+	//nolint:gosec,wrapcheck // The scripts are the ones of the test, which needs the error as it is.
+	return exec.CommandContext(t.Context(), "sh", "-c", script).Run()
+}
+
+// TestReconcileUnusableParent tells a snapshot that has lost data, which only a full backup can replace, from a
+// repository that cannot be used now.
+func TestReconcileUnusableParent(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]struct {
+		change func(repository *fakeRepository)
+		fades  bool
+		kept   bool
+	}{
+		"lost manifest":  {func(r *fakeRepository) { r.unreadable = failure(t, "exit 1") }, false, false},
+		"other manifest": {func(r *fakeRepository) { r.manifest = []byte(`{"version":99}`) }, false, false},
+		"short region":   {func(r *fakeRepository) { r.files[0].Size-- }, false, false},
+		"other region":   {func(r *fakeRepository) { r.files[0].Path = "/" + region.Path(testDisk, 2) }, false, false},
+		"no repository":  {func(r *fakeRepository) { r.unreadable = failure(t, "exit 1") }, true, true},
+		"locked":         {func(r *fakeRepository) { r.unreadable = failure(t, "exit 11") }, false, true},
+		"killed":         {func(r *fakeRepository) { r.unreadable = failure(t, "kill -9 $$") }, false, true},
+	}
+
+	for name, test := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			fake := testRepository(t, testSnapshot("1", 2))
+			test.change(&fake)
+
+			var repository Repository = fake
+			if test.fades {
+				repository = fadingRepository{Repository: fake, asked: new(false)}
+			}
+
+			backup, machine := testBackup([]string{older}, repository)
+
+			_, err := backup.reconcile(t.Context(), testDomain(testDisk))
+			if errors.Is(err, errNoParent) == test.kept || (len(machine.checkpoints) == 1) != test.kept {
+				t.Errorf("error = %v with checkpoints %v", err, machine.checkpoints)
+			}
+		})
 	}
 }
 

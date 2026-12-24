@@ -3,6 +3,7 @@
 package integration_test
 
 import (
+	"bytes"
 	"debug/elf"
 	"os"
 	"os/exec"
@@ -131,10 +132,24 @@ func TestClosedOutput(t *testing.T) {
 	check(t, err)
 	check(t, reader.Close())
 
-	process := machine.process(buildCommand(t), machine.backupArguments()...)
+	command := buildCommand(t)
+
+	process := machine.process(command, machine.backupArguments()...)
 	process.Stderr = writer
 
 	check(t, process.Run())
+
+	var log bytes.Buffer
+
+	// Nobody receives the result either, but the backup has not failed.
+	process = machine.process(command, machine.backupArguments()...)
+	process.Stdout, process.Stderr = writer, &log
+
+	err = process.Run()
+	if err == nil || strings.Contains(log.String(), "not backed up") {
+		t.Errorf("error = %v with this log:\n%s", err, &log)
+	}
+
 	check(t, writer.Close())
 	requireIncremental(machine, backup, 0)
 }

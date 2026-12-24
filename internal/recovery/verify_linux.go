@@ -34,6 +34,11 @@ func Inspect(ctx context.Context, repository Listing, snapshotID string) error {
 		return fmt.Errorf("list the files: %w", err)
 	}
 
+	return Check(description, files)
+}
+
+// Check compares the files of a snapshot with its manifest, which says which regions it has and their sizes.
+func Check(description manifest.Manifest, files []restic.File) error {
 	stored := make(map[string][]restic.File)
 
 	for _, file := range files {
@@ -44,7 +49,7 @@ func Inspect(ctx context.Context, repository Listing, snapshotID string) error {
 	}
 
 	for _, disk := range description.Disks {
-		err = inspectDisk(disk, stored[disk.Name])
+		err := inspectDisk(disk, stored[disk.Name])
 		if err != nil {
 			return err
 		}
