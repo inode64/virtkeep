@@ -21,15 +21,15 @@ De `spikes/` quedan la prueba de escala y la navegación por archivos; se elimin
 
 ## Fase 1 — FULL utilizable
 
-Hecho: la copia en un repositorio local o remoto con `version`, `doctor`, `backup` y `restore`, el bloqueo por VM y el
-fichero de configuración, con la lista de VM y los discos excluidos. Falta:
+Hecho: la copia en un repositorio local o remoto con `version`, `doctor`, `backup` y `restore`, el bloqueo por VM, el
+fichero de configuración, con la lista de VM y los discos excluidos, y las consultas `list`, `snapshots` y `status`.
+Falta:
 
-- `virtkeep list`, `snapshots` y `status`.
 - El UUID de ejecución en todos los logs.
 - Generar el XML de la VM restaurada con las rutas nuevas.
-- Integracion Healthchecks
+- Integración con Healthchecks.
 - Notificaciones de errores y avisos de copias atrasadas, por los canales que se definan en el fichero de configuración.
-- MCP
+- MCP, solo con consultas.
 
 **Salida:** criterios 1, 7 y 9.
 

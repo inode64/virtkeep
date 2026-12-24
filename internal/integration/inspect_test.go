@@ -1,0 +1,156 @@
+//go:build integration
+
+package integration_test
+
+import (
+	"encoding/json/v2"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/inode64/virtkeep/internal/catalog"
+	"github.com/inode64/virtkeep/internal/hypervisor"
+)
+
+// listMachines writes a configuration with these machines and returns its path.
+func (l *lab) listMachines(names ...string) string {
+	l.t.Helper()
+
+	path := filepath.Join(l.directory, "virtkeep.yaml")
+	check(l.t, os.WriteFile(path, fmt.Appendf(nil,
+		"backup: {region_size: 1MiB, scratch_reserve: 0, directory: %s/work}\nmachines: [{name: %s}]\n",
+		l.directory, strings.Join(names, "}, {name: ")), 0o600))
+
+	return path
+}
+
+// defineOff adds a machine that is not running and returns its name and its image.
+func (l *lab) defineOff() (string, string) {
+	l.t.Helper()
+
+	name := l.name + "-off"
+	image := filepath.Join(l.directory, "off.qcow2")
+	definition := filepath.Join(l.directory, "off.xml")
+
+	l.command("qemu-img", "create", "-q", "-f", "qcow2", image, "3M")
+	check(l.t, os.WriteFile(definition, fmt.Appendf(nil, `<domain type='kvm'><name>%s</name>
+<memory unit='MiB'>32</memory><os><type arch='x86_64' machine='q35'>hvm</type></os><devices>
+<disk type='file' device='disk'><driver name='qemu' type='qcow2'/><source file='%s'/><target dev='vda'/></disk>
+</devices></domain>`, name, image), 0o600))
+	l.command("virsh", "define", definition)
+	l.t.Cleanup(func() { l.command("virsh", "undefine", name) })
+
+	return name, image
+}
+
+type listedMachine struct {
+	Name       string            `json:"name"`
+	Disks      []hypervisor.Disk `json:"disks"`
+	Running    bool              `json:"running"`
+	Configured bool              `json:"configured"`
+}
+
+func TestMachineList(t *testing.T) {
+	t.Parallel()
+
+	binary := buildCommand(t)
+	machine := newLab(t)
+	off, image := machine.defineOff()
+	path := machine.listMachines(machine.name)
+
+	var listed []listedMachine
+
+	check(t, json.Unmarshal([]byte(machine.command(binary, "list", "-config", path, "-json")), &listed))
+
+	// As root the daemon has the machines of the other tests too.
+	listed = slices.DeleteFunc(listed, func(entry listedMachine) bool {
+		return !strings.HasPrefix(entry.Name, machine.name)
+	})
+	if len(listed) != 2 {
+		t.Fatalf("listed %+v", listed)
+	}
+
+	if got := listed[0]; got.Name != machine.name || !got.Running || !got.Configured || len(got.Disks) != 2 ||
+		got.Disks[1].Size != diskSize {
+		t.Errorf("listed %+v", got)
+	}
+
+	if got := listed[1]; got.Name != off || got.Running || got.Configured || got.Disks[0].Size != 3<<20 ||
+		got.Disks[0].Source != image {
+		t.Errorf("listed %+v", got)
+	}
+
+	table := machine.command(binary, "list", "-config", path)
+	if !strings.Contains(table, "MACHINE") || !strings.Contains(table, "64MiB") {
+		t.Errorf("the table is:\n%s", table)
+	}
+}
+
+func TestBackupStatus(t *testing.T) {
+	t.Parallel()
+
+	binary := buildCommand(t)
+	machine := newLab(t)
+	path := machine.listMachines(machine.name)
+
+	machine.requireStatus(binary, path, catalog.StateNever)
+
+	first := strings.Fields(machine.command(binary, "backup", "-config", path))
+	second := strings.Fields(machine.command(binary, "backup", "-config", path))
+
+	got := machine.requireStatus(binary, path, catalog.StateRecent)[0]
+	if got.Snapshot != second[1] || got.Complete != 2 || got.Incomplete != 0 {
+		t.Errorf("status = %+v, want the snapshot %s", got, second[1])
+	}
+
+	path = machine.listMachines(machine.name, "other")
+	statuses := machine.requireStatus(binary, path, catalog.StateNever, catalog.StateRecent)
+
+	if statuses[0].Machine != "other" {
+		t.Errorf("status = %+v", statuses)
+	}
+
+	var points []catalog.Point
+
+	check(t, json.Unmarshal([]byte(
+		machine.command(binary, "snapshots", "-config", path, "-json", machine.name),
+	), &points))
+
+	if len(points) != 2 || points[0].Snapshot != first[1] || !points[0].Full || points[1].Full ||
+		points[0].Machine != machine.name {
+		t.Errorf("snapshots = %+v", points)
+	}
+
+	table := machine.command(binary, "snapshots", "-config", path)
+	if strings.Count(table, " complete") != 2 {
+		t.Errorf("the table is:\n%s", table)
+	}
+}
+
+// requireStatus checks the states, and that the command fails when one of them is not good.
+func (l *lab) requireStatus(binary, path string, states ...catalog.State) []catalog.Status {
+	l.t.Helper()
+
+	output, err := l.process(binary, "status", "-config", path, "-json").Output()
+	if slices.Contains(states, catalog.StateNever) != (err != nil) {
+		l.t.Errorf("status with %v returned %v", states, err)
+	}
+
+	var statuses []catalog.Status
+
+	check(l.t, json.Unmarshal(output, &statuses))
+
+	got := make([]catalog.State, 0, len(statuses))
+	for _, status := range statuses {
+		got = append(got, status.State)
+	}
+
+	if !slices.Equal(got, states) {
+		l.t.Fatalf("status = %+v, want %v", statuses, states)
+	}
+
+	return statuses
+}

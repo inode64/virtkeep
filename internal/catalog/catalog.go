@@ -1,0 +1,188 @@
+// Package catalog describes the backups that a repository contains. Nothing about them is stored in the host.
+package catalog
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"net/url"
+	"slices"
+	"time"
+
+	"github.com/inode64/virtkeep/internal/restic"
+)
+
+// These tags identify the snapshots of virtkeep.
+const (
+	ProductTag = "virtkeep"
+	// DomainTag holds the UUID of the machine, which survives a change of name.
+	DomainTag = "vm"
+	// NameTag holds the name of the machine, see EscapeName.
+	NameTag = "name"
+	RunTag  = "run"
+)
+
+// Repository lists the snapshots. The implementation is in the restic package.
+type Repository interface {
+	Snapshots(ctx context.Context, tags ...string) ([]restic.Snapshot, error)
+}
+
+// Point is a state of a machine that can be restored, if it is complete.
+type Point struct {
+	Time     time.Time `json:"time"`
+	Snapshot string    `json:"snapshot"`
+	Machine  string    `json:"machine"`
+	UUID     string    `json:"uuid"`
+	Host     string    `json:"host"`
+	Run      string    `json:"run"`
+	// Full tells how the data was read. Every point is independent in both cases.
+	Full bool `json:"full"`
+	// Complete is false when the backup was interrupted. Such a point is useless.
+	Complete bool `json:"complete"`
+}
+
+// EscapeName returns the name of a machine as it is stored in a tag, where restic does not allow commas.
+func EscapeName(name string) string { return url.QueryEscape(name) }
+
+// Points lists the backups of all the machines, the oldest first.
+func Points(ctx context.Context, repository Repository) ([]Point, error) {
+	snapshots, err := repository.Snapshots(ctx, ProductTag)
+	if err != nil {
+		return nil, fmt.Errorf("list the snapshots: %w", err)
+	}
+
+	points := make([]Point, 0, len(snapshots))
+
+	for _, snapshot := range snapshots {
+		identifier := snapshot.Tag(DomainTag)
+
+		name, err := url.QueryUnescape(snapshot.Tag(NameTag))
+		if err != nil || name == "" {
+			name = identifier
+		}
+
+		points = append(points, Point{
+			Time: snapshot.Time, Snapshot: snapshot.ID, Machine: name, UUID: identifier, Host: snapshot.Host,
+			Run: snapshot.Tag(RunTag), Full: snapshot.Parent == "", Complete: snapshot.Complete(),
+		})
+	}
+
+	slices.SortStableFunc(points, func(a, b Point) int { return a.Time.Compare(b.Time) })
+
+	return points, nil
+}
+
+// Select returns the points of the machines with these names or UUIDs. Without any, it returns all of them.
+func Select(points []Point, machines ...string) []Point {
+	if len(machines) == 0 {
+		return points
+	}
+
+	return slices.DeleteFunc(slices.Clone(points), func(point Point) bool {
+		return !slices.Contains(machines, point.Machine) && !slices.Contains(machines, point.UUID)
+	})
+}
+
+// State tells whether a machine has a recent backup.
+type State string
+
+// The possible states.
+const (
+	StateRecent State = "ok"
+	StateLate   State = "late"
+	StateNever  State = "never"
+)
+
+// Expected is a machine that should have backups.
+type Expected struct {
+	Name string
+	// Host is the one that makes the backups: another one that uses the same repository can have a machine with the
+	// same name. It is empty when it does not matter.
+	Host   string
+	MaxAge time.Duration
+}
+
+// Status summarizes the backups of a machine.
+type Status struct {
+	// Last is the time of the newest complete backup. It is zero when there is none.
+	Last     time.Time `json:"last,omitzero"`
+	Machine  string    `json:"machine"`
+	UUID     string    `json:"uuid,omitzero"`
+	Host     string    `json:"host,omitzero"`
+	Snapshot string    `json:"snapshot,omitzero"`
+	State    State     `json:"state"`
+	// AgeSeconds is the time since the newest complete backup.
+	AgeSeconds int64 `json:"age_seconds,omitzero"`
+	Complete   int   `json:"complete"`
+	Incomplete int   `json:"incomplete"`
+}
+
+// Everything expects a backup of each machine that has ever had one.
+func Everything(points []Point, maxAge time.Duration) []Expected {
+	seen := make(map[string]struct{})
+
+	var machines []Expected
+
+	// The newest backup has the current name.
+	for _, point := range slices.Backward(points) {
+		if _, found := seen[point.UUID]; found {
+			continue
+		}
+
+		seen[point.UUID] = struct{}{}
+
+		machines = append(machines, Expected{Name: point.UUID, Host: "", MaxAge: maxAge})
+	}
+
+	return machines
+}
+
+// Check compares the backups with what is expected at the given time.
+func Check(points []Point, expected []Expected, now time.Time) []Status {
+	statuses := make([]Status, 0, len(expected))
+
+	for _, machine := range expected {
+		statuses = append(statuses, summarize(points, machine, now))
+	}
+
+	slices.SortStableFunc(statuses, func(a, b Status) int { return cmp.Compare(a.Machine, b.Machine) })
+
+	return statuses
+}
+
+func summarize(points []Point, machine Expected, now time.Time) Status {
+	status := Status{
+		Machine: machine.Name, State: StateNever, Last: time.Time{}, UUID: "", Host: machine.Host, Snapshot: "",
+		AgeSeconds: 0, Complete: 0, Incomplete: 0,
+	}
+
+	for _, point := range Select(points, machine.Name) {
+		if machine.Host != "" && point.Host != machine.Host {
+			continue
+		}
+
+		if !point.Complete {
+			status.Incomplete++
+
+			continue
+		}
+
+		status.Complete++
+		status.Machine, status.UUID, status.Host = point.Machine, point.UUID, point.Host
+		status.Last, status.Snapshot = point.Time, point.Snapshot
+	}
+
+	if status.Complete == 0 {
+		return status
+	}
+
+	age := now.Sub(status.Last)
+	status.AgeSeconds = int64(age / time.Second)
+	status.State = StateRecent
+
+	if age > machine.MaxAge {
+		status.State = StateLate
+	}
+
+	return status
+}

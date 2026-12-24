@@ -64,6 +64,8 @@ type Backup struct {
 	RegionSize     Size          `yaml:"region_size"`
 	ScratchReserve Size          `yaml:"scratch_reserve"`
 	Timeout        time.Duration `yaml:"timeout"`
+	// MaxAge is the time after which a machine without a new backup is reported.
+	MaxAge time.Duration `yaml:"max_age"`
 }
 
 // Machine is a virtual machine to back up.
@@ -71,6 +73,8 @@ type Machine struct {
 	Name string `yaml:"name"`
 	// Exclude names the disks that are not backed up, by their target, such as vdb.
 	Exclude []string `yaml:"exclude"`
+	// MaxAge replaces the general one.
+	MaxAge time.Duration `yaml:"max_age"`
 }
 
 // Load replaces the settings that the file contains.
@@ -103,7 +107,12 @@ func (c *Config) Machine(name string) Machine {
 		}
 	}
 
-	return Machine{Name: name, Exclude: nil}
+	return Machine{Name: name, Exclude: nil, MaxAge: 0}
+}
+
+// Configured reports whether the file lists the machine.
+func (c *Config) Configured(name string) bool {
+	return slices.ContainsFunc(c.Machines, func(machine Machine) bool { return machine.Name == name })
 }
 
 func read(file *os.File) ([]byte, error) {
@@ -211,6 +220,10 @@ func (b Backup) Validate() error {
 		return fmt.Errorf("%w: the timeout must be positive", errInvalid)
 	}
 
+	if b.MaxAge <= 0 {
+		return fmt.Errorf("%w: the maximum age must be positive", errInvalid)
+	}
+
 	return nil
 }
 
@@ -220,6 +233,10 @@ func validateMachines(machines []Machine) error {
 	for _, machine := range machines {
 		if machine.Name == "" {
 			return fmt.Errorf("%w: a machine has no name", errInvalid)
+		}
+
+		if machine.MaxAge < 0 {
+			return fmt.Errorf("%w: the maximum age of %s is negative", errInvalid, machine.Name)
 		}
 
 		if _, found := seen[machine.Name]; found {

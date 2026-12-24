@@ -32,7 +32,8 @@ func TestExampleIsValid(t *testing.T) {
 
 	database := got.Machine("database")
 	if got.Backup.Timeout != 24*time.Hour || got.Backup.ScratchReserve != 1<<30 || got.Backup.RegionSize != 4<<20 ||
-		len(got.Machines) != 2 || !slices.Equal(database.Exclude, []string{"vdb"}) {
+		len(got.Machines) != 2 || !slices.Equal(database.Exclude, []string{"vdb"}) ||
+		got.Backup.MaxAge != 26*time.Hour || database.MaxAge != 2*time.Hour {
 		t.Errorf("the example was read as %+v", got)
 	}
 }
@@ -79,6 +80,7 @@ func TestDecodeRejects(t *testing.T) {
 		"unnamed machine":       "machines: [{exclude: [vdb]}]",
 		"repeated machine":      "machines: [{name: web}, {name: web}]",
 		"machine without key":   "machines: [web]",
+		"negative age":          "machines: [{name: web, max_age: -1h}]",
 	}
 
 	for name, data := range cases {

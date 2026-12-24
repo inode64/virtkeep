@@ -35,6 +35,7 @@ de las VM configuradas y termina. Si más adelante hay un modo servicio, será u
 | --- | --- |
 | `backup` | FULL o incremental, según corresponda |
 | `consolidate` | Aplicar la retención y liberar espacio, solo sobre el repositorio |
+| `list` | Ver las VM del hipervisor y qué discos se pueden copiar |
 | `snapshots`, `status` | Listar puntos y comprobar la antigüedad de las copias |
 | `browse` | Navegar por los archivos de un punto |
 | `restore` | Recuperar discos o la VM |
@@ -82,6 +83,12 @@ sin cambios devuelve **siempre** `EIO`, también a root.
 ### Almacén (`internal/restic`)
 
 Ejecuta `restic` con argumentos separados, salida JSON, cancelación y códigos de salida interpretados.
+
+### Catálogo (`internal/catalog`)
+
+Deduce del repositorio qué copias hay y de cuándo es la última de cada VM. Las VM se reconocen por su UUID, que está en
+la etiqueta `vm`; el nombre que tenían al copiarlas está en `name`. Si varios hipervisores comparten repositorio, una VM
+configurada solo cuenta las copias hechas desde su propio hipervisor: otra puede llamarse igual.
 
 ### Recuperación (`internal/recovery`)
 
@@ -131,6 +138,7 @@ ejecución.
 cmd/virtkeep/          # único binario
 internal/
   capture/             # NBD, mapa de bloques, staging
+  catalog/             # copias que hay en el repositorio y su antigüedad
   config/
   hypervisor/          # go-libvirt
   integration/         # pruebas con libvirt, QEMU, FUSE y Restic reales

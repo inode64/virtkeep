@@ -199,3 +199,27 @@ func TestFormatVersion(t *testing.T) {
 		t.Errorf("formatVersion() = %q", got)
 	}
 }
+
+func TestParseDisks(t *testing.T) {
+	t.Parallel()
+
+	disks, err := parseDisks(`<domain><devices>
+<disk type="file" device="disk"><driver type="qcow2"/><source file="/images/a.qcow2"/><target dev="vda"/></disk>
+<disk type="block" device="disk"><driver type="raw"/><source dev="/dev/vg/b"/><target dev="vdb"/></disk>
+<disk type="volume" device="disk"><driver type="qcow2"/><source pool="p" volume="c"/><target dev="vdc"/></disk>
+<disk type="file" device="cdrom"><target dev="sda"/><readonly/></disk>
+</devices></domain>`, []string{"vdc"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := []Disk{
+		{Name: testDisk, Format: "qcow2", Source: "/images/a.qcow2", Problem: "", Size: 0},
+		{Name: "vdb", Format: "raw", Source: "/dev/vg/b", Problem: "only qcow2 disks are supported", Size: 0},
+		{Name: "vdc", Format: "qcow2", Source: "p/c", Problem: "the configuration excludes it", Size: 0},
+		{Name: "sda", Format: "", Source: "", Problem: "the machine cannot write to it", Size: 0},
+	}
+	if !slices.Equal(disks, want) {
+		t.Errorf("disks = %+v\nwant %+v", disks, want)
+	}
+}

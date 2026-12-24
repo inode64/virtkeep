@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/inode64/virtkeep/internal/catalog"
 	"github.com/inode64/virtkeep/internal/hypervisor"
 	"github.com/inode64/virtkeep/internal/manifest"
 	"github.com/inode64/virtkeep/internal/region"
@@ -31,7 +32,7 @@ type parent struct {
 // the next backup must be full.
 func (b *Backup) reconcile(ctx context.Context, domain hypervisor.Domain) (*parent, error) {
 	// The repository goes first: if it does not answer, no checkpoint is touched.
-	snapshots, err := b.Repository.Snapshots(ctx, productTag, domainTag+"="+domain.UUID.String())
+	snapshots, err := b.Repository.Snapshots(ctx, catalog.ProductTag, catalog.DomainTag+"="+domain.UUID.String())
 	if err != nil {
 		return nil, fmt.Errorf("list the snapshots of the domain: %w", err)
 	}
@@ -77,7 +78,7 @@ func (b *Backup) load(
 	run := strings.TrimPrefix(checkpoint, hypervisor.CheckpointPrefix)
 
 	position := slices.IndexFunc(snapshots, func(snapshot restic.Snapshot) bool {
-		return snapshot.Tag(runTag) == run && snapshot.Complete()
+		return snapshot.Tag(catalog.RunTag) == run && snapshot.Complete()
 	})
 	if position < 0 {
 		return nil, errNoParent

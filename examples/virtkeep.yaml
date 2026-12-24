@@ -33,6 +33,8 @@ backup:
   timeout: 24h
   # Changing it makes the next backup of every machine a full one.
   region_size: 4MiB
+  # "virtkeep status" fails when the last backup of a machine is older than this.
+  max_age: 26h
 
 # The machines that "virtkeep backup" copies when it is not given any name, in this order. Empty by default.
 machines:
@@ -41,3 +43,5 @@ machines:
     # Disks that are not backed up, by their target name in the definition of the machine. Changing the list makes the
     # next backup a full one.
     exclude: [vdb]
+    # Replaces the general limit.
+    max_age: 2h

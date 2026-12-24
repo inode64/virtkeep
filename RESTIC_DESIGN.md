@@ -50,9 +50,10 @@ igualmente.
 ```text
 cd <directorio de trabajo de la VM> && restic backup vm --json --no-scan --ignore-inode \
   --parent <snapshot confirmado> --host <hipervisor> \
-  --tag virtkeep --tag vm=<uuid> --tag run=<uuid> --tag files=<n>
+  --tag virtkeep --tag vm=<uuid> --tag name=<nombre> --tag run=<uuid> --tag files=<n>
 ```
 
+- `name` lleva el nombre de la VM codificado como en una URL, porque Restic separa las etiquetas por comas.
 - `files` es el número total de ficheros que debe contener el snapshot. Se conoce antes de empezar y permite detectar
   después si está incompleto.
 

@@ -67,10 +67,13 @@ type Summary struct {
 
 // Snapshot is a snapshot of the repository.
 type Snapshot struct {
-	ID      string    `json:"id"`
-	Time    time.Time `json:"time"`
-	Tags    []string  `json:"tags"`
-	Summary Summary   `json:"summary"`
+	ID   string    `json:"id"`
+	Time time.Time `json:"time"`
+	Host string    `json:"hostname"`
+	// Parent is empty when no snapshot was reused.
+	Parent  string   `json:"parent"`
+	Tags    []string `json:"tags"`
+	Summary Summary  `json:"summary"`
 }
 
 // Tag returns the value of a key=value tag.

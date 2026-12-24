@@ -1,0 +1,292 @@
+package main
+
+import (
+	"cmp"
+	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"text/tabwriter"
+	"time"
+
+	"github.com/inode64/virtkeep/internal/catalog"
+	"github.com/inode64/virtkeep/internal/config"
+	"github.com/inode64/virtkeep/internal/hypervisor"
+)
+
+const (
+	// Restic insists for a long time before it says that a remote repository does not answer.
+	repositoryLimit = time.Minute
+
+	noValue = "-"
+)
+
+var (
+	errNoAnswer = errors.New("the repository does not answer")
+	errLate     = errors.New("these machines do not have a recent backup")
+)
+
+func listCommand(ctx context.Context, arguments []string, stdout, stderr io.Writer) error {
+	values := newSettings("list", stderr)
+	values.addLibvirt()
+	asJSON := values.addJSON()
+
+	err := values.parse(arguments)
+	if err != nil {
+		return err
+	}
+
+	err = values.needArguments(0)
+	if err != nil {
+		return err
+	}
+
+	machines, err := values.machines(ctx)
+	if err != nil {
+		return err
+	}
+
+	if *asJSON {
+		return writeJSON(stdout, machines)
+	}
+
+	table := newTable(stdout, "MACHINE", "STATE", "CONFIGURED", "DISK", "FORMAT", "SIZE", "BACKUP", "SOURCE")
+
+	for _, machine := range machines {
+		state, configured := "off", "no"
+		if machine.Running {
+			state = "running"
+		}
+
+		if machine.Configured {
+			configured = "yes"
+		}
+
+		for _, disk := range machine.Disks {
+			table.row(machine.Name, state, configured, disk.Name, cmp.Or(disk.Format, noValue),
+				config.Size(disk.Size).String(), cmp.Or(disk.Problem, "yes"), cmp.Or(disk.Source, noValue))
+		}
+	}
+
+	return table.flush()
+}
+
+// listedMachine adds to a machine whether "virtkeep backup" copies it.
+type listedMachine struct {
+	hypervisor.Machine
+
+	Configured bool `json:"configured"`
+}
+
+func (s *settings) machines(ctx context.Context) ([]listedMachine, error) {
+	client, err := s.connect()
+	if err != nil {
+		return nil, err
+	}
+
+	machines, err := client.Machines(ctx, func(name string) []string { return s.Machine(name).Exclude })
+
+	err = errors.Join(err, client.Close())
+	if err != nil {
+		return nil, fmt.Errorf("list the machines: %w", err)
+	}
+
+	listed := make([]listedMachine, 0, len(machines))
+	for _, machine := range machines {
+		listed = append(listed, listedMachine{Machine: machine, Configured: s.Configured(machine.Name)})
+	}
+
+	return listed, nil
+}
+
+func snapshotsCommand(ctx context.Context, arguments []string, stdout, stderr io.Writer) error {
+	values := newSettings("snapshots", stderr)
+	asJSON := values.addJSON()
+
+	err := values.parse(arguments)
+	if err != nil {
+		return err
+	}
+
+	points, err := values.points(ctx)
+	if err != nil {
+		return err
+	}
+
+	points = catalog.Select(points, values.flags.Args()...)
+
+	if *asJSON {
+		return writeJSON(stdout, points)
+	}
+
+	table := newTable(stdout, "SNAPSHOT", "TIME", "MACHINE", "HOST", "READ", "STATE")
+
+	for _, point := range points {
+		kind, state := "incremental", "complete"
+		if point.Full {
+			kind = "full"
+		}
+
+		if !point.Complete {
+			state = "incomplete"
+		}
+
+		table.row(point.Snapshot, formatTime(point.Time), point.Machine, point.Host, kind, state)
+	}
+
+	return table.flush()
+}
+
+func statusCommand(ctx context.Context, arguments []string, stdout, stderr io.Writer) error {
+	values := newSettings("status", stderr)
+	asJSON := values.addJSON()
+	values.flags.DurationVar(&values.Backup.MaxAge, "max-age", values.Backup.MaxAge,
+		"a machine is late when its last backup is older than this `time`, if it does not have its own limit")
+
+	err := values.parse(arguments)
+	if err != nil {
+		return err
+	}
+
+	err = values.needArguments(0)
+	if err != nil {
+		return err
+	}
+
+	statuses, err := values.status(ctx)
+	if err != nil {
+		return err
+	}
+
+	if *asJSON {
+		err = writeJSON(stdout, statuses)
+	} else {
+		err = writeStatus(stdout, statuses)
+	}
+
+	var late []string
+
+	for _, status := range statuses {
+		if status.State != catalog.StateRecent {
+			late = append(late, status.Machine)
+		}
+	}
+
+	if len(late) != 0 {
+		err = errors.Join(err, fmt.Errorf("%w: %s", errLate, strings.Join(late, ", ")))
+	}
+
+	return err
+}
+
+func writeStatus(output io.Writer, statuses []catalog.Status) error {
+	table := newTable(output, "STATE", "MACHINE", "HOST", "LAST BACKUP", "AGE", "COMPLETE", "INCOMPLETE", "SNAPSHOT")
+
+	for _, status := range statuses {
+		last, age := noValue, noValue
+		if status.Complete != 0 {
+			last, age = formatTime(status.Last), (time.Duration(status.AgeSeconds) * time.Second).String()
+		}
+
+		table.row(string(status.State), status.Machine, cmp.Or(status.Host, noValue), last, age,
+			status.Complete, status.Incomplete, cmp.Or(status.Snapshot, noValue))
+	}
+
+	return table.flush()
+}
+
+// status checks the configured machines, or without them every machine of the repository, which is what another host
+// that has lost the first one can do.
+func (s *settings) status(ctx context.Context) ([]catalog.Status, error) {
+	points, err := s.points(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	if len(s.Machines) == 0 {
+		return catalog.Check(points, catalog.Everything(points, s.Backup.MaxAge), time.Now()), nil
+	}
+
+	host, err := os.Hostname()
+	if err != nil {
+		return nil, fmt.Errorf("get the host name: %w", err)
+	}
+
+	expected := make([]catalog.Expected, 0, len(s.Machines))
+	for _, machine := range s.Machines {
+		expected = append(expected, catalog.Expected{
+			Name: machine.Name, Host: host, MaxAge: cmp.Or(machine.MaxAge, s.Backup.MaxAge),
+		})
+	}
+
+	return catalog.Check(points, expected, time.Now()), nil
+}
+
+func (s *settings) points(ctx context.Context) ([]catalog.Point, error) {
+	ctx, cancel := context.WithTimeoutCause(ctx, repositoryLimit, errNoAnswer)
+	defer cancel()
+
+	points, err := catalog.Points(ctx, s.repository())
+	if err != nil {
+		return nil, errors.Join(context.Cause(ctx), err)
+	}
+
+	return points, nil
+}
+
+func (s *settings) addJSON() *bool {
+	return s.flags.Bool("json", false, "print JSON")
+}
+
+func writeJSON(output io.Writer, value any) error {
+	err := json.MarshalWrite(output, value, jsontext.WithIndent("  "))
+	if err != nil {
+		return fmt.Errorf("write the result: %w", err)
+	}
+
+	return write(output, "\n")
+}
+
+func formatTime(moment time.Time) string {
+	return moment.Local().Format(time.DateTime) //nolint:gosmopolitan // The administrator thinks in local time.
+}
+
+// table aligns its columns when it is flushed.
+type table struct {
+	writer *tabwriter.Writer
+	err    error
+}
+
+func newTable(output io.Writer, header ...any) *table {
+	const padding = 2
+
+	result := &table{writer: tabwriter.NewWriter(output, 0, 0, padding, ' ', 0), err: nil}
+	result.row(header...)
+
+	return result
+}
+
+func (t *table) row(cells ...any) {
+	for index, cell := range cells {
+		separator := "\t"
+		if index == len(cells)-1 {
+			separator = "\n"
+		}
+
+		_, err := fmt.Fprint(t.writer, cell, separator)
+		t.err = errors.Join(t.err, err)
+	}
+}
+
+func (t *table) flush() error {
+	err := errors.Join(t.err, t.writer.Flush())
+	if err != nil {
+		return fmt.Errorf("write the result: %w", err)
+	}
+
+	return nil
+}

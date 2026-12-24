@@ -8,13 +8,9 @@ import (
 	"io"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/inode64/virtkeep/internal/config"
 )
-
-// Restic insists for a long time before it says that a remote repository does not answer.
-const repositoryLimit = 30 * time.Second
 
 type check struct {
 	run  func(ctx context.Context) (string, error)

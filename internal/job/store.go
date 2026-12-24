@@ -10,6 +10,7 @@ import (
 	"uuid"
 
 	"github.com/inode64/virtkeep/internal/capture"
+	"github.com/inode64/virtkeep/internal/catalog"
 	"github.com/inode64/virtkeep/internal/hypervisor"
 	"github.com/inode64/virtkeep/internal/manifest"
 	"github.com/inode64/virtkeep/internal/region"
@@ -96,9 +97,10 @@ func (b *Backup) upload(ctx context.Context, request storeRequest, tree plan) (r
 		Host:      b.Host,
 		Parent:    "",
 		Tags: []string{
-			productTag,
-			domainTag + "=" + request.domain.UUID.String(),
-			runTag + "=" + request.run.String(),
+			catalog.ProductTag,
+			catalog.DomainTag + "=" + request.domain.UUID.String(),
+			catalog.NameTag + "=" + catalog.EscapeName(request.domain.Name),
+			catalog.RunTag + "=" + request.run.String(),
 			restic.FilesTag + "=" + strconv.Itoa(len(tree.files)),
 		},
 	}

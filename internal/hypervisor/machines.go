@@ -1,0 +1,130 @@
+package hypervisor
+
+import (
+	"cmp"
+	"context"
+	"encoding/xml"
+	"errors"
+	"fmt"
+	"slices"
+	"uuid"
+
+	"github.com/digitalocean/go-libvirt"
+)
+
+// Machine is an entry of the list of virtual machines.
+type Machine struct {
+	Name    string    `json:"name"`
+	Disks   []Disk    `json:"disks"`
+	UUID    uuid.UUID `json:"uuid"`
+	Running bool      `json:"running"`
+}
+
+// Disk is a disk of a machine.
+type Disk struct {
+	Name   string `json:"name"`
+	Format string `json:"format"`
+	Source string `json:"source"`
+	// Problem says why the disk cannot be backed up. It is empty when it can.
+	Problem string `json:"problem,omitzero"`
+	// Size is what the machine sees. It is zero when libvirt cannot tell.
+	Size uint64 `json:"size"`
+}
+
+// Machines lists the virtual machines, also the ones that are not running. The function returns the disks that the
+// configuration excludes from a machine.
+func (c *Client) Machines(ctx context.Context, excluded func(name string) []string) ([]Machine, error) {
+	err := c.ready(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	const everything = libvirt.ConnectListDomainsActive | libvirt.ConnectListDomainsInactive
+
+	handles, _, err := c.connection.ConnectListAllDomains(1, everything)
+	if err != nil {
+		return nil, fmt.Errorf("list the domains: %w", err)
+	}
+
+	machines := make([]Machine, 0, len(handles))
+
+	for _, handle := range handles {
+		machine, err := c.machine(ctx, handle, excluded(handle.Name))
+		if hasCode(err, libvirt.ErrNoDomain) {
+			// It was removed after the list was made.
+			continue
+		}
+
+		if err != nil {
+			return nil, fmt.Errorf("inspect the domain %q: %w", handle.Name, err)
+		}
+
+		machines = append(machines, machine)
+	}
+
+	slices.SortFunc(machines, func(a, b Machine) int { return cmp.Compare(a.Name, b.Name) })
+
+	return machines, nil
+}
+
+func (c *Client) machine(ctx context.Context, handle libvirt.Domain, exclude []string) (Machine, error) {
+	err := c.ready(ctx)
+	if err != nil {
+		return Machine{}, err
+	}
+
+	active, err := c.connection.DomainIsActive(handle)
+	if err != nil {
+		return Machine{}, fmt.Errorf("get the state: %w", err)
+	}
+
+	description, err := c.connection.DomainGetXMLDesc(handle, 0)
+	if err != nil {
+		return Machine{}, fmt.Errorf("get the definition: %w", err)
+	}
+
+	machine := Machine{Name: handle.Name, UUID: uuid.UUID(handle.UUID), Running: active != 0, Disks: nil}
+
+	machine.Disks, err = parseDisks(description, exclude)
+	if err != nil {
+		return Machine{}, err
+	}
+
+	for index := range machine.Disks {
+		disk := &machine.Disks[index]
+
+		_, disk.Size, _, err = c.connection.DomainGetBlockInfo(handle, disk.Name, 0)
+
+		// An empty CD-ROM drive or a missing image does not hide the other disks.
+		if _, refused := errors.AsType[libvirt.Error](err); err != nil && !refused {
+			return Machine{}, fmt.Errorf("get the size of %s: %w", disk.Name, err)
+		}
+	}
+
+	return machine, nil
+}
+
+func parseDisks(description string, exclude []string) ([]Disk, error) {
+	var definition domainXML
+
+	err := xml.Unmarshal([]byte(description), &definition)
+	if err != nil {
+		return nil, fmt.Errorf("decode the domain definition: %w", err)
+	}
+
+	disks := make([]Disk, 0, len(definition.Disks))
+
+	for _, device := range definition.Disks {
+		problem, err := device.omission(exclude)
+		if err != nil {
+			problem = errUnsupported.Error()
+		}
+
+		disks = append(disks, Disk{
+			Name: device.Target.Name, Format: device.Driver.Type, Source: device.Source.String(), Problem: problem,
+			Size: 0,
+		})
+	}
+
+	return disks, nil
+}

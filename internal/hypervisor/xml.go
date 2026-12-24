@@ -54,10 +54,28 @@ type labelXML struct {
 }
 
 type domainDiskXML struct {
-	ReadOnly *struct{} `xml:"readonly"`
-	Device   string    `xml:"device,attr"`
-	Driver   driverXML `xml:"driver"`
-	Target   targetXML `xml:"target"`
+	ReadOnly *struct{}     `xml:"readonly"`
+	Source   diskSourceXML `xml:"source"`
+	Device   string        `xml:"device,attr"`
+	Driver   driverXML     `xml:"driver"`
+	Target   targetXML     `xml:"target"`
+}
+
+// diskSourceXML has a different attribute for each type of disk.
+type diskSourceXML struct {
+	File   string `xml:"file,attr"`
+	Device string `xml:"dev,attr"`
+	Name   string `xml:"name,attr"`
+	Pool   string `xml:"pool,attr"`
+	Volume string `xml:"volume,attr"`
+}
+
+func (s diskSourceXML) String() string {
+	if s.Pool != "" {
+		return s.Pool + "/" + s.Volume
+	}
+
+	return cmp.Or(s.File, s.Device, s.Name)
 }
 
 type driverXML struct {
@@ -155,15 +173,15 @@ func (d *Domain) selectDisks(devices []domainDiskXML, exclude []string) error {
 	for _, disk := range devices {
 		name := disk.Target.Name
 
-		switch {
-		case (disk.Device != "" && disk.Device != "disk") || disk.ReadOnly != nil:
-			d.Omitted = append(d.Omitted, "the disk "+name+", because the machine cannot write to it")
-		case slices.Contains(exclude, name):
-			d.Omitted = append(d.Omitted, "the disk "+name+", because the configuration excludes it")
-		case disk.Driver.Type != "qcow2":
-			return fmt.Errorf("%w: %s is %q", errUnsupported, name, disk.Driver.Type)
-		default:
+		reason, err := disk.omission(exclude)
+		if err != nil {
+			return err
+		}
+
+		if reason == "" {
 			d.Disks = append(d.Disks, name)
+		} else {
+			d.Omitted = append(d.Omitted, "the disk "+name+", because "+reason)
 		}
 	}
 
@@ -172,6 +190,20 @@ func (d *Domain) selectDisks(devices []domainDiskXML, exclude []string) error {
 	}
 
 	return nil
+}
+
+// omission returns why a disk is left out of the backups, or an error if that would not be right.
+func (d domainDiskXML) omission(exclude []string) (string, error) {
+	switch {
+	case (d.Device != "" && d.Device != "disk") || d.ReadOnly != nil:
+		return "the machine cannot write to it", nil
+	case slices.Contains(exclude, d.Target.Name):
+		return "the configuration excludes it", nil
+	case d.Driver.Type != "qcow2":
+		return "", fmt.Errorf("%w: %s is %q", errUnsupported, d.Target.Name, d.Driver.Type)
+	default:
+		return "", nil
+	}
 }
 
 func selectFirmware(definition domainXML) (string, error) {

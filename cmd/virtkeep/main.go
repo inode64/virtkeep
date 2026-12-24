@@ -22,6 +22,9 @@ const (
 Commands:
   backup [MACHINE...]              make a full or an incremental backup of each machine
   restore SNAPSHOT DESTINATION     write a machine to a new directory, or one disk to a new image
+  list                             show the machines of this host and which disks can be backed up
+  snapshots [MACHINE...]           show the backups in the repository
+  status                           show the last backup of each machine, and fail if one is late
   doctor                           check the configuration, the programs and the machines
   version                          show the version
 
@@ -75,6 +78,12 @@ func dispatch(ctx context.Context, arguments []string, stdout, stderr io.Writer)
 		return backupCommand(ctx, rest, stdout, stderr)
 	case "restore":
 		return restoreCommand(ctx, rest, stdout, stderr)
+	case "list":
+		return listCommand(ctx, rest, stdout, stderr)
+	case "snapshots":
+		return snapshotsCommand(ctx, rest, stdout, stderr)
+	case "status":
+		return statusCommand(ctx, rest, stdout, stderr)
 	case "doctor":
 		return doctorCommand(ctx, rest, stdout, stderr)
 	case "version":

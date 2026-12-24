@@ -14,6 +14,7 @@ import (
 	"uuid"
 
 	"github.com/inode64/virtkeep/internal/capture"
+	"github.com/inode64/virtkeep/internal/catalog"
 	"github.com/inode64/virtkeep/internal/hypervisor"
 	"github.com/inode64/virtkeep/internal/manifest"
 	"github.com/inode64/virtkeep/internal/region"
@@ -96,7 +97,11 @@ func testDomain(disks ...string) hypervisor.Domain {
 
 func testSnapshot(run string, total int) restic.Snapshot {
 	return restic.Snapshot{
-		ID: "snapshot-" + run, Time: time.Unix(0, 0), Tags: []string{productTag, runTag + "=" + run, "files=2"},
+		ID:      "snapshot-" + run,
+		Time:    time.Unix(0, 0),
+		Host:    "",
+		Parent:  "",
+		Tags:    []string{catalog.ProductTag, catalog.RunTag + "=" + run, "files=2"},
 		Summary: restic.Summary{SnapshotID: "", New: 0, Changed: 0, Unmodified: 0, Total: total},
 	}
 }

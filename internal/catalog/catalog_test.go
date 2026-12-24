@@ -1,0 +1,154 @@
+package catalog_test
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/inode64/virtkeep/internal/catalog"
+	"github.com/inode64/virtkeep/internal/restic"
+)
+
+const (
+	webID      = "11111111-1111-1111-1111-111111111111"
+	databaseID = "22222222-2222-2222-2222-222222222222"
+	renamed    = "web, new"
+	host       = "h1"
+)
+
+var errFake = errors.New("fake failure")
+
+type fakeRepository struct {
+	err       error
+	snapshots []restic.Snapshot
+}
+
+func (r fakeRepository) Snapshots(context.Context, ...string) ([]restic.Snapshot, error) {
+	return r.snapshots, r.err
+}
+
+func at(hours int) time.Time {
+	return time.Date(2026, time.March, 1, hours, 0, 0, 0, time.UTC)
+}
+
+func snapshot(id, name, machine, parent string, hours, total int) restic.Snapshot {
+	return restic.Snapshot{
+		ID: id, Time: at(hours), Host: host, Parent: parent,
+		Tags: []string{
+			catalog.ProductTag, catalog.DomainTag + "=" + machine, catalog.NameTag + "=" + name,
+			catalog.RunTag + "=run-" + id, restic.FilesTag + "=3",
+		},
+		Summary: restic.Summary{SnapshotID: "", New: 0, Changed: 0, Unmodified: 0, Total: total},
+	}
+}
+
+func samplePoints(t *testing.T) []catalog.Point {
+	t.Helper()
+
+	points, err := catalog.Points(t.Context(), fakeRepository{err: nil, snapshots: []restic.Snapshot{
+		snapshot("s3", catalog.EscapeName(renamed), webID, "s1", 3, 3),
+		snapshot("s1", "web", webID, "", 1, 3),
+		snapshot("s4", catalog.EscapeName(renamed), webID, "s3", 4, 1),
+		snapshot("s2", "", databaseID, "", 2, 3),
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return points
+}
+
+func TestPoints(t *testing.T) {
+	t.Parallel()
+
+	points := samplePoints(t)
+
+	want := []catalog.Point{
+		{
+			Time: at(1), Snapshot: "s1", Machine: "web", UUID: webID, Host: host, Run: "run-s1",
+			Full: true, Complete: true,
+		},
+		{
+			// Without a name it shows the UUID.
+			Time: at(2), Snapshot: "s2", Machine: databaseID, UUID: databaseID, Host: host, Run: "run-s2",
+			Full: true, Complete: true,
+		},
+		{
+			Time: at(3), Snapshot: "s3", Machine: renamed, UUID: webID, Host: host, Run: "run-s3",
+			Full: false, Complete: true,
+		},
+		{
+			Time: at(4), Snapshot: "s4", Machine: renamed, UUID: webID, Host: host, Run: "run-s4",
+			Full: false, Complete: false,
+		},
+	}
+	if !slices.Equal(points, want) {
+		t.Errorf("points = %+v\nwant %+v", points, want)
+	}
+
+	if got := catalog.Select(points, "web", databaseID); !slices.Equal(got, want[:2]) {
+		t.Errorf("selected %+v", got)
+	}
+
+	if got := catalog.Select(points); len(got) != len(want) {
+		t.Errorf("without names it selected %+v", got)
+	}
+
+	_, err := catalog.Points(t.Context(), fakeRepository{err: errFake, snapshots: nil})
+	if !errors.Is(err, errFake) {
+		t.Errorf("error = %v", err)
+	}
+}
+
+func TestCheck(t *testing.T) {
+	t.Parallel()
+
+	points := samplePoints(t)
+	expect := func(name, host string, limit time.Duration) catalog.Expected {
+		return catalog.Expected{Name: name, Host: host, MaxAge: limit}
+	}
+
+	cases := map[string]struct {
+		snapshot string
+		state    catalog.State
+		expected catalog.Expected
+	}{
+		"recent":           {"s3", catalog.StateRecent, expect(renamed, host, 2*time.Hour)},
+		"incomplete":       {"s3", catalog.StateLate, expect(renamed, host, time.Hour)},
+		"without a backup": {"", catalog.StateNever, expect("other", host, time.Hour)},
+		"another host":     {"", catalog.StateNever, expect(renamed, "h2", 24*time.Hour)},
+		"any host":         {"s2", catalog.StateRecent, expect(databaseID, "", 24*time.Hour)},
+	}
+
+	for name, test := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got := catalog.Check(points, []catalog.Expected{test.expected}, at(5))
+			if len(got) != 1 || got[0].State != test.state || got[0].Snapshot != test.snapshot {
+				t.Errorf("status = %+v, want %s with %q", got, test.state, test.snapshot)
+			}
+		})
+	}
+}
+
+func TestEverything(t *testing.T) {
+	t.Parallel()
+
+	points := samplePoints(t)
+
+	got := catalog.Check(points, catalog.Everything(points, 90*time.Minute), at(5))
+	if len(got) != 2 {
+		t.Fatalf("statuses = %+v", got)
+	}
+
+	want := catalog.Status{
+		Machine: renamed, UUID: webID, Host: host, Snapshot: "s3", Last: at(3), State: catalog.StateLate,
+		AgeSeconds: 7200, Complete: 2, Incomplete: 1,
+	}
+	if got[1] != want {
+		t.Errorf("status = %+v\nwant %+v", got[1], want)
+	}
+}

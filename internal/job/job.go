@@ -14,12 +14,6 @@ import (
 	"github.com/inode64/virtkeep/internal/restic"
 )
 
-const (
-	productTag = "virtkeep"
-	domainTag  = "vm"
-	runTag     = "run"
-)
-
 var (
 	errForeignBackup = errors.New("another program is backing up the domain")
 	errNoParent      = errors.New("no checkpoint has a usable snapshot")

@@ -53,7 +53,13 @@ machines:
 virtkeep doctor         # comprueba la configuración, el repositorio y cada VM
 virtkeep backup         # copia todas las VM de la lista; pensado para cron o un timer
 virtkeep backup web     # copia solo esa
+virtkeep list           # VM del hipervisor y qué discos se pueden copiar
+virtkeep snapshots web  # copias que hay en el repositorio
+virtkeep status         # última copia de cada VM; falla si alguna es más antigua que max_age
 ```
+
+`list`, `snapshots` y `status` admiten `-json`. Los dos últimos no necesitan libvirt: funcionan desde cualquier máquina
+con acceso al repositorio.
 
 El repositorio tiene que existir (`restic init`). El fichero puede contener credenciales y elige órdenes que se ejecutan
 como root, así que virtkeep lo rechaza si otros usuarios pueden leerlo o su grupo escribirlo.

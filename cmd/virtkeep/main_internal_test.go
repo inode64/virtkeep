@@ -64,6 +64,18 @@ func TestRun(t *testing.T) {
 			arguments: []string{backupName, configOption, missingFile, "vm"}, code: exitFailure,
 		},
 		{
+			name: "bad age", stdout: "", stderr: "maximum age",
+			arguments: []string{"status", configOption, empty, "-max-age", "0s"}, code: exitUsage,
+		},
+		{
+			name: "list needs libvirt", stdout: "", stderr: "connect to libvirt",
+			arguments: []string{"list", configOption, empty, socketOption, missingFile}, code: exitFailure,
+		},
+		{
+			name: "status needs restic", stdout: "", stderr: "list the snapshots",
+			arguments: []string{"status", configOption, empty, "-restic", missingFile}, code: exitFailure,
+		},
+		{
 			name: "restore needs two names", stdout: "", stderr: "2 arguments",
 			arguments: []string{"restore", configOption, empty, "x"}, code: exitUsage,
 		},

@@ -18,7 +18,9 @@ import (
 )
 
 const (
-	defaultTimeout             = 24 * time.Hour
+	defaultTimeout = 24 * time.Hour
+	// One backup a day, with some margin.
+	defaultMaxAge              = 26 * time.Hour
 	defaultReserve config.Size = 1 << 30
 )
 
@@ -63,7 +65,7 @@ func defaults() *config.Config {
 		Machines: nil,
 		Backup: config.Backup{
 			Directory: state, RegionSize: config.Size(region.DefaultSize), ScratchReserve: defaultReserve,
-			Timeout: defaultTimeout,
+			Timeout: defaultTimeout, MaxAge: defaultMaxAge,
 		},
 	}
 }
