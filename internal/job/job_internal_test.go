@@ -384,7 +384,7 @@ func TestVerify(t *testing.T) {
 	t.Parallel()
 
 	tree := plan{
-		cache:    comparisonCache{},
+		cache:    stagingFile{},
 		files:    make([]regionfs.File, 3),
 		disks:    nil,
 		clean:    nil,

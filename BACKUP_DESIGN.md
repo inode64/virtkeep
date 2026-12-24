@@ -158,7 +158,8 @@ a empezar.
 - Usa el checkpoint de siempre, así que sabe qué regiones no deberían haber cambiado. `restic diff` dice cuáles son
   distintas en el repositorio, sin descargar datos.
 - Para una región nueva sin escritura registrada se comprueba si contiene solo ceros. En ese caso se omite.
-  Si contiene datos, se reutiliza la lectura mediante un fichero temporal sujeto a la reserva de espacio.
+  Si contiene datos, se reutiliza la lectura mediante un fichero temporal. El staging usa ese mismo fichero y ambas
+  operaciones respetan las reservas de las demás VM.
 - Si hay alguna, la copia nueva ya es correcta y se conserva, pero la ejecución falla y avisa: las copias anteriores
   tienen el contenido viejo de esas regiones.
 - La fecha de la última lectura completa va en el manifiesto y pasa de una copia a la siguiente. Un FULL también cuenta.

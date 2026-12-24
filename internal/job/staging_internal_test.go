@@ -3,6 +3,7 @@ package job
 import (
 	"context"
 	"errors"
+	"math"
 	"testing"
 	"time"
 
@@ -26,6 +27,7 @@ func TestStages(t *testing.T) {
 		"fits":              {nil, StagingAuto, 100, 0, 0, true},
 		"over the limit":    {nil, StagingAuto, 99, 0, 0, false},
 		"no space":          {nil, StagingAuto, 100, huge, 0, false},
+		"overflow":          {ErrSpace, StagingAlways, 100, math.MaxUint64, 1, false},
 		"space for another": {nil, StagingAuto, 100, 0, huge, false},
 		"always":            {nil, StagingAlways, 0, 0, 0, true},
 		"always, no space":  {ErrSpace, StagingAlways, 0, huge, 0, false},
@@ -41,7 +43,9 @@ func TestStages(t *testing.T) {
 
 			backup.Slots.copying = test.copying
 
-			got, err := backup.reserve(t.TempDir(), 100)
+			target := backup.stagingFile(t.TempDir())
+
+			got, err := backup.reserve(&target, 100)
 			if got != test.want || !errors.Is(err, test.err) {
 				t.Errorf("staged = %v, error = %v", got, err)
 			}
@@ -74,14 +78,20 @@ func TestStage(t *testing.T) {
 	backup.Staging = StagingAlways
 
 	reads := 0
-	space := &workspace{path: t.TempDir(), lock: nil}
-	tree := plan{cache: comparisonCache{}, read: 2, disks: nil, clean: nil, appeared: nil, files: []regionfs.File{
-		content("changed", "first", &reads), content("kept", "ignored", nil), content("last", "second!", &reads),
-	}}
+	tree := plan{
+		cache:    backup.stagingFile(t.TempDir()),
+		read:     2,
+		disks:    nil,
+		clean:    nil,
+		appeared: nil,
+		files: []regionfs.File{
+			content("changed", "first", &reads), content("kept", "ignored", nil), content("last", "second!", &reads),
+		},
+	}
 
-	file, err := backup.stage(t.Context(), space, tree)
-	if err != nil {
-		t.Fatal(err)
+	staged, err := backup.stage(t.Context(), &tree)
+	if err != nil || !staged || tree.cache.file == nil {
+		t.Fatalf("staging failed: %v", err)
 	}
 
 	for index, want := range map[int]string{0: "first", 2: "second!"} {
@@ -100,7 +110,7 @@ func TestStage(t *testing.T) {
 		t.Errorf("the machine was read %d times, or an unchanged file became readable", reads)
 	}
 
-	err = file.Close()
+	err = tree.cache.file.Close()
 	if err != nil {
 		t.Error(err)
 	}
@@ -116,14 +126,54 @@ func TestStageStops(t *testing.T) {
 	cancel(errFake)
 
 	reads := 0
-	space := &workspace{path: t.TempDir(), lock: nil}
 
-	_, err := backup.stage(ctx, space, plan{
-		cache: comparisonCache{},
+	_, err := backup.stage(ctx, &plan{
+		cache: backup.stagingFile(t.TempDir()),
 		clean: nil, appeared: nil,
 		read: 1, disks: nil, files: []regionfs.File{content("changed", "x", &reads)},
 	})
 	if !errors.Is(err, errFake) || reads != 0 {
 		t.Errorf("error = %v after %d reads", err, reads)
+	}
+}
+
+func TestComparisonSharesStaging(t *testing.T) {
+	t.Parallel()
+
+	backup, _ := testBackup(nil, nil)
+	backup.Staging = StagingAlways
+
+	var tree plan
+
+	tree.cache = backup.stagingFile(t.TempDir())
+	reads := 0
+	tree.files = []regionfs.File{content("unexpected", "first", &reads), content("changed", "next", &reads)}
+	backup.Slots.copying = math.MaxUint64
+
+	_, err := tree.checkRegion(&tree.files[0], true, false)
+	if !errors.Is(err, ErrSpace) || tree.cache.file != nil {
+		t.Fatalf("comparison ignored another backup's reservation: %v", err)
+	}
+
+	backup.Slots.copying = 0
+
+	_, err = tree.checkRegion(&tree.files[0], true, false)
+	if err != nil || tree.cache.file == nil {
+		t.Fatalf("cache the new region: %v", err)
+	}
+
+	file := tree.cache.file
+
+	staged, err := backup.stage(t.Context(), &tree)
+	if err != nil || !staged || file != tree.cache.file || reads != 3 || backup.Slots.copying != 0 {
+		t.Fatalf("staging reused the cache: %t, %d reads, %v", file == tree.cache.file, reads, err)
+	}
+
+	buffer := make([]byte, 9)
+	_, err = file.ReadAt(buffer, 0)
+	err = errors.Join(err, file.Close())
+
+	if err != nil || string(buffer) != "firstnext" {
+		t.Errorf("shared file: %q, %v", buffer, err)
 	}
 }

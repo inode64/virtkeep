@@ -37,7 +37,7 @@ func TestCompare(t *testing.T) {
 	base.manifest.Disks = []manifest.Disk{manifest.NewDisk(testDisk, layout, region.Set{0: {}, 1: {}})}
 
 	tree := plan{
-		cache:    comparisonCache{},
+		cache:    stagingFile{},
 		files:    nil,
 		disks:    nil,
 		clean:    make(map[string]struct{}),
@@ -155,7 +155,8 @@ func TestCompareNewAllocations(t *testing.T) {
 		source countingDisk
 	)
 
-	tree.cache.directory = t.TempDir()
+	backup, _ := testBackup(nil, nil)
+	tree.cache = backup.stagingFile(t.TempDir())
 	layout := region.Layout{DiskSize: 2 * testRegion, RegionSize: testRegion}
 	base.compare = true
 	base.manifest.Disks = []manifest.Disk{manifest.NewDisk(testDisk, layout, nil)}

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
 	"slices"
 	"strconv"
 	"time"
@@ -18,7 +17,6 @@ import (
 	"github.com/inode64/virtkeep/internal/region"
 	"github.com/inode64/virtkeep/internal/regionfs"
 	"github.com/inode64/virtkeep/internal/restic"
-	"github.com/inode64/virtkeep/internal/workdir"
 )
 
 var errVerification = errors.New("the snapshot does not match the plan")
@@ -50,7 +48,7 @@ type plan struct {
 	appeared []string
 	files    []regionfs.File
 	disks    []manifest.Disk
-	cache    comparisonCache
+	cache    stagingFile
 	// read is the number of files with content.
 	read int
 }
@@ -67,7 +65,7 @@ func (b *Backup) store(ctx context.Context, request storeRequest) (Result, error
 
 	var (
 		tree   plan
-		staged *os.File
+		staged bool
 		result Result
 	)
 
@@ -76,10 +74,10 @@ func (b *Backup) store(ctx context.Context, request storeRequest) (Result, error
 	}
 
 	if err == nil {
-		staged, err = b.stage(guarded, request.space, tree)
+		staged, err = b.stage(guarded, &tree)
 	}
 
-	if err == nil && staged == nil {
+	if err == nil && !staged {
 		result, err = b.upload(guarded, request, tree, started)
 	}
 
@@ -89,12 +87,9 @@ func (b *Backup) store(ctx context.Context, request storeRequest) (Result, error
 	release()
 
 	err = errors.Join(err, b.Hypervisor.EndBackup(context.WithoutCancel(ctx), request.domain, request.space.socket()))
-	if staged != nil {
-		if err == nil {
-			result, err = b.upload(ctx, request, tree, started)
-		}
-
-		err = errors.Join(explain(ctx, err), staged.Close())
+	if staged && err == nil {
+		result, err = b.upload(ctx, request, tree, started)
+		err = explain(ctx, err)
 	}
 
 	if tree.cache.file != nil {
@@ -134,8 +129,7 @@ func (b *Backup) plan(
 	var tree plan
 
 	tree.clean = make(map[string]struct{})
-	tree.cache.directory = request.space.path
-	tree.cache.reserve = b.ScratchReserve
+	tree.cache = b.stagingFile(request.space.path)
 
 	state, err := readState(ctx, request.domain)
 	if err != nil {
@@ -363,38 +357,13 @@ func (p *plan) checkRegion(file *regionfs.File, compare, reusable bool) (bool, e
 
 	p.appeared = append(p.appeared, file.Name)
 
-	return false, p.cache.save(file, content)
-}
-
-// A broken bitmap can miss a whole disk. Keep the bytes already read off the heap until upload finishes.
-type comparisonCache struct {
-	file      *os.File
-	directory string
-	reserve   uint64
-	offset    int64
-}
-
-func (c *comparisonCache) save(file *regionfs.File, content []byte) error {
-	free, err := workdir.Free(c.directory)
+	err = p.cache.reserve(file.Size)
 	if err != nil {
-		return err
+		return false, err
 	}
+	defer p.cache.release(file.Size)
 
-	if free < c.reserve || free-c.reserve < file.Size {
-		return ErrSpace
-	}
-
-	if c.file == nil {
-		c.file, err = stagingFile(c.directory)
-		if err != nil {
-			return err
-		}
-	}
-
-	err = move(file, c.file, c.offset, content)
-	c.offset += int64(len(content))
-
-	return err
+	return false, p.cache.write(file, content)
 }
 
 func reader(source disk, layout region.Layout, index uint64) func() ([]byte, error) {

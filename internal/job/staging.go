@@ -33,126 +33,137 @@ func (s *Staging) UnmarshalText(text []byte) error {
 // MarshalText is the opposite of UnmarshalText.
 func (s Staging) MarshalText() ([]byte, error) { return []byte(s), nil }
 
-// reserve decides before reading anything, because the size of the changes is already known. If they are copied, their
-// space is not offered to other backups until the caller releases it.
-func (b *Backup) reserve(directory string, size uint64) (bool, error) {
+// A comparison can save unexpected changes before the rest of the tree is staged.
+// Both use the same unlinked file and share reservations with concurrent backups.
+type stagingFile struct {
+	file      *os.File
+	slots     *Slots
+	directory string
+	scratch   uint64
+	offset    int64
+}
+
+func (b *Backup) stagingFile(directory string) stagingFile {
+	return stagingFile{directory: directory, scratch: b.ScratchReserve, slots: b.Slots, file: nil, offset: 0}
+}
+
+func (s *stagingFile) reserve(size uint64) error {
+	s.slots.mutex.Lock()
+	defer s.slots.mutex.Unlock()
+
+	free, err := workdir.Free(s.directory)
+	if err != nil {
+		return err
+	}
+
+	copying := s.slots.copying
+	if free < s.scratch || free-s.scratch < copying || free-s.scratch-copying < size {
+		return fmt.Errorf("%w: %d bytes needed, %d free in %s, %d reserved for scratch and %d for other backups",
+			ErrSpace, size, free, s.directory, s.scratch, copying)
+	}
+
+	s.slots.copying += size
+
+	return nil
+}
+
+// Once written, the filesystem accounts for these bytes.
+func (s *stagingFile) release(size uint64) {
+	s.slots.mutex.Lock()
+	defer s.slots.mutex.Unlock()
+
+	s.slots.copying -= size
+}
+
+func (b *Backup) reserve(target *stagingFile, size uint64) (bool, error) {
 	if b.Staging != StagingAuto && b.Staging != StagingAlways {
 		return false, nil
 	}
 
-	b.Slots.mutex.Lock()
-	defer b.Slots.mutex.Unlock()
-
-	free, err := workdir.Free(directory)
-	if err != nil {
-		return false, err
+	if b.Staging == StagingAuto && size > b.StagingLimit {
+		return false, nil
 	}
 
-	reserved := b.ScratchReserve + b.Slots.copying
-	fits := free >= reserved && free-reserved >= size
-
-	if b.Staging == StagingAlways && !fits {
-		return false, fmt.Errorf("%w: the changes are %d bytes and there are %d free in %s, with %d reserved",
-			ErrSpace, size, free, directory, reserved)
+	err := target.reserve(size)
+	if b.Staging == StagingAuto && errors.Is(err, ErrSpace) {
+		return false, nil
 	}
 
-	staged := fits && (b.Staging == StagingAlways || size <= b.StagingLimit)
-	if staged {
-		b.Slots.copying += size
-	}
-
-	return staged, nil
+	return err == nil, err
 }
 
-// release is called when the copy has ended: from then on, the free space already tells what it takes.
-func (b *Backup) release(size uint64) {
-	b.Slots.mutex.Lock()
-	defer b.Slots.mutex.Unlock()
-
-	b.Slots.copying -= size
-}
-
-// stage copies the content of the tree to a local file, unless it is better to read the machine directly. In that case
-// there is no file. The caller has to close it after using the tree.
-func (b *Backup) stage(ctx context.Context, space *workspace, tree plan) (*os.File, error) {
+// stage returns whether the backup job can end before the upload.
+func (b *Backup) stage(ctx context.Context, tree *plan) (bool, error) {
 	size := tree.size()
 
-	staged, err := b.reserve(space.path, size)
+	staged, err := b.reserve(&tree.cache, size)
 	if err != nil || !staged {
-		return nil, err
+		return false, err
 	}
-	defer b.release(size)
+	defer tree.cache.release(size)
 
 	started := time.Now()
 
-	file, err := stagingFile(space.path)
+	err = tree.cache.copyChanges(ctx, tree.files)
 	if err != nil {
-		return nil, err
-	}
-
-	err = copyChanges(ctx, tree, file)
-	if err != nil {
-		return nil, errors.Join(fmt.Errorf("copy the changes: %w", err), file.Close())
+		return false, fmt.Errorf("copy the changes: %w", err)
 	}
 
 	b.Logger.InfoContext(ctx, "the changes are copied, so the backup job can end", "bytes", size,
 		"duration", time.Since(started).Round(time.Millisecond))
 
-	return file, nil
+	return true, nil
 }
 
-func stagingFile(directory string) (*os.File, error) {
-	file, err := os.CreateTemp(directory, "staging-*")
-	if err != nil {
-		return nil, fmt.Errorf("create the staging file: %w", err)
-	}
-
-	// Without a name, it disappears with the process however it ends.
-	err = os.Remove(file.Name())
-	if err != nil {
-		return nil, errors.Join(err, file.Close())
-	}
-
-	return file, nil
-}
-
-func copyChanges(ctx context.Context, tree plan, target *os.File) error {
-	var offset int64
-
-	for index := range tree.files {
+func (s *stagingFile) copyChanges(ctx context.Context, files []regionfs.File) error {
+	for index := range files {
 		if ctx.Err() != nil {
 			return fmt.Errorf("stop: %w", context.Cause(ctx))
 		}
 
-		if tree.files[index].Content == nil {
+		file := &files[index]
+		if file.Content == nil {
 			continue
 		}
 
-		data, err := tree.files[index].Content()
+		data, err := file.Content()
 		if err != nil {
 			return err
 		}
 
-		err = move(&tree.files[index], target, offset, data)
+		err = s.write(file, data)
 		if err != nil {
 			return err
 		}
-
-		offset += int64(len(data))
 	}
 
 	return nil
 }
 
-// move writes the content of a file of the tree, which from then on is read from there.
-func move(file *regionfs.File, target *os.File, offset int64, data []byte) error {
-	_, err := target.WriteAt(data, offset)
+func (s *stagingFile) write(file *regionfs.File, data []byte) error {
+	if s.file == nil {
+		target, err := os.CreateTemp(s.directory, "staging-*")
+		if err != nil {
+			return fmt.Errorf("create the staging file: %w", err)
+		}
+
+		// Without a name, it disappears with the process however it ends.
+		err = os.Remove(target.Name())
+		if err != nil {
+			return errors.Join(err, target.Close())
+		}
+
+		s.file = target
+	}
+
+	_, err := s.file.WriteAt(data, s.offset)
 	if err != nil {
 		return fmt.Errorf("write the staging file: %w", err)
 	}
 
 	file.Content = nil
-	file.Staged = io.NewSectionReader(target, offset, int64(len(data)))
+	file.Staged = io.NewSectionReader(s.file, s.offset, int64(len(data)))
+	s.offset += int64(len(data))
 
 	return nil
 }
