@@ -92,8 +92,8 @@ problema: primero se copian las regiones a disco local, se cierra el job y despu
 
 El bitmap indica cuánto hay que leer **antes** de empezar, así que el modo por defecto (`auto`) decide así:
 
-- Si el repositorio es un directorio, se lee bajo demanda: no retiene a la VM, y copiar antes los cambios hizo la copia
-  entre dos y cuatro veces más lenta. Con un directorio montado por red conviene `always`.
+- Los directorios locales se leen bajo demanda. `statfs` permite tratar NFS, SMB/CIFS y FUSE como destinos remotos.
+  SSHFS comparte identificador con otros montajes FUSE. Para leer bajo demanda en FUSE local, usa `never`.
 - Si las regiones modificadas caben en el límite (`staging_limit`, 16 GiB) y en el espacio libre, se usa staging. No es
   libre el espacio que va a ocupar el staging de otra VM de la misma ejecución.
 - Si no caben, como suele pasar en un FULL grande, se lee bajo demanda.

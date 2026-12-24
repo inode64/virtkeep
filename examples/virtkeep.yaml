@@ -46,7 +46,7 @@ backup:
   scratch_reserve: 1GiB
   # Whether the changes are copied to that directory before they are stored, so that a slow repository does not hold the
   # machine: "never", "always", or "auto", which does it when they fit in the limit and in the free space, unless the
-  # repository is a directory. Use "always" if that directory is in the network and it is slow.
+  # repository is a local directory. NFS, SMB/CIFS and FUSE (including SSHFS) count as remote.
   staging: auto
   staging_limit: 16GiB
   # How many machines are backed up at the same time, and how many of them can be read whole. After a power failure

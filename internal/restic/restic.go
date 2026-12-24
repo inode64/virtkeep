@@ -16,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 const (
@@ -83,11 +85,30 @@ func (r *Repository) Limit(upload, download uint64) {
 	}
 }
 
-// Local reports whether the repository is a directory. Restic calls the other ones by a scheme, such as sftp or rest.
+// Local reports whether automatic staging should skip a directory on local storage.
 func (r *Repository) Local() bool {
-	_, local := LocalPath(r.location())
+	path, local := LocalPath(r.location())
+	if !local {
+		return false
+	}
 
-	return local
+	var stat unix.Statfs_t
+
+	// Keep the directory default when the filesystem is unknown. Restic reports inaccessible repositories.
+	err := unix.Statfs(path, &stat)
+
+	return err != nil || !networkFilesystem(stat.Type)
+}
+
+func networkFilesystem(kind int64) bool {
+	// SSHFS shares its magic with local FUSE mounts. Both benefit from releasing QEMU before a slow upload.
+	switch kind {
+	case unix.NFS_SUPER_MAGIC, unix.CIFS_SUPER_MAGIC, unix.SMB_SUPER_MAGIC, unix.SMB2_SUPER_MAGIC,
+		unix.FUSE_SUPER_MAGIC:
+		return true
+	default:
+		return false
+	}
 }
 
 // LocalPath distinguishes a backend prefix from a colon inside a directory name.
