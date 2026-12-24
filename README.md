@@ -72,9 +72,10 @@ hipervisor, el mantenimiento se programa en otra máquina. Para Gentoo hay un eb
 ## Configuración
 
 Como root, virtkeep lee `/etc/virtkeep/virtkeep.yaml`. Sin privilegios busca `virtkeep/virtkeep.yaml` en
-`$XDG_CONFIG_HOME` o, por defecto, en `$HOME/.config`. Para elegir otro fichero usa `-config` antes de los nombres
-de las VM. [`examples/virtkeep.yaml`](examples/virtkeep.yaml) explica todas las claves. Para copiar basta con
-el repositorio, su contraseña y las VM.
+`$XDG_CONFIG_HOME` o, por defecto, en `$HOME/.config`. Si faltan las dos variables, usa la carpeta personal que consta
+en el sistema. Para elegir otro fichero usa `-config` antes de los nombres de las VM.
+[`examples/virtkeep.yaml`](examples/virtkeep.yaml) explica todas las claves. Para copiar basta con el repositorio, su
+contraseña y las VM.
 
 ```yaml
 restic:
@@ -102,7 +103,7 @@ virtkeep verify -snapshot ID -restore  # prueba la restauración de una copia co
 virtkeep verify -all    # comprueba todas las copias completas de las VM seleccionadas
 
 mkdir -p /mnt/web                            # directorio libre para el montaje
-virtkeep browse web /mnt/web                 # archivos de la última copia, hasta Ctrl+C
+virtkeep browse web /mnt/web                 # archivos de la última copia, hasta Ctrl+C o 8 horas (-limit)
 virtkeep browse -at 2026-01-31 web /mnt/web  # última copia hasta el final de ese día, en hora local
 
 virtkeep restore 1a2b3c4d /srv/web                 # escribe la VM en un directorio nuevo; con -define, la da de alta
@@ -245,7 +246,8 @@ make test-system         # las mismas como root, con QEMU en otro usuario; AS_RO
 Con `VIRTKEEP_GUEST_IMAGE=<imagen qcow2>` se añade una prueba con un sistema operativo real. Sirve una imagen
 «cloudinit» de Alpine Linux; necesita también `mkisofs`.
 
-`make tools` necesita Go, Python 3 y npm. Las mismas comprobaciones se ejecutan en GitHub Actions, junto con CodeQL
+`make tools` necesita Go, Python 3 y npm. `make check` revisa también las unidades de systemd si encuentra
+`systemd-analyze`. Las mismas comprobaciones se ejecutan en GitHub Actions, junto con CodeQL
 cuando el repositorio es público. Las pruebas de integración no se ejecutan allí: necesitan KVM, QEMU, libvirt, FUSE y
 Restic. `make test-system` no toca el libvirt del equipo: usa uno propio, con ficheros y dispositivos privados. Las
 versiones probadas están en [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md).

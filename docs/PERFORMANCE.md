@@ -62,7 +62,7 @@ El mismo incremental con regiones más pequeñas:
 
 En este caso, que es el peor, 1 MiB ahorra algo más de la quinta parte del espacio. A cambio hay cuatro veces más
 ficheros, y Restic los recorre todos en cada copia. Si los cambios son siempre muy dispersos, como en una base de datos,
-se puede cambiar con `region_size`, que se aplica a todas las VM de la configuración.
+se puede cambiar con `region_size`, para todas las VM o solo para la que lo necesite.
 
 ### Lectura en paralelo: el valor de Restic
 

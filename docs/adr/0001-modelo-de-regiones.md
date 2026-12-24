@@ -24,4 +24,4 @@ guardar ceros.
 - Un cambio de un solo bloque obliga a leer y guardar una región completa, aunque Restic deduplica el resto.
 - El número de ficheros crece con el disco: 262.144 por TiB con regiones de 4 MiB.
 - Dependemos de que Restic mantenga su regla para detectar cambios. Lo vigilan la verificación de cada copia y
-  `TestIgnoredParentIsRejected`.
+  `TestIgnoredParentForcesFull`.
