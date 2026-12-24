@@ -58,7 +58,7 @@ func TestCommandLine(t *testing.T) {
 	machine.write("vdb", 5*regionSize, block, 9)
 
 	report := machine.command(binary, "doctor")
-	if strings.Count("\n"+report, "\nok ") != 5 {
+	if strings.Count("\n"+report, "\nok ") != 6 {
 		t.Errorf("doctor reported:\n%s", report)
 	}
 

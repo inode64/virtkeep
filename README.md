@@ -116,6 +116,8 @@ como root, así que virtkeep lo rechaza si otros usuarios pueden leerlo o su gru
 | libvirt y QEMU | Ya presentes en el hipervisor |
 | `restic` | Almacenamiento; se invoca como proceso externo |
 | `fusermount3` | Montar el árbol que lee Restic; suele estar en el paquete `fuse3` |
+| `qemu-img` | Restaurar en qcow2; viene con QEMU |
+| `fusermount` (opcional) | Navegar por una copia: es el que usa `restic mount`, y suele estar en el paquete `fuse` |
 | `guestmount` (opcional) | Navegar por los archivos de una copia de forma aislada |
 
 El binario se compila con `CGO_ENABLED=0`. No necesita Python, `libvirt.so` ni `libnbd.so`.

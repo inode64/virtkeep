@@ -14,3 +14,12 @@ func TestMissingMountProgram(t *testing.T) {
 		t.Errorf("checkFUSE() = %v, want the missing program", err)
 	}
 }
+
+func TestMissingConverter(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+
+	_, err := checkConverter(t.Context())
+	if err == nil || !strings.Contains(err.Error(), "qemu-img") {
+		t.Errorf("checkConverter() = %v, want the missing program", err)
+	}
+}

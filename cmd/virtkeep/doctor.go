@@ -43,6 +43,7 @@ func doctorCommand(ctx context.Context, arguments []string, stdout, stderr io.Wr
 			return checkRepository(ctx, values.repository())
 		}},
 		{name: "fuse", run: checkFUSE},
+		{name: "qemu-img", run: checkConverter},
 	}
 	for _, name := range slices.Sorted(maps.Keys(values.Secondaries)) {
 		checks = append(checks, check{name: "secondary " + name, run: func(ctx context.Context) (string, error) {
@@ -157,6 +158,18 @@ func (s *settings) checkNotifiers(ctx context.Context) (string, error) {
 	}
 
 	return fmt.Sprintf("%d messages sent", len(s.Notifiers)), nil
+}
+
+// checkConverter looks for what only a restore needs, so that nobody misses it on that day.
+func checkConverter(ctx context.Context) (string, error) {
+	output, err := exec.CommandContext(ctx, "qemu-img", "--version").Output()
+	if err != nil {
+		return "", fmt.Errorf("run the program that writes the qcow2 images of a restore: %w", err)
+	}
+
+	version, _, _ := strings.Cut(string(output), "\n")
+
+	return version, nil
 }
 
 func checkFUSE(context.Context) (string, error) {
