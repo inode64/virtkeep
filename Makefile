@@ -13,19 +13,6 @@ export PATH := $(CURDIR)/bin:$(TOOLS_VENV)/bin:$(CURDIR)/bin/node/node_modules/.
 
 include tools/versions.mk
 
-# A literal comma would split the arguments of $(call).
-comma := ,
-
-# Propagate package-loading failures; only a genuinely empty module is skipped.
-define with_packages
-	@set -eu; packages=$$($(GO) list ./...); \
-	if [ -z "$$packages" ]; then \
-		printf '%s\n' 'SKIP $@: There are no packages in Go yet.'; \
-	else \
-		$(1); \
-	fi
-endef
-
 .PHONY: check tools lint-config lint nilaway vuln retracted modules build test test-stress fmt yaml markdown fuzz
 .PHONY: check-static check-security tools-go tools-python tools-node
 .PHONY: fmt-check fix-check deadcode lint-shell lint-workflows secrets secrets-staged secrets-history vuln-binaries publication-check
@@ -64,27 +51,26 @@ modules:
 	$(GO) mod verify
 
 lint:
-	$(call with_packages,golangci-lint run ./...)
+	golangci-lint run ./...
 
 # Test calls can hide unused declarations and constant arguments.
 .PHONY: lint-production
 lint-production:
-	$(call with_packages,golangci-lint run --tests=false --enable-only=unused$(comma)unparam ./...)
+	golangci-lint run --tests=false --enable-only=unused,unparam ./...
 
 nilaway:
-	$(call with_packages,nilaway -include-pkgs=github.com/inode64/virtkeep -exclude-test-files=false ./...)
+	nilaway -include-pkgs=github.com/inode64/virtkeep -exclude-test-files=false ./...
 
 vuln:
-	$(call with_packages,govulncheck -test ./...)
+	govulncheck -test ./...
 
 vuln-binaries: build
-	$(call with_packages,govulncheck -mode=binary "$(BUILD_DIR)/virtkeep")
+	govulncheck -mode=binary "$(BUILD_DIR)/virtkeep"
 
 # Fail on any required module version its authors retracted. Retraction data comes from each module's
 # latest go.mod, so the lookup runs against a scratch copy and never rewrites go.mod or go.sum.
 retracted:
-	@set -eu; [ -f go.sum ] || { echo 'SKIP $@: The module has no dependencies yet.'; exit 0; }; \
-		scratch=$$(mktemp -d); trap 'rm -rf "$$scratch"' 0; \
+	@set -eu; scratch=$$(mktemp -d); trap 'rm -rf "$$scratch"' 0; \
 		cp go.mod go.sum "$$scratch"/; \
 		$(GO) list -modfile="$$scratch/go.mod" -mod=mod -m -retracted \
 			-f '{{if .Retracted}}{{.Path}} {{.Version}} is retracted: {{join .Retracted "; "}}{{end}}' all \
@@ -93,7 +79,7 @@ retracted:
 		if [ -n "$$output" ]; then printf '%s\n' "$$output" >&2; exit 1; fi
 
 deadcode:
-	$(call with_packages,sh tools/check-deadcode.sh)
+	sh tools/check-deadcode.sh
 
 lint-shell:
 	shellcheck --shell=sh tools/check-deadcode.sh tools/test-system.sh
@@ -131,10 +117,12 @@ privacy-check:
 		else echo "privacy-check: no $(PRIVACY_CHECK); fleet-name scan skipped"; fi
 
 build:
-	$(call with_packages,CGO_ENABLED=0 $(GO) build -trimpath -o "$(BUILD_DIR)/virtkeep" ./cmd/virtkeep)
+	CGO_ENABLED=0 $(GO) build -trimpath -o "$(BUILD_DIR)/virtkeep" ./cmd/virtkeep
 
 test:
-	$(call with_packages,mkdir -p bin && $(GO) test -race -shuffle=on -count=1 -timeout=5m -covermode=atomic -coverpkg=./... -coverprofile=bin/coverage.out ./... && $(GO) tool cover -func=bin/coverage.out)
+	mkdir -p bin
+	$(GO) test -race -shuffle=on -count=1 -timeout=5m -covermode=atomic -coverpkg=./... -coverprofile=bin/coverage.out ./...
+	$(GO) tool cover -func=bin/coverage.out
 
 tools-integration:
 	GOBIN=$(CURDIR)/bin $(GO) install github.com/restic/rest-server/cmd/rest-server@$(REST_SERVER_VERSION)
@@ -151,10 +139,10 @@ test-system: build
 		$(CURDIR)/tools/test-system.sh $(CURDIR)/bin/integration.test -test.timeout=5m
 
 test-stress:
-	$(call with_packages,$(GO) test -race -shuffle=on -count=20 -timeout=15m ./...)
+	$(GO) test -race -shuffle=on -count=20 -timeout=15m ./...
 
 fmt:
-	$(call with_packages,golangci-lint fmt ./...)
+	golangci-lint fmt ./...
 
 fmt-check:
 	@set -eu; output=$$(mktemp); trap 'rm -f "$$output"' 0; \
@@ -164,7 +152,7 @@ fmt-check:
 # The analyzers of the installed Go know its newest features before golangci-lint does. The tag adds files to the usual
 # ones and leaves none out.
 fix-check:
-	$(call with_packages,$(GO) fix -diff -tags=integration ./...)
+	$(GO) fix -diff -tags=integration ./...
 
 yaml:
 	yamlfmt -lint
