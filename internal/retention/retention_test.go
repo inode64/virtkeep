@@ -155,3 +155,23 @@ func TestValidate(t *testing.T) {
 		t.Error("the empty policy was rejected")
 	}
 }
+
+func TestNonAdjacentPeriods(t *testing.T) {
+	t.Parallel()
+
+	// The catalog moves future snapshots ahead of the others, splitting a calendar period in two.
+	current := time.Date(2026, time.December, 24, 12, 0, 0, 0, time.UTC)
+	points := series(current.Add(30*time.Minute), current.AddDate(-1, 0, 0), current)
+
+	for _, rule := range []retention.Policy{
+		policy(func(p *retention.Policy) { p.Hourly = 3 }),
+		policy(func(p *retention.Policy) { p.Daily = 3 }),
+		policy(func(p *retention.Policy) { p.Weekly = 3 }),
+		policy(func(p *retention.Policy) { p.Monthly = 3 }),
+		policy(func(p *retention.Policy) { p.Yearly = 3 }),
+	} {
+		if got := kept(rule, points); got != "bc" {
+			t.Errorf("%+v kept %q, want bc", rule, got)
+		}
+	}
+}

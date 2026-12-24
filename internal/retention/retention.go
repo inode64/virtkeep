@@ -40,18 +40,23 @@ func (p Policy) Validate() error {
 // rule keeps the newest backup of each period, until it has enough.
 type rule struct {
 	period func(time.Time) string
-	last   string
+	seen   map[string]struct{}
 	count  int
 }
 
 func (r *rule) keeps(moment time.Time) bool {
+	if r.count == 0 {
+		return false
+	}
+
+	// The catalog moves future points to the front, so a period can occur in two separate runs.
 	period := r.period(moment)
-	if r.count == 0 || period == r.last {
+	if _, found := r.seen[period]; found {
 		return false
 	}
 
 	r.count--
-	r.last = period
+	r.seen[period] = struct{}{}
 
 	return true
 }
@@ -98,10 +103,10 @@ func (p Policy) rules() []rule {
 	}
 
 	return []rule{
-		{period: format("2006-01-02 15 -0700"), last: "", count: p.Hourly},
-		{period: format(time.DateOnly), last: "", count: p.Daily},
-		{period: week, last: "", count: p.Weekly},
-		{period: format("2006-01"), last: "", count: p.Monthly},
-		{period: format("2006"), last: "", count: p.Yearly},
+		{period: format("2006-01-02 15 -0700"), seen: make(map[string]struct{}), count: p.Hourly},
+		{period: format(time.DateOnly), seen: make(map[string]struct{}), count: p.Daily},
+		{period: week, seen: make(map[string]struct{}), count: p.Weekly},
+		{period: format("2006-01"), seen: make(map[string]struct{}), count: p.Monthly},
+		{period: format("2006"), seen: make(map[string]struct{}), count: p.Yearly},
 	}
 }
