@@ -58,7 +58,8 @@ cd <directorio de trabajo de la VM> && restic backup vm --json --no-scan --ignor
   después si está incompleto.
 
 - En un FULL, usar `--force` en lugar de `--parent`: sin ninguno de los dos, Restic elige un padre por su cuenta.
-- Directorio fijo por VM y ruta relativa: la detección de cambios depende de la ruta y la retención agrupa por ella.
+- Directorio fijo por VM y ruta relativa para que Restic encuentre los mismos ficheros en el padre. La retención
+  agrupa las copias por el UUID de la VM.
 - **No arrancar Restic dentro del montaje.** Go detiene un hilo hasta que el proceso nuevo ha cambiado de directorio. Si
   ese directorio lo sirve el propio virtkeep y en ese momento empieza una recolección de basura, nadie puede responder y
   todo queda bloqueado. `TestUploadDuringGarbageCollection` lo reproduce.
@@ -204,9 +205,11 @@ solo usa el repositorio y hace, en este orden:
 
 Reglas:
 
-- La retención cuenta por periodos con alguna copia (`last`, `hourly`, `daily`, `weekly`, `monthly`, `yearly`), en la
-  hora local. Una VM que lleva meses apagada no pierde sus copias.
-- Sin una retención configurada no se borra nada.
+- `last` cuenta copias completas, incluso si varias tienen la misma fecha y hora. Las demás reglas (`hourly`, `daily`,
+  `weekly`, `monthly`, `yearly`) conservan la última copia completa de cada periodo, en hora local. Solo cuentan los
+  periodos con alguna copia completa. Una VM que lleva meses apagada no pierde sus copias.
+- Basta con que una regla conserve una copia. Si alguna VM seleccionada carece de política propia y tampoco hay
+  retención general, la orden falla antes de borrar nada.
 - Conservar siempre el último snapshot completo de cada VM: es el padre del siguiente incremental. Si falta, el
   siguiente será un FULL.
 - Solo se borra como incompleto el snapshot al que con seguridad le faltan ficheros. Si otro programa cambió sus
