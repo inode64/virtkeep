@@ -68,7 +68,9 @@ backup:
   # "virtkeep status" fails when the last backup of a machine is older than this.
   max_age: 26h
 
-# The machines that "virtkeep backup" copies when it is not given any name, in this order. Empty by default.
+# The machines that "virtkeep backup" copies when it is not given any name, in this order. The commands consolidate,
+# replicate, verify and status also work on them, and only if this host made their backups: leave the list empty in a
+# computer that maintains the repository of others. Empty by default.
 machines:
   - name: web
   - name: database

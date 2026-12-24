@@ -107,7 +107,7 @@ En la prueba de escala los ficheros eran de 2 KiB: mide el coste del número de 
 | **4 MiB** (por defecto) | 262.144 | Equilibrio |
 | 16 MiB | 65.536 | Menos metadatos, más lectura por cambio disperso |
 
-Se fija por disco en su primer FULL. Las medidas están en [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md).
+Se elige con `region_size`, y cambiarlo obliga a un FULL. Las medidas están en [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md).
 
 ## 5. Verificación antes de confirmar
 
@@ -145,7 +145,8 @@ contraseña puede leer las copias de los demás. Por defecto, un repositorio por
 
 Con un repositorio de solo añadir, el hipervisor puede crear snapshots pero no borrarlos. Entonces:
 
-- `virtkeep consolidate` se ejecuta en otra máquina, con otras credenciales. No necesita libvirt.
+- `virtkeep consolidate` se ejecuta en otra máquina, con otras credenciales y sin `machines` en su configuración. No
+  necesita libvirt.
 - Un snapshot incompleto no se puede borrar desde el hipervisor: queda identificado por la etiqueta `files` y lo elimina
   la consolidación.
 - La máquina de mantenimiento debe revisar los snapshots antes de aplicar la retención: un atacante podría añadir

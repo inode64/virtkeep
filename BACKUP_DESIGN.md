@@ -154,6 +154,9 @@ pasó, sin guardar nada más. Al empezar, con la VM bloqueada:
 
 Este es también el camino normal: no hay un modo de recuperación aparte.
 
+Con Ctrl+C, `SIGTERM` o al cerrarse el terminal, la copia se abandona, se cierra el job y se borra el checkpoint nuevo.
+`nohup` la protege del cierre del terminal.
+
 Una VM puede esperar horas a que le llegue el turno. Sus discos se vuelven a leer justo antes de empezar: si entretanto
 se ha conectado otro, entra en la copia, que entonces es un FULL.
 
@@ -201,6 +204,7 @@ Las marcadas con ✔ están en `internal/integration` y se ejecutan con `make te
 - Descartes durante la captura.
 - ✔ Dos discos escritos a la vez: ambos deben quedar en el mismo instante.
 - ✔ Matar virtkeep a lo largo de todo el flujo, con `SIGKILL` y con `SIGTERM`.
+- ✔ Que termine el programa que lee el log.
 - ✔ Matar virtkeep dos veces mientras libvirt inicia el backup: libvirt completa las llamadas de un programa que ya no
   existe, así que hay un job activo y otro esperando. La copia siguiente cierra los dos antes de congelar al invitado.
 - ✔ Restic falla antes de guardar, guarda un snapshot parcial, o guarda bien y virtkeep muere antes de borrar el
@@ -219,7 +223,8 @@ Las marcadas con ✔ están en `internal/integration` y se ejecutan con `make te
   `VIRTKEEP_GUEST_IMAGE`).
 - ✔ QEMU terminado con `SIGKILL`: el bitmap inconsistente fuerza un FULL.
 - ✔ Cambio de tamaño.
-- Disco añadido, disco retirado, snapshot externo y block commit.
+- ✔ Disco conectado mientras la VM espera su turno.
+- Disco retirado, snapshot externo y block commit.
 - ✔ Checkpoints de otra herramienta en el mismo dominio.
 - ✔ VM apagada, VM en pausa y VM que alguien reanuda durante su copia.
 - ✔ VM apagada que dejó en pausa una copia interrumpida, y VM con la memoria guardada, que no se arranca.

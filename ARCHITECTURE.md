@@ -181,7 +181,7 @@ internal/
   regionfs/            # FUSE
   restic/
   retention/           # qué copias se conservan
-  workdir/             # bloqueo y espacio libre del directorio de trabajo
+  workdir/             # directorio de trabajo: creación, bloqueo y espacio libre
 docs/
   adr/
   COMPATIBILITY.md

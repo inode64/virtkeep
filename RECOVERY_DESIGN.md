@@ -109,5 +109,4 @@ agente del invitado.
 - No ejecutar nada de lo que haya dentro.
 - Solo lectura siempre; no existe una opción de montaje en escritura. Tampoco se admiten setuid, dispositivos ni
   ejecutables.
-- Al extraer ficheros sueltos, impedir que las rutas o los enlaces salgan del destino.
 - Limitar la duración de la sesión.

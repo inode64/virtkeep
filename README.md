@@ -70,7 +70,9 @@ virtkeep restore -disk vda 1a2b3c4d /srv/vda.raw   # solo un disco
 `restore` recibe el identificador de una copia, que muestra `snapshots`, y nunca sobrescribe nada.
 
 `list`, `snapshots` y `status` admiten `-json`. Todos menos `doctor`, `backup`, `list` y `restore -define` funcionan
-sin libvirt, desde cualquier máquina con acceso al repositorio.
+sin libvirt, desde cualquier máquina con acceso al repositorio. Las VM de la configuración son las del propio hipervisor:
+en otra máquina se usa un fichero sin `machines`, y `consolidate`, `replicate`, `verify` y `status` se aplican a todas
+las del repositorio.
 
 ### Avisos
 
@@ -98,6 +100,8 @@ como root, así que virtkeep lo rechaza si otros usuarios pueden leerlo o su gru
 ### Límites
 
 - Solo se copian discos qcow2. Con uno raw, LVM o de otro tipo, la copia de esa VM falla, salvo que se excluya.
+- No se copia lo que la VM guarda fuera de sus discos, como un dispositivo SCSI del anfitrión o una memoria persistente.
+  Se avisa en cada copia, y la VM restaurada no lo tiene.
 - La NVRAM de UEFI y el TPM se leen justo después del instante de los discos. Si el firmware está escribiendo su NVRAM,
   durante el arranque, la copia puede mezclar dos estados.
 
@@ -153,7 +157,7 @@ make check   # análisis estático, seguridad, documentos, compilación y prueba
 make fmt     # corrige el formato; «go fix -tags=integration ./...» aplica lo que propone fix-check
 
 make tools-integration   # instala rest-server en bin/
-make test-integration    # copias reales con un libvirt propio; algo más de un minuto y unos 3 GB de memoria
+make test-integration    # copias reales con un libvirt propio; unos dos minutos y 3 GB de memoria
 make test-system         # las mismas como root, con QEMU en otro usuario; AS_ROOT=... si no se usa sudo
 ```
 
