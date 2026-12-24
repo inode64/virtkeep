@@ -34,7 +34,7 @@ discos con cadena de backing files y otras arquitecturas.
 | Tipo | Estado |
 | --- | --- |
 | qcow2 | Admitido |
-| raw, LVM y otros formatos | La copia se rechaza con un error, salvo que la configuración excluya el disco |
+| raw, LVM, SCSI directo (`lun`) y otros | La copia falla, salvo que la configuración excluya el disco |
 | CD-ROM, disquete, discos de solo lectura y excluidos | No se copian; consta en el manifiesto |
 
 ## Comportamiento comprobado de libvirt y QEMU
@@ -48,6 +48,7 @@ discos con cadena de backing files y otras arquitecturas.
 | `SIGKILL` a QEMU | Se pierde el bitmap; solo se puede borrar el checkpoint con «solo metadatos» |
 | Reiniciar `virtqemud` con una copia en curso | El job y el export NBD siguen activos |
 | Segunda copia simultánea del mismo dominio | Espera unos 30 segundos y falla |
+| Cerrar un job cuando hay otro esperando | El siguiente empieza enseguida; con libvirt 7.6, en menos de 20 ms |
 | Scratch lleno | Falla la escritura del invitado; la copia sigue siendo coherente |
 | Dominio apagado | No admite copias; arrancado en pausa, sí |
 | Cambiar el tamaño de un disco con checkpoints | Permitido; virtkeep hace un FULL |

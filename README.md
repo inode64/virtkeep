@@ -62,10 +62,15 @@ virtkeep verify         # comprueba el repositorio y la última copia de cada VM
 
 virtkeep browse web /mnt/web                 # archivos de la última copia, hasta Ctrl+C
 virtkeep browse -at 2026-01-31 web /mnt/web  # los de la última copia de ese día
+
+virtkeep restore 1a2b3c4d /srv/web                 # escribe la VM en un directorio nuevo; con -define, la da de alta
+virtkeep restore -disk vda 1a2b3c4d /srv/vda.raw   # solo un disco
 ```
 
-`list`, `snapshots` y `status` admiten `-json`. Todos menos `doctor`, `backup` y `list` funcionan sin libvirt, desde
-cualquier máquina con acceso al repositorio.
+`restore` recibe el identificador de una copia, que muestra `snapshots`, y nunca sobrescribe nada.
+
+`list`, `snapshots` y `status` admiten `-json`. Todos menos `doctor`, `backup`, `list` y `restore -define` funcionan
+sin libvirt, desde cualquier máquina con acceso al repositorio.
 
 ### Avisos
 
@@ -90,12 +95,19 @@ claude mcp add virtkeep -- ssh root@hipervisor virtkeep mcp
 El repositorio tiene que existir (`restic init`). El fichero puede contener credenciales y elige órdenes que se ejecutan
 como root, así que virtkeep lo rechaza si otros usuarios pueden leerlo o su grupo escribirlo.
 
+### Límites
+
+- Solo se copian discos qcow2. Con uno raw, LVM o de otro tipo, la copia de esa VM falla, salvo que se excluya.
+- La NVRAM de UEFI y el TPM se leen justo después del instante de los discos. Si el firmware está escribiendo su NVRAM,
+  durante el arranque, la copia puede mezclar dos estados.
+
 ## Dependencias
 
 | En ejecución | Uso |
 | --- | --- |
 | libvirt y QEMU | Ya presentes en el hipervisor |
 | `restic` | Almacenamiento; se invoca como proceso externo |
+| `fusermount3` | Montar el árbol que lee Restic; suele estar en el paquete `fuse3` |
 | `guestmount` (opcional) | Navegar por los archivos de una copia de forma aislada |
 
 El binario se compila con `CGO_ENABLED=0`. No necesita Python, `libvirt.so` ni `libnbd.so`.

@@ -55,6 +55,9 @@ Reglas:
 Todos los discos de la VM van en el mismo job. Un disco sin bitmap (raw, LVM o recién añadido) puede ir en modo `full`
 dentro de un job incremental mediante el atributo `backupmode` de su elemento `<disk>`.
 
+Eso todavía no está hecho: hoy un disco que no es qcow2 hace fallar la copia, salvo que la configuración lo excluya.
+Omitirlo sin más dejaría una copia incompleta que parece completa.
+
 ## 4. Scratch y staging
 
 Son dos espacios distintos:
@@ -182,7 +185,7 @@ La política `freeze` es general o de cada VM: `never`, `try` (por defecto; si n
 
 La NVRAM y el TPM se leen justo después de iniciar el backup, así que no son estrictamente del mismo instante que los
 discos. Tampoco lo es la lectura de la propia NVRAM: si el firmware la está escribiendo, durante el arranque, la copia
-puede mezclar dos estados. Documentarlo en la ayuda.
+puede mezclar dos estados.
 
 ## 9. Pruebas obligatorias
 

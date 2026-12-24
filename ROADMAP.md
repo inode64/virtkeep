@@ -33,6 +33,9 @@ webhook), la definición de la VM restaurada con las rutas nuevas y MCP, solo co
 - ✔ Medición de rendimiento frente a virtnbdbackup, con la misma VM, los mismos cambios y el mismo destino:
   [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md).
 
+- Pendiente: los discos raw, LVM y otros sin bitmap persistente, que `SPEC.md` pide leer enteros en cada copia. Hoy
+  la copia de la VM falla, salvo que se excluyan.
+
 **Salida:** criterios 2, 4, 5 y 6.
 
 ## Fase 3 — Consolidar y navegar
@@ -49,7 +52,9 @@ webhook), la definición de la VM restaurada con las rutas nuevas y MCP, solo co
 - ✔ `check` programado y `virtkeep verify -restore`.
 - ✔ Repositorios secundarios.
 
-**Salida:** un mes de uso real sin intervención manual y prueba con un secundario desconectado.
+- ✔ Prueba con un secundario desconectado.
+
+**Salida:** un mes de uso real sin intervención manual.
 
 ## Más adelante
 

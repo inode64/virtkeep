@@ -34,8 +34,8 @@ ficheros, pero solo da contenido a los que han cambiado.
 ### Manifiesto
 
 JSON versionado, sin una entrada por bloque: tamaño virtual y de región de cada disco, rangos de regiones ausentes,
-formato original, UUID de ejecución y de VM, nombre del checkpoint, tipo de lectura, consistencia obtenida y versiones
-de virtkeep, QEMU, libvirt y Restic. Todo se conoce antes de ejecutar Restic.
+nombre y UUID de la VM, UUID de ejecución, nombre del checkpoint, fecha, tipo de lectura, fecha de la última lectura
+completa, consistencia obtenida y las partes de la VM que no se copian. Todo se conoce antes de ejecutar Restic.
 
 ## 2. Regla crítica: una región sin cambios nunca es legible
 
@@ -116,8 +116,9 @@ Se fija por disco en su primer FULL. Las medidas están en [`docs/PERFORMANCE.md
 3. En un incremental, el resumen JSON cuadra: ficheros modificados, nuevos y reutilizados suman los esperados.
 
 Después, cualquier máquina puede saber si un snapshot está completo sin estado local: la etiqueta `files` debe coincidir
-con `summary.total_files_processed` de `restic snapshots --json`. Antes de usarlo como padre o de restaurarlo, comprobar
-además `restic ls --json` contra su manifiesto; es la misma lectura que da las fechas de las regiones.
+con `summary.total_files_processed` de `restic snapshots --json`. Antes de usarlo como padre, se comprueba además
+`restic ls --json` contra su manifiesto; es la misma lectura que da las fechas de las regiones. Al restaurar, se
+comprueba mientras se escribe.
 
 Un snapshot incompleto no se usa nunca como padre ni se ofrece para restaurar.
 

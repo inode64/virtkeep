@@ -168,7 +168,6 @@ internal/
   capture/             # NBD y mapa de bloques
   catalog/             # copias que hay en el repositorio y su antigüedad
   config/
-  freespace/           # espacio libre de un sistema de ficheros
   healthchecks/
   hypervisor/          # go-libvirt
   integration/         # pruebas con libvirt, QEMU, FUSE y Restic reales
@@ -182,6 +181,7 @@ internal/
   regionfs/            # FUSE
   restic/
   retention/           # qué copias se conservan
+  workdir/             # bloqueo y espacio libre del directorio de trabajo
 docs/
   adr/
   COMPATIBILITY.md
@@ -196,7 +196,7 @@ Módulo: `github.com/inode64/virtkeep`. No crear `pkg/` ni directorios vacíos p
 
 Solo en las fronteras que las pruebas necesitan sustituir, y declaradas por quien las usa: `Hypervisor` y `Repository` en
 `internal/job`, y otras `Repository`, con lo mínimo para cada caso, en `internal/catalog`, `internal/recovery` e
-`internal/browse`.
+`internal/browse`. La de `internal/manifest` se llama `Source`.
 
 ## 8. Seguridad
 

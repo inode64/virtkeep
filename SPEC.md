@@ -30,8 +30,8 @@ Herramienta para respaldar de forma continua máquinas virtuales QEMU/KVM admini
 - Lectura de bloques por NBD, en socket Unix, con `digitalocean/go-nbd`.
 - Sin estado local que conservar: solo la configuración. Lo demás se deduce de libvirt y del repositorio.
 
-Las versiones mínimas de QEMU, libvirt y Restic se fijan al cerrar la Fase 0. No asumir que todas las combinaciones
-soportan lo mismo.
+Las versiones mínimas de QEMU, libvirt y Restic están en [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md). No asumir
+que todas las combinaciones soportan lo mismo.
 
 ### Discos
 

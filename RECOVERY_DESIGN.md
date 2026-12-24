@@ -9,12 +9,12 @@
 ## 2. Restaurar un disco
 
 1. Localizar el snapshot y leer su manifiesto. Rechazar versiones desconocidas.
-2. Comprobar que están todas las regiones que no figuran como ausentes.
-3. Crear el destino con el tamaño virtual exacto. No sobrescribir sin una opción explícita.
-4. Leer `restic dump --archive tar` y escribir cada región en su posición. No hace falta espacio para una segunda copia.
-5. Dejar sin escribir las regiones ausentes si el destino es nuevo y disperso; en un dispositivo de bloques, ponerlas a
-   cero.
-6. Comprobar el recuento de regiones y el código de salida de Restic, y sincronizar el destino.
+2. Crear el destino, un fichero nuevo con el tamaño virtual exacto. Si ya existe algo con ese nombre, es un error: no
+   hay ninguna opción para sobrescribirlo ni para escribir en un dispositivo de bloques.
+3. Leer `restic dump --archive tar` y escribir cada región en su posición. No hace falta espacio para una segunda copia.
+4. Dejar sin escribir las regiones ausentes: en un fichero nuevo son huecos, que se leen como ceros.
+5. Comprobar que han llegado exactamente las regiones que anuncia el manifiesto y el código de salida de Restic, y
+   sincronizar el destino. Si algo falla, borrarlo.
 
 Los nombres del tar son datos de entrada: validar disco, índice y longitud antes de calcular la posición.
 
