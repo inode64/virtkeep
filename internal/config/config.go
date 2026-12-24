@@ -164,6 +164,11 @@ func (c *Config) Configured(name string) bool {
 	return slices.ContainsFunc(c.Machines, func(machine Machine) bool { return machine.Name == name })
 }
 
+// SecondaryNames returns the secondary repositories in the order used for checks and replication.
+func (c *Config) SecondaryNames() []string {
+	return slices.Sorted(maps.Keys(c.Secondaries))
+}
+
 // Secondary returns the settings of a secondary repository. What it does not set is as in the main one.
 func (c *Config) Secondary(name string) (Restic, bool) {
 	secondary, found := c.Secondaries[name]
@@ -250,7 +255,7 @@ func requireRetention(data []byte) error {
 func (c *Config) validateSecondaries() error {
 	var failures []error
 
-	for _, name := range slices.Sorted(maps.Keys(c.Secondaries)) {
+	for _, name := range c.SecondaryNames() {
 		err := c.Secondaries[name].validate()
 
 		if name == "" || c.Secondaries[name].Repository == "" {

@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"maps"
-	"slices"
 
 	"github.com/inode64/virtkeep/internal/catalog"
 	"github.com/inode64/virtkeep/internal/config"
@@ -48,7 +46,7 @@ func (s *settings) replicate(ctx context.Context, logger *slog.Logger, stdout io
 	table := newTable(stdout, "SECONDARY", "MACHINE", "SNAPSHOT", "TIME")
 
 	// One that is not available does not stop the others.
-	for _, name := range slices.Sorted(maps.Keys(s.Secondaries)) {
+	for _, name := range s.SecondaryNames() {
 		err = s.replicateTo(ctx, name, source, groups, logger.With("secondary", name), table)
 		if err != nil {
 			failures = append(failures, fmt.Errorf("secondary %s: %w", name, err))

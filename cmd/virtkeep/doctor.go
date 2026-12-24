@@ -6,10 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"os"
 	"os/exec"
-	"slices"
 	"strings"
 
 	"github.com/inode64/virtkeep/internal/config"
@@ -45,7 +43,7 @@ func doctorCommand(ctx context.Context, arguments []string, stdout, stderr io.Wr
 		{name: "fuse", run: checkFUSE},
 		{name: "qemu-img", run: checkConverter},
 	}
-	for _, name := range slices.Sorted(maps.Keys(values.Secondaries)) {
+	for _, name := range values.SecondaryNames() {
 		checks = append(checks, check{name: "secondary " + name, run: func(ctx context.Context) (string, error) {
 			secondary, _ := values.Secondary(name)
 
