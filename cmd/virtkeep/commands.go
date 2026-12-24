@@ -274,6 +274,11 @@ func (s *settings) restoreMachine(
 	}
 
 	if !define {
+		if restored.ImplicitTPM {
+			logger.WarnContext(ctx, "virsh define alone will not install the restored TPM state. "+
+				"Install it before starting the VM or restore with -define", "directory", restored.TPM)
+		}
+
 		return nil
 	}
 

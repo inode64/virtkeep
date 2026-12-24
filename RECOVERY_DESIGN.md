@@ -41,6 +41,9 @@ los discos de una copia son del mismo instante y sirven juntos.
 - Con `-format raw` se quitan también las opciones que libvirt solo admite en qcow2.
 - `-name NOMBRE` da a la VM otro nombre, UUID, direcciones MAC y CID de vsock, para probar la copia junto a la original.
   El `genid` cambia siempre, porque el invitado vuelve a un instante anterior.
+- Si el TPM no tenía `source`, el XML sigue dejando la ubicación en manos de libvirt. En una restauración manual
+  se avisa de que `virsh define` por sí solo no instala el estado extraído en `tpm/`. Debe estar instalado antes
+  del primer arranque para que el invitado conserve las claves.
 - `-define` da de alta la VM en libvirt sin arrancarla y copia el estado del TPM donde libvirt lo busca. Se niega si ya
   existe otra con el mismo nombre o UUID; los ficheros restaurados se conservan.
 - Los discos son qcow2 (`-format raw` para raw), porque sin qcow2 no hay incrementales. Los checkpoints no se recrean: el

@@ -148,6 +148,8 @@ type Restored struct {
 	TPM string
 	// Missing describes the parts that the machine had and the backup does not.
 	Missing []string
+	// ImplicitTPM means libvirt will look up the TPM by UUID instead of using the extracted directory.
+	ImplicitTPM bool
 }
 
 // Machine writes the disks, the definition, the UEFI variables and the TPM of a snapshot to a new directory. The
@@ -231,7 +233,7 @@ func adapt(root *os.Root, request MachineRequest, disks []string) (Restored, err
 
 	places := layout{
 		directory: request.Directory, format: request.Format, name: request.Name, disks: disks,
-		firmware: exists(root, manifest.FirmwareFile), tpm: exists(root, manifest.TPMDirectory),
+		firmware: exists(root, manifest.FirmwareFile), tpm: exists(root, manifest.TPMDirectory), implicitTPM: false,
 	}
 
 	text, missing, err := places.relocate(string(definition))
@@ -244,7 +246,7 @@ func adapt(root *os.Root, request MachineRequest, disks []string) (Restored, err
 		return Restored{}, fmt.Errorf("write the definition: %w", err)
 	}
 
-	restored := Restored{Definition: text, Missing: missing, TPM: ""}
+	restored := Restored{Definition: text, Missing: missing, TPM: "", ImplicitTPM: places.implicitTPM}
 	if places.tpm {
 		restored.TPM = filepath.Join(request.Directory, manifest.TPMDirectory)
 	}

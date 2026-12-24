@@ -24,13 +24,14 @@ type layout struct {
 	// disks are the names of the restored ones.
 	disks []string
 	// firmware and tpm tell if the backup has them.
-	firmware bool
-	tpm      bool
+	firmware    bool
+	tpm         bool
+	implicitTPM bool
 }
 
 // relocate rewrites a definition for the restored files. It also returns what the new machine does not have. Nothing
 // in the result refers to the disks of the original machine, because both could write to them at the same time.
-func (l layout) relocate(definition string) (string, []string, error) {
+func (l *layout) relocate(definition string) (string, []string, error) {
 	document := etree.NewDocument()
 
 	err := document.ReadFromString(definition)
@@ -75,7 +76,7 @@ func (l layout) relocate(definition string) (string, []string, error) {
 	return text, missing, nil
 }
 
-func (l layout) moveDisks(devices *etree.Element) ([]string, error) {
+func (l *layout) moveDisks(devices *etree.Element) ([]string, error) {
 	var missing []string
 
 	found := make(map[string]bool, len(l.disks))
@@ -139,7 +140,7 @@ func removeStorage(devices *etree.Element) []string {
 	return missing
 }
 
-func (l layout) moveDisk(disk *etree.Element, name string) {
+func (l *layout) moveDisk(disk *etree.Element, name string) {
 	// The export of QEMU was already decrypted, and the credentials were for the old place.
 	removeAll(disk, "source", "auth", "encryption")
 
@@ -165,7 +166,7 @@ func (l layout) moveDisk(disk *etree.Element, name string) {
 
 // moveState points the machine to the restored UEFI variables and TPM. Without them, libvirt creates new ones: the
 // machine must never use the ones of the original.
-func (l layout) moveState(root *etree.Element) []string {
+func (l *layout) moveState(root *etree.Element) []string {
 	var missing []string
 
 	variables, store := root.FindElement("os/nvram"), root.FindElement("os/varstore")
@@ -212,13 +213,15 @@ func (l layout) moveState(root *etree.Element) []string {
 		}
 
 		source.CreateAttr("path", location)
+	} else {
+		l.implicitTPM = l.tpm
 	}
 
 	return missing
 }
 
 // rename gives the machine an identity of its own, so that it can exist next to the original one.
-func (l layout) rename(root *etree.Element) {
+func (l *layout) rename(root *etree.Element) {
 	identifier := uuid.New().String()
 
 	setText(root, "name", l.name)

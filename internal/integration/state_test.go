@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -40,10 +41,17 @@ func TestWholeMachine(t *testing.T) {
 
 	result := machine.run(machine.backup())
 	restored := filepath.Join(t.TempDir(), "restored")
-	_, err = recovery.Machine(t.Context(), machine.repository, recovery.MachineRequest{
-		Snapshot: result.SnapshotID, Directory: restored, Format: recovery.FormatRaw, Name: "",
-	})
-	check(t, err)
+	command := machine.process(buildCommand(t), "restore", configFlag, machine.localConfig(),
+		"-format", recovery.FormatRaw, result.SnapshotID, restored)
+
+	var warnings bytes.Buffer
+
+	command.Stderr = &warnings
+	check(t, command.Run())
+
+	if !strings.Contains(warnings.String(), "virsh define") || !strings.Contains(warnings.String(), restored+"/tpm") {
+		t.Errorf("missing manual TPM warning: %s", &warnings)
+	}
 
 	for disk, want := range machine.digests() {
 		if fileDigest(t, filepath.Join(restored, disk+".raw")) != want {

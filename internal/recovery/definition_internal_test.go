@@ -47,9 +47,15 @@ const (
 </domain>`
 )
 
-func newLayout(name string) layout {
-	return layout{
-		directory: "/new", format: FormatQCOW2, name: name, disks: []string{"vda"}, firmware: true, tpm: true,
+func newLayout(name string) *layout {
+	return &layout{
+		directory:   "/new",
+		format:      FormatQCOW2,
+		name:        name,
+		disks:       []string{"vda"},
+		firmware:    true,
+		tpm:         true,
+		implicitTPM: false,
 	}
 }
 
@@ -205,5 +211,30 @@ func TestMACsAreRandom(t *testing.T) {
 
 	if len(slices.Compact(addresses)) == 1 || !strings.HasPrefix(addresses[0], "52:54:00:") {
 		t.Errorf("addresses = %q", addresses)
+	}
+}
+
+func TestImplicitTPM(t *testing.T) {
+	t.Parallel()
+
+	const source = "<source type='dir' path='/old/tpm'/>"
+
+	for _, test := range []struct {
+		source   string
+		state    bool
+		implicit bool
+	}{
+		{source, true, false},
+		{"<source type='file' path='/old/state'/>", true, false},
+		{"", true, true},
+		{"", false, false},
+	} {
+		places := newLayout("")
+		places.tpm = test.state
+
+		_, _, err := places.relocate(strings.Replace(original, source, test.source, 1))
+		if err != nil || places.implicitTPM != test.implicit {
+			t.Errorf("%+v: implicit=%t, %v", test, places.implicitTPM, err)
+		}
 	}
 }
