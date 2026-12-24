@@ -380,7 +380,14 @@ func TestPlanReusesOnlyStoredCleanRegions(t *testing.T) {
 func TestVerify(t *testing.T) {
 	t.Parallel()
 
-	tree := plan{files: make([]regionfs.File, 3), disks: nil, clean: nil, appeared: nil, read: 1}
+	tree := plan{
+		cache:    comparisonCache{},
+		files:    make([]regionfs.File, 3),
+		disks:    nil,
+		clean:    nil,
+		appeared: nil,
+		read:     1,
+	}
 
 	cases := []struct {
 		total, unmodified, read int

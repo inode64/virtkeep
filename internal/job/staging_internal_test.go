@@ -75,7 +75,7 @@ func TestStage(t *testing.T) {
 
 	reads := 0
 	space := &workspace{path: t.TempDir(), lock: nil}
-	tree := plan{read: 2, disks: nil, clean: nil, appeared: nil, files: []regionfs.File{
+	tree := plan{cache: comparisonCache{}, read: 2, disks: nil, clean: nil, appeared: nil, files: []regionfs.File{
 		content("changed", "first", &reads), content("kept", "ignored", nil), content("last", "second!", &reads),
 	}}
 
@@ -119,6 +119,7 @@ func TestStageStops(t *testing.T) {
 	space := &workspace{path: t.TempDir(), lock: nil}
 
 	_, err := backup.stage(ctx, space, plan{
+		cache: comparisonCache{},
 		clean: nil, appeared: nil,
 		read: 1, disks: nil, files: []regionfs.File{content("changed", "x", &reads)},
 	})

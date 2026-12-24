@@ -85,19 +85,33 @@ func (b *Backup) stage(ctx context.Context, space *workspace, tree plan) (*os.Fi
 
 	started := time.Now()
 
-	file, err := os.CreateTemp(space.path, "staging-*")
+	file, err := stagingFile(space.path)
 	if err != nil {
-		return nil, fmt.Errorf("create the staging file: %w", err)
+		return nil, err
 	}
 
-	// Without a name, it disappears with the process however it ends.
-	err = errors.Join(os.Remove(file.Name()), copyChanges(ctx, tree, file))
+	err = copyChanges(ctx, tree, file)
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("copy the changes: %w", err), file.Close())
 	}
 
 	b.Logger.InfoContext(ctx, "the changes are copied, so the backup job can end", "bytes", size,
 		"duration", time.Since(started).Round(time.Millisecond))
+
+	return file, nil
+}
+
+func stagingFile(directory string) (*os.File, error) {
+	file, err := os.CreateTemp(directory, "staging-*")
+	if err != nil {
+		return nil, fmt.Errorf("create the staging file: %w", err)
+	}
+
+	// Without a name, it disappears with the process however it ends.
+	err = os.Remove(file.Name())
+	if err != nil {
+		return nil, errors.Join(err, file.Close())
+	}
 
 	return file, nil
 }
@@ -114,31 +128,31 @@ func copyChanges(ctx context.Context, tree plan, target *os.File) error {
 			continue
 		}
 
-		length, err := move(&tree.files[index], target, offset)
+		data, err := tree.files[index].Content()
 		if err != nil {
 			return err
 		}
 
-		offset += int64(length)
+		err = move(&tree.files[index], target, offset, data)
+		if err != nil {
+			return err
+		}
+
+		offset += int64(len(data))
 	}
 
 	return nil
 }
 
 // move writes the content of a file of the tree, which from then on is read from there.
-func move(file *regionfs.File, target *os.File, offset int64) (int, error) {
-	data, err := file.Content()
+func move(file *regionfs.File, target *os.File, offset int64, data []byte) error {
+	_, err := target.WriteAt(data, offset)
 	if err != nil {
-		return 0, err
-	}
-
-	_, err = target.WriteAt(data, offset)
-	if err != nil {
-		return 0, fmt.Errorf("write the staging file: %w", err)
+		return fmt.Errorf("write the staging file: %w", err)
 	}
 
 	file.Content = nil
 	file.Staged = io.NewSectionReader(target, offset, int64(len(data)))
 
-	return len(data), nil
+	return nil
 }

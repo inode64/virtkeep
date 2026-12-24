@@ -18,6 +18,7 @@ import (
 	"github.com/inode64/virtkeep/internal/region"
 	"github.com/inode64/virtkeep/internal/regionfs"
 	"github.com/inode64/virtkeep/internal/restic"
+	"github.com/inode64/virtkeep/internal/workdir"
 )
 
 var errVerification = errors.New("the snapshot does not match the plan")
@@ -47,6 +48,7 @@ type plan struct {
 	appeared []string
 	files    []regionfs.File
 	disks    []manifest.Disk
+	cache    comparisonCache
 	// read is the number of files with content.
 	read int
 }
@@ -85,15 +87,19 @@ func (b *Backup) store(ctx context.Context, request storeRequest) (Result, error
 	release()
 
 	err = errors.Join(err, b.Hypervisor.EndBackup(context.WithoutCancel(ctx), request.domain, request.space.socket()))
-	if staged == nil {
-		return result, err
+	if staged != nil {
+		if err == nil {
+			result, err = b.upload(ctx, request, tree, started)
+		}
+
+		err = errors.Join(explain(ctx, err), staged.Close())
 	}
 
-	if err == nil {
-		result, err = b.upload(ctx, request, tree, started)
+	if tree.cache.file != nil {
+		err = errors.Join(err, tree.cache.file.Close())
 	}
 
-	return result, errors.Join(explain(ctx, err), staged.Close())
+	return result, err
 }
 
 // explain adds why the context ended, because what fails then is a read or restic.
@@ -118,11 +124,15 @@ func (p *parent) captureTime(now time.Time) time.Time {
 func (b *Backup) plan(
 	ctx context.Context, request storeRequest, sources []*capture.Source, created time.Time,
 ) (plan, error) {
-	tree := plan{files: nil, disks: nil, clean: make(map[string]struct{}), appeared: nil, read: 0}
+	var tree plan
+
+	tree.clean = make(map[string]struct{})
+	tree.cache.directory = request.space.path
+	tree.cache.reserve = b.ScratchReserve
 
 	state, err := readState(request.domain)
 	if err != nil {
-		return plan{}, err
+		return tree, err
 	}
 
 	for index, source := range sources {
@@ -134,13 +144,13 @@ func (b *Backup) plan(
 
 		err = tree.addDisk(ctx, name, source, base, b.RegionSize, created)
 		if err != nil {
-			return plan{}, err
+			return tree, err
 		}
 	}
 
 	err = tree.addMetadata(request, state, created)
 	if err != nil {
-		return plan{}, err
+		return tree, err
 	}
 
 	return tree, nil
@@ -279,11 +289,17 @@ func (p *plan) addDisk(
 		case clean && !base.compares():
 		case clean || data.Has(index):
 			file.ModTime, file.Content = created, reader(source, layout, index)
-			p.read++
 
-			if base.compares() {
-				err = errors.Join(err, p.suspect(file, reusable, dirty.Has(index)))
+			empty, err := p.checkRegion(&file, base.compares() && !dirty.Has(index), reusable)
+			if err != nil {
+				return err
 			}
+
+			if empty {
+				continue
+			}
+
+			p.read++
 		default:
 			continue
 		}
@@ -295,7 +311,7 @@ func (p *plan) addDisk(
 
 	p.disks = append(p.disks, manifest.NewDisk(name, layout, present))
 
-	return err
+	return nil
 }
 
 // stored returns the regions of a disk that the parent has, with their times.
@@ -312,29 +328,61 @@ func (p *parent) stored(name string, layout region.Layout) (map[uint64]time.Time
 	return p.regions[name], nil
 }
 
-// suspect notes a region that nobody has written to. If the parent has it, both contents are compared later. If not, it
-// was empty, and the disk can use space for it without giving it any content.
-func (p *plan) suspect(file regionfs.File, reusable, written bool) error {
-	if written {
-		return nil
+// A clean allocation absent from the parent might still be all zeros. Only unexpected data needs caching.
+func (p *plan) checkRegion(file *regionfs.File, compare, reusable bool) (bool, error) {
+	if !compare {
+		return false, nil
 	}
 
 	if reusable {
 		p.clean[file.Name] = struct{}{}
 
-		return nil
+		return false, nil
 	}
 
 	content, err := file.Content()
 	if err != nil {
+		return false, err
+	}
+
+	if !slices.ContainsFunc(content, func(value byte) bool { return value != 0 }) {
+		return true, nil
+	}
+
+	p.appeared = append(p.appeared, file.Name)
+
+	return false, p.cache.save(file, content)
+}
+
+// A broken bitmap can miss a whole disk. Keep the bytes already read off the heap until upload finishes.
+type comparisonCache struct {
+	file      *os.File
+	directory string
+	reserve   uint64
+	offset    int64
+}
+
+func (c *comparisonCache) save(file *regionfs.File, content []byte) error {
+	free, err := workdir.Free(c.directory)
+	if err != nil {
 		return err
 	}
 
-	if slices.ContainsFunc(content, func(value byte) bool { return value != 0 }) {
-		p.appeared = append(p.appeared, file.Name)
+	if free < c.reserve || free-c.reserve < file.Size {
+		return ErrSpace
 	}
 
-	return nil
+	if c.file == nil {
+		c.file, err = stagingFile(c.directory)
+		if err != nil {
+			return err
+		}
+	}
+
+	err = move(file, c.file, c.offset, content)
+	c.offset += int64(len(content))
+
+	return err
 }
 
 func reader(source disk, layout region.Layout, index uint64) func() ([]byte, error) {

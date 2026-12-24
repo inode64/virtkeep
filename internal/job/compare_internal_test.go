@@ -36,7 +36,14 @@ func TestCompare(t *testing.T) {
 	base.regions = map[string]map[uint64]time.Time{testDisk: {0: time.Unix(1, 0), 1: time.Unix(1, 0)}}
 	base.manifest.Disks = []manifest.Disk{manifest.NewDisk(testDisk, layout, region.Set{0: {}, 1: {}})}
 
-	tree := plan{files: nil, disks: nil, clean: make(map[string]struct{}), appeared: nil, read: 0}
+	tree := plan{
+		cache:    comparisonCache{},
+		files:    nil,
+		disks:    nil,
+		clean:    make(map[string]struct{}),
+		appeared: nil,
+		read:     0,
+	}
 	source := fakeDisk{size: layout.DiskSize, content: capture.Map{
 		// Nobody wrote to the second region, although now it seems to be empty.
 		Data: []region.Extent{{Offset: 0, Length: 1}}, Dirty: []region.Extent{{Offset: 0, Length: 1}},
@@ -124,5 +131,56 @@ func TestWrongClock(t *testing.T) {
 	stored, err := manifest.Decode(encoded)
 	if err != nil || backup.isDue(stored.WholeRead) || stored.WholeRead.After(time.Now()) {
 		t.Errorf("the comparison is dated on %v, %v", stored.WholeRead, err)
+	}
+}
+
+type countingDisk struct {
+	fakeDisk
+
+	reads int
+}
+
+func (d *countingDisk) ReadAt(buffer []byte, offset uint64) error {
+	d.reads++
+
+	return d.fakeDisk.ReadAt(buffer, offset)
+}
+
+func TestCompareNewAllocations(t *testing.T) {
+	t.Parallel()
+
+	var (
+		tree   plan
+		base   parent
+		source countingDisk
+	)
+
+	tree.cache.directory = t.TempDir()
+	layout := region.Layout{DiskSize: 2 * testRegion, RegionSize: testRegion}
+	base.compare = true
+	base.manifest.Disks = []manifest.Disk{manifest.NewDisk(testDisk, layout, nil)}
+	source.size = layout.DiskSize
+	source.content.Data = []region.Extent{{Offset: 0, Length: source.size}}
+
+	err := tree.addDisk(t.Context(), testDisk, &source, &base, testRegion, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if tree.cache.file == nil || tree.read != 1 || len(tree.files) != 1 || !tree.disks[0].IsAbsent(0) ||
+		len(tree.appeared) != 1 || tree.appeared[0] != region.Path(testDisk, 1) {
+		t.Fatalf("unexpected plan: %+v", tree)
+	}
+
+	buffer := make([]byte, testRegion)
+
+	_, err = tree.files[0].Staged.ReadAt(buffer, 0)
+	if err != nil || buffer[3] != testRegion || source.reads != 2 {
+		t.Errorf("data %v, reads %d: %v", buffer, source.reads, err)
+	}
+
+	err = tree.cache.file.Close()
+	if err != nil {
+		t.Error(err)
 	}
 }
