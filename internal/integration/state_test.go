@@ -18,14 +18,19 @@ import (
 	"github.com/inode64/virtkeep/internal/restic"
 )
 
+// withState describes a machine that has more to store than its disks.
+func withState() parts {
+	return parts{
+		attributes: " firmware='efi'", system: "", image: "", script: "", memory: 256,
+		devices: "<tpm model='tpm-crb'><backend type='emulator' version='2.0'/></tpm>",
+	}
+}
+
 // TestWholeMachine checks that the UEFI variables and the TPM are stored and restored with the disks.
 func TestWholeMachine(t *testing.T) {
 	t.Parallel()
 
-	machine := newLabWith(t, parts{
-		attributes: " firmware='efi'", system: "", image: "", script: "", memory: 256,
-		devices: "<tpm model='tpm-crb'><backend type='emulator' version='2.0'/></tpm>",
-	})
+	machine := newLabWith(t, withState())
 	machine.write("vdb", 7*regionSize, block, 4)
 	// The firmware changes its variables while it starts, and they are compared with the live file.
 	machine.command("virsh", "suspend", machine.name)
@@ -35,7 +40,10 @@ func TestWholeMachine(t *testing.T) {
 
 	result := machine.run(machine.backup())
 	restored := filepath.Join(t.TempDir(), "restored")
-	check(t, recovery.Machine(t.Context(), machine.repository, result.SnapshotID, restored))
+	_, err = recovery.Machine(t.Context(), machine.repository, recovery.MachineRequest{
+		Snapshot: result.SnapshotID, Directory: restored, Format: recovery.FormatRaw, Name: "",
+	})
+	check(t, err)
 
 	for disk, want := range machine.digests() {
 		if fileDigest(t, filepath.Join(restored, disk+".raw")) != want {
@@ -43,7 +51,7 @@ func TestWholeMachine(t *testing.T) {
 		}
 	}
 
-	if got := readFile(t, filepath.Join(restored, "domain.xml")); string(got) != domain.XML {
+	if got := readFile(t, filepath.Join(restored, "domain.original.xml")); string(got) != domain.XML {
 		t.Error("the restored definition differs")
 	}
 

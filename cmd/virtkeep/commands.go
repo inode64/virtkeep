@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -179,7 +180,12 @@ func (s *settings) connect() (*hypervisor.Client, error) {
 
 func restoreCommand(ctx context.Context, arguments []string, stdout, stderr io.Writer) error {
 	values := newSettings("restore", stderr)
-	disk := values.flags.String("disk", "", "restore only the disk with this `name`, to a new raw image")
+	values.addLibvirt()
+	disk := values.flags.String("disk", "", "restore only the disk with this `name`, to a new image")
+	format := values.flags.String("format", "",
+		"`format` of the images, qcow2 or raw (default qcow2 for a machine and raw for a disk)")
+	name := values.flags.String("name", "", "give the machine this `name`, and a new UUID and MAC addresses")
+	define := values.flags.Bool("define", false, "define the restored machine in libvirt, without starting it")
 
 	err := values.parse(arguments)
 	if err != nil {
@@ -193,10 +199,19 @@ func restoreCommand(ctx context.Context, arguments []string, stdout, stderr io.W
 
 	snapshot, destination := values.flags.Arg(0), values.flags.Arg(1)
 
-	if *disk == "" {
-		err = recovery.Machine(ctx, values.repository(), snapshot, destination)
-	} else {
-		err = recovery.Disk(ctx, values.repository(), snapshot, *disk, destination)
+	switch {
+	case *format != "" && *format != recovery.FormatRaw && *format != recovery.FormatQCOW2:
+		return fmt.Errorf("%w: the format must be qcow2 or raw", errUsage)
+	case *disk != "" && (*name != "" || *define):
+		return fmt.Errorf("%w: -name and -define are for a whole machine", errUsage)
+	case *disk != "":
+		err = recovery.Disk(ctx, values.repository(), recovery.DiskRequest{
+			Snapshot: snapshot, Disk: *disk, Destination: destination, Format: cmp.Or(*format, recovery.FormatRaw),
+		})
+	default:
+		err = values.restoreMachine(ctx, recovery.MachineRequest{
+			Snapshot: snapshot, Directory: destination, Format: cmp.Or(*format, recovery.FormatQCOW2), Name: *name,
+		}, *define, stderr)
 	}
 
 	if err != nil {
@@ -204,6 +219,37 @@ func restoreCommand(ctx context.Context, arguments []string, stdout, stderr io.W
 	}
 
 	return write(stdout, "%s\n", destination)
+}
+
+func (s *settings) restoreMachine(
+	ctx context.Context, request recovery.MachineRequest, define bool, stderr io.Writer,
+) error {
+	restored, err := recovery.Machine(ctx, s.repository(), request)
+	if err != nil {
+		return fmt.Errorf("write the machine: %w", err)
+	}
+
+	logger := slog.New(slog.NewTextHandler(stderr, nil))
+	for _, part := range restored.Missing {
+		logger.WarnContext(ctx, "the restored machine does not have a part of the original", "part", part)
+	}
+
+	if !define {
+		return nil
+	}
+
+	client, err := s.connect()
+	if err != nil {
+		return err
+	}
+
+	err = errors.Join(client.Define(ctx, restored.Definition, restored.TPM), client.Close())
+	if err != nil {
+		// What took long is done, and the definition can be used by hand.
+		return fmt.Errorf("the files are in %s, but the machine is not defined: %w", request.Directory, err)
+	}
+
+	return nil
 }
 
 func write(output io.Writer, format string, values ...any) error {

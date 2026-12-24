@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"math"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"strings"
@@ -19,7 +20,10 @@ import (
 	"github.com/inode64/virtkeep/internal/region"
 )
 
-const privateMode = 0o700
+const (
+	privateMode = 0o700
+	passMode    = 0o711
+)
 
 var errContent = errors.New("the snapshot does not match its manifest")
 
@@ -28,62 +32,168 @@ type Repository interface {
 	Dump(ctx context.Context, snapshotID, name string, output io.Writer) error
 }
 
-// Disk writes a disk of a snapshot to a new raw image.
-func Disk(ctx context.Context, repository Repository, snapshotID, name, destination string) error {
-	description, err := describe(ctx, repository, snapshotID)
-	if err != nil {
-		return err
-	}
+// The formats of the restored images.
+const (
+	FormatRaw   = "raw"
+	FormatQCOW2 = "qcow2"
+)
 
-	disk, err := description.Disk(name)
-	if err != nil {
-		return fmt.Errorf("snapshot %s: %w", snapshotID, err)
-	}
-
-	return create(ctx, repository, snapshotID, disk, destination)
+// DiskRequest selects a disk of a snapshot and where to write it.
+type DiskRequest struct {
+	Snapshot    string
+	Disk        string
+	Destination string
+	Format      string
 }
 
-// Machine writes the disks, the definition, the UEFI variables and the TPM of a snapshot to a new directory.
-func Machine(ctx context.Context, repository Repository, snapshotID, directory string) error {
-	description, err := describe(ctx, repository, snapshotID)
+// Disk writes a disk of a snapshot to a new image.
+func Disk(ctx context.Context, repository Repository, request DiskRequest) error {
+	description, err := describe(ctx, repository, request.Snapshot)
 	if err != nil {
 		return err
+	}
+
+	disk, err := description.Disk(request.Disk)
+	if err != nil {
+		return fmt.Errorf("snapshot %s: %w", request.Snapshot, err)
+	}
+
+	return create(ctx, repository, request, disk)
+}
+
+// MachineRequest selects a snapshot and where to write the machine.
+type MachineRequest struct {
+	Snapshot string
+	// Directory must not exist.
+	Directory string
+	Format    string
+	// Name makes a copy with its own identity. When it is empty, the machine keeps the one it had.
+	Name string
+}
+
+// Restored describes a restored machine.
+type Restored struct {
+	// Definition is what libvirt needs to define it.
+	Definition string
+	// TPM is the directory with the state of the emulated TPM, if there is one.
+	TPM string
+	// Missing describes the parts that the machine had and the backup does not.
+	Missing []string
+}
+
+// Machine writes the disks, the definition, the UEFI variables and the TPM of a snapshot to a new directory. The
+// definition refers to the new files; the original one is kept next to it.
+func Machine(ctx context.Context, repository Repository, request MachineRequest) (Restored, error) {
+	directory, err := filepath.Abs(request.Directory)
+	if err != nil {
+		return Restored{}, fmt.Errorf("locate the destination: %w", err)
+	}
+
+	request.Directory = directory
+
+	description, err := describe(ctx, repository, request.Snapshot)
+	if err != nil {
+		return Restored{}, err
 	}
 
 	err = os.Mkdir(directory, privateMode)
 	if err != nil {
-		return fmt.Errorf("create the destination: %w", err)
+		return Restored{}, fmt.Errorf("create the destination: %w", err)
 	}
 
-	err = fillDirectory(ctx, repository, snapshotID, description, directory)
+	restored, err := fillDirectory(ctx, repository, request, description)
 	if err != nil {
 		// The directory is new, so everything in it comes from this unfinished restore.
-		return errors.Join(err, os.RemoveAll(directory))
+		return Restored{}, errors.Join(err, os.RemoveAll(directory))
 	}
 
-	return nil
+	return restored, nil
 }
 
 func fillDirectory(
-	ctx context.Context, repository Repository, snapshotID string, description manifest.Manifest, directory string,
-) error {
+	ctx context.Context, repository Repository, request MachineRequest, description manifest.Manifest,
+) (Restored, error) {
+	names := make([]string, 0, len(description.Disks))
+
 	for _, disk := range description.Disks {
-		err := create(ctx, repository, snapshotID, disk, filepath.Join(directory, disk.Name+".raw"))
+		names = append(names, disk.Name)
+
+		err := create(ctx, repository, DiskRequest{
+			Snapshot: request.Snapshot, Disk: disk.Name, Format: request.Format,
+			Destination: filepath.Join(request.Directory, disk.Name+"."+request.Format),
+		}, disk)
 		if err != nil {
-			return fmt.Errorf("disk %s: %w", disk.Name, err)
+			return Restored{}, fmt.Errorf("disk %s: %w", disk.Name, err)
 		}
 	}
 
-	root, err := os.OpenRoot(directory)
+	root, err := os.OpenRoot(request.Directory)
 	if err != nil {
-		return fmt.Errorf("open the destination: %w", err)
+		return Restored{}, fmt.Errorf("open the destination: %w", err)
 	}
 
-	err = dumpTar(ctx, repository, snapshotID, manifest.Root, func(archive *tar.Reader) error {
+	err = dumpTar(ctx, repository, request.Snapshot, manifest.Root, func(archive *tar.Reader) error {
 		return extractState(archive, root)
 	})
+	if err != nil {
+		return Restored{}, errors.Join(err, root.Close())
+	}
 
-	return errors.Join(err, root.Close())
+	restored, err := adapt(root, request, names)
+
+	err = errors.Join(err, root.Close())
+	if err != nil {
+		return Restored{}, err
+	}
+
+	// QEMU runs as another user and has to go through the directory. Its files are still private.
+	err = os.Chmod(request.Directory, passMode) //nolint:gosec // See above.
+	if err != nil {
+		return Restored{}, fmt.Errorf("let QEMU use the destination: %w", err)
+	}
+
+	return restored, nil
+}
+
+// adapt replaces the definition with one for the restored files.
+func adapt(root *os.Root, request MachineRequest, disks []string) (Restored, error) {
+	const (
+		current  = "domain.xml"
+		original = "domain.original.xml"
+	)
+
+	definition, err := root.ReadFile(current)
+	if err != nil {
+		return Restored{}, fmt.Errorf("read the definition: %w", err)
+	}
+
+	places := layout{
+		directory: request.Directory, format: request.Format, name: request.Name, disks: disks,
+		firmware: exists(root, "nvram.fd"), tpm: exists(root, "tpm"),
+	}
+
+	text, missing, err := places.relocate(string(definition))
+	if err != nil {
+		return Restored{}, err
+	}
+
+	err = errors.Join(root.Rename(current, original), root.WriteFile(current, []byte(text), 0o600))
+	if err != nil {
+		return Restored{}, fmt.Errorf("write the definition: %w", err)
+	}
+
+	restored := Restored{Definition: text, Missing: missing, TPM: ""}
+	if places.tpm {
+		restored.TPM = filepath.Join(request.Directory, "tpm")
+	}
+
+	return restored, nil
+}
+
+func exists(root *os.Root, name string) bool {
+	_, err := root.Stat(name)
+
+	return err == nil
 }
 
 func describe(ctx context.Context, repository Repository, snapshotID string) (manifest.Manifest, error) {
@@ -102,7 +212,52 @@ func describe(ctx context.Context, repository Repository, snapshotID string) (ma
 	return description, nil
 }
 
-func create(
+// create writes a new image. A qcow2 is written as raw first, because its regions come in the order of the repository.
+func create(ctx context.Context, repository Repository, request DiskRequest, disk manifest.Disk) error {
+	if request.Format == FormatRaw {
+		return createRaw(ctx, repository, request.Snapshot, disk, request.Destination)
+	}
+
+	destination, err := filepath.Abs(request.Destination)
+	if err != nil {
+		return fmt.Errorf("locate the image: %w", err)
+	}
+
+	// It reserves the name, because the conversion replaces whatever exists.
+	//nolint:gosec // The operator chooses the destination.
+	output, err := os.OpenFile(destination, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return fmt.Errorf("create the image: %w", err)
+	}
+
+	temporary := destination + ".partial"
+
+	err = createRaw(ctx, repository, request.Snapshot, disk, temporary)
+	if err != nil {
+		return errors.Join(err, output.Close(), os.Remove(destination))
+	}
+
+	err = errors.Join(convert(ctx, temporary, destination), output.Sync(), output.Close(), os.Remove(temporary))
+	if err != nil {
+		return errors.Join(err, os.Remove(destination))
+	}
+
+	return nil
+}
+
+func convert(ctx context.Context, source, destination string) error {
+	//nolint:gosec // Both paths are absolute, so they cannot be taken for options or for another protocol.
+	command := exec.CommandContext(ctx, "qemu-img", "convert", "-f", FormatRaw, "-O", FormatQCOW2, source, destination)
+
+	output, err := command.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("convert the image: %w: %s", err, bytes.TrimSpace(output))
+	}
+
+	return nil
+}
+
+func createRaw(
 	ctx context.Context, repository Repository, snapshotID string, disk manifest.Disk, destination string,
 ) error {
 	//nolint:gosec // The operator chooses the destination, and O_EXCL never follows or replaces an existing path.

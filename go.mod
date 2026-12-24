@@ -3,6 +3,7 @@ module github.com/inode64/virtkeep
 go 1.27.5
 
 require (
+	github.com/beevik/etree v1.8.1
 	github.com/digitalocean/go-libvirt v0.0.0-20261013170128-efbbdf578ac8
 	github.com/digitalocean/go-nbd v0.4.0
 	github.com/hanwen/go-fuse/v2 v2.12.1

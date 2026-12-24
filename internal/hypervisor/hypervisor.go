@@ -33,6 +33,9 @@ var (
 	// ErrDisconnected reports that the connection to libvirt was lost.
 	ErrDisconnected = errors.New("the connection to libvirt was lost")
 
+	// ErrExists reports that a new domain would replace another one.
+	ErrExists = errors.New("a domain with the same name or UUID already exists")
+
 	errStillRunning = errors.New("the backup job did not end in time")
 )
 

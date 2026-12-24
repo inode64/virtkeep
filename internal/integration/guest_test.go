@@ -211,28 +211,17 @@ func lastNumber(t *testing.T, text, pattern string) int {
 func (l *lab) replaceWith(snapshotID string) {
 	l.t.Helper()
 
-	domain, err := l.client.Domain(l.t.Context(), l.name)
-	check(l.t, err)
-
 	l.command("virsh", "destroy", l.name)
 	l.command("virsh", "undefine", l.name, "--nvram", "--checkpoints-metadata")
 	check(l.t, errors.Join(os.Remove(l.image("vda")), os.Remove(l.image("vdb"))))
 
-	restored := filepath.Join(l.directory, "restored")
-	check(l.t, recovery.Machine(l.t.Context(), l.repository, snapshotID, restored))
-	//nolint:gosec // QEMU can run as another user and has to reach the images.
-	check(l.t, os.Chmod(restored, 0o711))
-
-	definition := strings.NewReplacer(
-		l.image("vda"), filepath.Join(restored, "vda.raw"),
-		l.image("vdb"), filepath.Join(restored, "vdb.raw"),
-		"type='qcow2' discard", "type='raw' discard",
-		domain.Firmware, filepath.Join(restored, "nvram.fd"),
-	).Replace(string(readFile(l.t, filepath.Join(restored, "domain.xml"))))
-	path := filepath.Join(l.directory, "restored.xml")
-	check(l.t, os.WriteFile(path, []byte(definition), 0o600))
+	restored, err := recovery.Machine(l.t.Context(), l.repository, recovery.MachineRequest{
+		Snapshot: snapshotID, Directory: filepath.Join(l.directory, "restored"), Format: recovery.FormatQCOW2, Name: "",
+	})
+	check(l.t, err)
+	check(l.t, l.client.Define(l.t.Context(), restored.Definition, restored.TPM))
 
 	l.seed(readerScript)
-	l.command("virsh", "define", path)
+	l.command("virsh", "change-media", l.name, "sda", filepath.Join(l.directory, "seed.iso"), "--insert", "--config")
 	l.command("virsh", "start", l.name)
 }

@@ -83,7 +83,20 @@ func repository(t *testing.T, dumpErr error, entries ...entry) fakeRepository {
 	return fakeRepository{err: dumpErr, manifest: data, entries: entries}
 }
 
-const firstRegion = "abcd"
+const (
+	firstRegion = "abcd"
+	smallDomain = "<domain><devices><disk device='disk'><target dev='vda'/></disk></devices></domain>"
+)
+
+func rawDisk(destination string) recovery.DiskRequest {
+	return recovery.DiskRequest{
+		Snapshot: "snapshot", Disk: "vda", Destination: destination, Format: recovery.FormatRaw,
+	}
+}
+
+func rawMachine(directory string) recovery.MachineRequest {
+	return recovery.MachineRequest{Snapshot: "snapshot", Directory: directory, Format: recovery.FormatRaw, Name: ""}
+}
 
 func TestDisk(t *testing.T) {
 	t.Parallel()
@@ -91,7 +104,7 @@ func TestDisk(t *testing.T) {
 	destination := filepath.Join(t.TempDir(), "vda.raw")
 	source := repository(t, nil, entry{region.Path("vda", 2), "yz"}, entry{region.Path("vda", 0), firstRegion})
 
-	err := recovery.Disk(t.Context(), source, "snapshot", "vda", destination)
+	err := recovery.Disk(t.Context(), source, rawDisk(destination))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +118,7 @@ func TestDisk(t *testing.T) {
 		t.Fatalf("restored %q, want %q", got, want)
 	}
 
-	err = recovery.Disk(t.Context(), source, "snapshot", "vda", destination)
+	err = recovery.Disk(t.Context(), source, rawDisk(destination))
 	if !errors.Is(err, os.ErrExist) {
 		t.Errorf("error = %v, want one that protects the existing file", err)
 	}
@@ -132,7 +145,7 @@ func TestDiskRejectsWrongContent(t *testing.T) {
 
 			destination := filepath.Join(t.TempDir(), "vda.raw")
 
-			err := recovery.Disk(t.Context(), source, "snapshot", "vda", destination)
+			err := recovery.Disk(t.Context(), source, rawDisk(destination))
 			if err == nil {
 				t.Error("the restore succeeded")
 			}
@@ -149,11 +162,11 @@ func TestMachine(t *testing.T) {
 	t.Parallel()
 
 	disk := []entry{{region.Path("vda", 0), firstRegion}, {region.Path("vda", 2), "yz"}}
-	state := []entry{{"meta/domain.xml", "<domain/>"}, {"meta/tpm/tpm2/x", "state"}}
+	state := []entry{{"meta/domain.xml", smallDomain}, {"meta/tpm/tpm2/x", "state"}}
 	valid := repository(t, nil, slices.Concat(disk, state)...)
 	directory := filepath.Join(t.TempDir(), "machine")
 
-	err := recovery.Machine(t.Context(), valid, "snapshot", directory)
+	restored, err := recovery.Machine(t.Context(), valid, rawMachine(directory))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +174,8 @@ func TestMachine(t *testing.T) {
 	files := os.DirFS(directory)
 
 	for name, want := range map[string]string{
-		"vda.raw": "abcd\x00\x00\x00\x00yz", "domain.xml": "<domain/>", "tpm/tpm2/x": "state",
+		"vda.raw": "abcd\x00\x00\x00\x00yz", "tpm/tpm2/x": "state",
+		"domain.original.xml": smallDomain, "domain.xml": restored.Definition,
 	} {
 		got, readErr := fs.ReadFile(files, name)
 		if readErr != nil || string(got) != want {
@@ -169,7 +183,12 @@ func TestMachine(t *testing.T) {
 		}
 	}
 
-	err = recovery.Machine(t.Context(), valid, "snapshot", directory)
+	if !strings.Contains(restored.Definition, filepath.Join(directory, "vda.raw")) ||
+		restored.TPM != filepath.Join(directory, "tpm") || len(restored.Missing) != 0 {
+		t.Errorf("restored = %+v", restored)
+	}
+
+	_, err = recovery.Machine(t.Context(), valid, rawMachine(directory))
 	if !errors.Is(err, os.ErrExist) {
 		t.Errorf("error = %v, want one that protects the existing directory", err)
 	}
@@ -177,8 +196,8 @@ func TestMachine(t *testing.T) {
 	for _, name := range []string{"meta/../../escape", "meta//etc/passwd", "meta/vda.raw", "metadata"} {
 		destination := filepath.Join(t.TempDir(), "machine")
 
-		err := recovery.Machine(
-			t.Context(), repository(t, nil, slices.Concat(disk, []entry{{name, "x"}})...), "snapshot", destination,
+		_, err := recovery.Machine(
+			t.Context(), repository(t, nil, slices.Concat(disk, []entry{{name, "x"}})...), rawMachine(destination),
 		)
 		if err == nil {
 			t.Errorf("the file %s was accepted", name)

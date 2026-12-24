@@ -18,19 +18,27 @@
 
 Los nombres del tar son datos de entrada: validar disco, índice y longitud antes de calcular la posición.
 
-El formato de trabajo es raw. Para qcow2 se usa `qemu-img convert`, ya presente en el hipervisor. No implementar un
-parser qcow2.
+El formato de trabajo es raw. Para qcow2 (`-format qcow2`) se escribe un raw disperso y se convierte con `qemu-img
+convert`, ya presente en el hipervisor: durante la conversión hace falta espacio para los dos. No implementar un parser
+qcow2.
 
 ## 3. Restaurar una VM
 
-`virtkeep restore <snapshot> <directorio>` crea el directorio con `<disco>.raw`, `nvram.fd`, `tpm/`, `domain.xml` y
-`manifest.json`, y lo borra si algo falla. El XML es el original: todavía hay que cambiar a mano las rutas, el formato
-de los discos y, si la VM original sigue existiendo, el nombre, el UUID y las direcciones MAC. Falta:
+`virtkeep restore <snapshot> <directorio>` crea el directorio con `<disco>.qcow2`, `nvram.fd`, `tpm/`, `domain.xml`,
+`domain.original.xml` y `manifest.json`, y lo borra si algo falla. No necesita libvirt, salvo con `-define`.
 
-- Restaurar todos los discos del punto, la NVRAM y el estado del TPM.
-- Generar el XML con las rutas nuevas y mostrarlo. Definir el dominio solo si se pide.
-- Con otro nombre, generar un UUID y direcciones MAC nuevos, para poder probar la copia sin chocar con la original.
-- No recrear los checkpoints: el primer backup de la VM restaurada es un FULL.
+- `domain.xml` es la definición adaptada a los ficheros nuevos y `domain.original.xml`, la de la VM original. La
+  adaptada no contiene ninguna ruta de los discos, la NVRAM ni el TPM de la original: dos VM que escriben en el mismo
+  disco lo destruyen.
+- Lo que la VM tenía y el backup no (discos excluidos, imágenes de CD) se quita de la definición y se avisa.
+- `-name NOMBRE` da a la VM otro nombre, UUID, direcciones MAC y CID de vsock, para probar la copia junto a la original.
+  El `genid` cambia siempre, porque el invitado vuelve a un instante anterior.
+- `-define` da de alta la VM en libvirt sin arrancarla y copia el estado del TPM donde libvirt lo busca. Se niega si ya
+  existe otra con el mismo nombre o UUID; los ficheros restaurados se conservan.
+- Los discos son qcow2 (`-format raw` para raw), porque sin qcow2 no hay incrementales. Los checkpoints no se recrean: el
+  primer backup de la VM restaurada es un FULL.
+- El directorio debe estar en una ruta que QEMU pueda atravesar. Los ficheros se crean con permisos solo para su dueño y
+  libvirt los cede a QEMU al arrancar.
 
 ## 4. Navegar por los archivos
 

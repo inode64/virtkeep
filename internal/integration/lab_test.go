@@ -266,7 +266,9 @@ func (l *lab) verify(t *testing.T, snapshotID string, expected map[string]digest
 
 	for disk, want := range expected {
 		path := filepath.Join(t.TempDir(), disk+".raw")
-		check(t, recovery.Disk(t.Context(), l.repository, snapshotID, disk, path))
+		check(t, recovery.Disk(t.Context(), l.repository, recovery.DiskRequest{
+			Snapshot: snapshotID, Disk: disk, Destination: path, Format: recovery.FormatRaw,
+		}))
 
 		if fileDigest(t, path) != want {
 			t.Errorf("snapshot %s: the restored %s differs from the disk", snapshotID, disk)

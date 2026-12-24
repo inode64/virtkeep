@@ -1,0 +1,166 @@
+package recovery
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/beevik/etree"
+)
+
+const (
+	oldUUID = "6f1c1f3e-0000-4000-8000-000000000001"
+	oldMAC  = "52:54:00:aa:bb:cc"
+
+	// It has every part that refers to something of the original machine.
+	original = `<domain type='kvm' id='7' xmlns:qemu='http://libvirt.org/schemas/domain/qemu/1.0'>
+  <name>web</name>
+  <uuid>` + oldUUID + `</uuid>
+  <genid>43dc0cf8-809b-4adb-9bea-a9abb5f3d90e</genid>
+  <sysinfo type='smbios'><system><entry name='serial'>s1</entry>
+  <entry name='uuid'>` + oldUUID + `</entry></system></sysinfo>
+  <os firmware='efi'><nvram type='file'><source file='/old/web_VARS.fd'/></nvram></os>
+  <devices>
+    <disk type='network' device='disk'>
+      <driver name='qemu' type='qcow2' discard='unmap'/>
+      <auth username='u'><secret type='ceph' uuid='x'/></auth>
+      <source protocol='rbd' name='old/web'/>
+      <backingStore type='file'><source file='/old/base.qcow2'/></backingStore>
+      <target dev='vda' bus='virtio'/>
+      <serial>keep-me</serial>
+    </disk>
+    <disk type='file' device='disk'><source file='/old/scratch.qcow2'/><target dev='vdb'/></disk>
+    <disk type='file' device='cdrom'><source file='/old/install.iso'/><target dev='sda'/><readonly/></disk>
+    <interface type='bridge'><mac address='` + oldMAC + `'/><source bridge='br0'/></interface>
+    <tpm model='tpm-crb'><backend type='emulator'><source type='dir' path='/old/tpm'/></backend></tpm>
+    <vsock model='virtio'><cid auto='no' address='3'/></vsock>
+  </devices>
+  <qemu:commandline><qemu:arg value='-s'/></qemu:commandline>
+</domain>`
+)
+
+func newLayout(name string) layout {
+	return layout{
+		directory: "/new", format: FormatQCOW2, name: name, disks: []string{"vda"}, firmware: true, tpm: true,
+	}
+}
+
+func relocated(t *testing.T, name string) (*etree.Element, string) {
+	t.Helper()
+
+	text, missing, err := newLayout(name).relocate(original)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(missing) != 2 || !strings.Contains(missing[0], "vdb") || !strings.Contains(missing[1], "sda") {
+		t.Errorf("missing = %q", missing)
+	}
+
+	document := etree.NewDocument()
+
+	err = document.ReadFromString(text)
+	if err != nil || document.Root() == nil {
+		t.Fatalf("the result is not XML: %v", err)
+	}
+
+	return document.Root(), text
+}
+
+func TestRelocate(t *testing.T) {
+	t.Parallel()
+
+	root, text := relocated(t, "")
+
+	// Two machines that write to the same disk destroy it, so not even one reference can remain.
+	if strings.Contains(text, "/old/") || strings.Contains(text, "old/web") || strings.Contains(text, "<auth") {
+		t.Errorf("the definition refers to the original machine:\n%s", text)
+	}
+
+	for path, want := range map[string]string{
+		"name": "web", "uuid": oldUUID, "os/nvram": "/new/nvram.fd", "devices/disk/serial": "keep-me",
+	} {
+		if element := root.FindElement(path); element == nil || element.Text() != want {
+			t.Errorf("%s is not %q:\n%s", path, want, text)
+		}
+	}
+
+	for _, want := range []string{
+		`<source file="/new/vda.qcow2"/>`, `type="qcow2" discard="unmap"`, oldMAC, `path="/new/tpm"`,
+		`<qemu:arg value="-s"/>`, `xmlns:qemu=`, `address="3"`,
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the definition does not have %s:\n%s", want, text)
+		}
+	}
+
+	if strings.Contains(text, "43dc0cf8") || root.SelectAttr("id") != nil {
+		t.Errorf("the generation or the number of the running machine did not change:\n%s", text)
+	}
+}
+
+func TestRelocateCopy(t *testing.T) {
+	t.Parallel()
+
+	root, text := relocated(t, "copy")
+
+	if strings.Contains(text, oldUUID) || strings.Contains(text, oldMAC) || strings.Contains(text, `address="3"`) {
+		t.Errorf("the copy has the identity of the original:\n%s", text)
+	}
+
+	name, identifier := root.SelectElement("name"), root.SelectElement("uuid")
+	repeated := root.FindElement("sysinfo/system/entry[@name='uuid']")
+
+	if name == nil || identifier == nil || repeated == nil {
+		t.Fatalf("the copy has no identity:\n%s", text)
+	}
+
+	if name.Text() != "copy" || len(identifier.Text()) != len(oldUUID) || repeated.Text() != identifier.Text() {
+		t.Errorf("wrong identity:\n%s", text)
+	}
+}
+
+func TestRelocateRejects(t *testing.T) {
+	t.Parallel()
+
+	const other = "<domain><devices><disk><target dev='vdb'/></disk></devices></domain>"
+
+	for _, definition := range []string{"", "<domain", "<domain/>", "<network><devices/></network>", other} {
+		_, _, err := newLayout("").relocate(definition)
+		if err == nil {
+			t.Errorf("%q was accepted", definition)
+		}
+	}
+}
+
+// TestRelocateWithoutState checks that the machine gets new UEFI variables and TPM instead of the ones of the original.
+func TestRelocateWithoutState(t *testing.T) {
+	t.Parallel()
+
+	incomplete := newLayout("")
+	incomplete.firmware, incomplete.tpm = false, false
+
+	text, missing, err := incomplete.relocate(original)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if strings.Contains(text, "/old/") || strings.Contains(text, "nvram.fd") || strings.Contains(text, "/new/tpm") {
+		t.Errorf("the definition refers to files that do not exist or are not its own:\n%s", text)
+	}
+
+	if len(missing) != 4 {
+		t.Errorf("missing = %q", missing)
+	}
+}
+
+func TestMACsAreRandom(t *testing.T) {
+	t.Parallel()
+
+	addresses := []string{randomMAC(), randomMAC(), randomMAC()}
+	slices.Sort(addresses)
+
+	if len(slices.Compact(addresses)) == 1 || !strings.HasPrefix(addresses[0], "52:54:00:") {
+		t.Errorf("addresses = %q", addresses)
+	}
+}
