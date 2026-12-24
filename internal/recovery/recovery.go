@@ -322,15 +322,10 @@ func createRaw(
 		return err
 	}
 
-	err = fill(ctx, repository, snapshotID, disk, output)
+	err = errors.Join(fill(ctx, repository, snapshotID, disk, output), output.Close())
 	if err != nil {
 		// An image that looks finished but is not must not stay behind.
-		return errors.Join(err, output.Close(), os.Remove(destination))
-	}
-
-	err = output.Close()
-	if err != nil {
-		return fmt.Errorf("close the image: %w", err)
+		return fmt.Errorf("write the image: %w", errors.Join(err, os.Remove(destination)))
 	}
 
 	return nil
