@@ -186,7 +186,10 @@ func (l *lab) backup() *job.Backup {
 }
 
 func (l *lab) request() job.Request {
-	return job.Request{Machine: l.name, Exclude: nil, Run: uuid.New(), Freeze: job.FreezeNever, Started: nil}
+	return job.Request{
+		Machine: l.name, Exclude: nil, Run: uuid.New(), Freeze: job.FreezeNever, Started: nil,
+		PoweredOff: job.PoweredOffFail,
+	}
 }
 
 func (l *lab) run(backup *job.Backup) job.Result {

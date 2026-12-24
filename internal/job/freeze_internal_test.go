@@ -12,6 +12,8 @@ import (
 	"github.com/inode64/virtkeep/internal/manifest"
 )
 
+const onlyBegin = "begin "
+
 // reply is what the guest answers to an order.
 type reply struct {
 	err   error
@@ -22,6 +24,8 @@ type reply struct {
 type freezingHypervisor struct {
 	Hypervisor
 
+	// idle are the answers for a machine that was started for the backup.
+	idle   []bool
 	begin  error
 	freeze reply
 	calls  string
@@ -29,7 +33,25 @@ type freezingHypervisor struct {
 }
 
 func freezing(freeze reply, begin error, thaws ...reply) *freezingHypervisor {
-	return &freezingHypervisor{Hypervisor: nil, begin: begin, freeze: freeze, calls: "", thaws: thaws}
+	return &freezingHypervisor{Hypervisor: nil, begin: begin, freeze: freeze, calls: "", thaws: thaws, idle: nil}
+}
+
+func started(idle ...bool) *freezingHypervisor {
+	machine := freezing(reply{errFake, 0}, nil)
+	machine.idle = idle
+
+	return machine
+}
+
+func (h *freezingHypervisor) Idle(context.Context, hypervisor.Domain) (bool, error) {
+	if len(h.idle) == 0 {
+		return false, nil
+	}
+
+	next := h.idle[0]
+	h.idle = h.idle[1:]
+
+	return next, nil
 }
 
 func (h *freezingHypervisor) Freeze(context.Context, hypervisor.Domain) (int, error) {
@@ -56,7 +78,7 @@ func (h *freezingHypervisor) Thaw(ctx context.Context, _ hypervisor.Domain) (int
 func (h *freezingHypervisor) BeginBackup(
 	context.Context, hypervisor.Domain, hypervisor.BackupRequest,
 ) error {
-	h.calls += "begin "
+	h.calls += onlyBegin
 
 	return h.begin
 }
@@ -92,10 +114,13 @@ func TestBegin(t *testing.T) {
 		err     error
 		calls   string
 	}{
-		"never":              {freezing(obeys, nil), FreezeNever, crash, nil, "begin "},
+		"never":              {freezing(obeys, nil), FreezeNever, crash, nil, onlyBegin},
 		"frozen":             {freezing(obeys, nil, obeys), FreezeRequire, filesystem, nil, whole},
 		"no agent":           {freezing(absent, nil), FreezeTry, crash, nil, "freeze begin "},
 		"no agent, required": {freezing(absent, nil), FreezeRequire, none, hypervisor.ErrNoAgent, "freeze "},
+		// A machine that is off has nothing to freeze, unless somebody resumes it.
+		"off":     {started(true, true), FreezeRequire, manifest.PoweredOff, nil, onlyBegin},
+		"resumed": {started(true, false), FreezeRequire, crash, nil, onlyBegin},
 		// Nobody knows if the guest obeyed, so it has to be thawed before going on.
 		"failed freeze":   {freezing(fails, nil, obeys), FreezeTry, crash, nil, "freeze thaw begin "},
 		"no file systems": {freezing(nothing, nil, obeys), FreezeRequire, none, errNothingFrozen, "freeze thaw "},

@@ -71,7 +71,8 @@ func defaults() *config.Config {
 		Backup: config.Backup{
 			Directory: state, RegionSize: config.Size(region.DefaultSize), ScratchReserve: defaultReserve,
 			Timeout: defaultTimeout, MaxAge: defaultMaxAge, Freeze: job.FreezeTry,
-			Staging: job.StagingAuto, StagingLimit: defaultStaging, Parallel: 1, ParallelFull: 1,
+			PoweredOff: job.PoweredOffFail,
+			Staging:    job.StagingAuto, StagingLimit: defaultStaging, Parallel: 1, ParallelFull: 1,
 		},
 	}
 }
@@ -110,18 +111,16 @@ func (s *settings) addBackup() {
 		"abandon the backup when the working directory has less free space than this `size`")
 	s.flags.TextVar(&s.Backup.Freeze, "freeze", s.Backup.Freeze,
 		"freeze the guest at the instant of the backup: never, `try` or require, if the machine does not say it")
+	s.flags.TextVar(&s.Backup.PoweredOff, "powered-off", s.Backup.PoweredOff,
+		"what to do with a machine that is off: `fail`, or start it in pause during its backup")
 	s.flags.TextVar(&s.Backup.Staging, "staging", s.Backup.Staging,
 		"copy the changes to the working directory before storing them: never, `auto` or always")
 	s.flags.TextVar(&s.Backup.StagingLimit, "staging-limit", s.Backup.StagingLimit,
 		"with auto, do not copy more than this `size`")
 	s.flags.DurationVar(&s.Backup.Timeout, "timeout", s.Backup.Timeout,
 		"abandon the backup of a machine after this `time`")
-	s.flags.IntVar(
-		&s.Backup.Parallel,
-		"parallel",
-		s.Backup.Parallel,
-		"back up this `number` of machines at the same time",
-	)
+	s.flags.IntVar(&s.Backup.Parallel, "parallel", s.Backup.Parallel,
+		"back up this `number` of machines at the same time")
 	s.flags.IntVar(&s.Backup.ParallelFull, "parallel-full", s.Backup.ParallelFull,
 		"make this `number` of full backups at the same time")
 }

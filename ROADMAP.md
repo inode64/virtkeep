@@ -45,7 +45,7 @@ webhook), la definición de la VM restaurada con las rutas nuevas y MCP, solo co
 
 ## Fase 4 — Operación
 
-- VM apagadas.
+- ✔ VM apagadas.
 - Contraste periódico, `check` programado y `virtkeep verify --restore`.
 - Repositorios secundarios.
 
@@ -65,6 +65,6 @@ binario.
 | Sin base de datos ni estado local | [ADR 3](docs/adr/0003-sin-estado-local.md) |
 | Tamaño de región por defecto | Inicial de 4 MiB; medir |
 | Límite y ubicación de scratch y staging | Reserva de 1 GiB para el scratch; staging pendiente |
-| Tratamiento de VM apagadas | Pendiente; arrancar en pausa funciona |
+| Tratamiento de VM apagadas | [ADR 4](docs/adr/0004-vm-apagadas.md) |
 | `restic mount` como fuente para navegar | Funciona en local; medir en remoto |
 | Montaje de los sistemas de ficheros del invitado | `guestmount`, o el disco como fichero |

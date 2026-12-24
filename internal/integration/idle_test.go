@@ -1,0 +1,139 @@
+//go:build integration
+
+package integration_test
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"uuid"
+
+	"github.com/inode64/virtkeep/internal/hypervisor"
+	"github.com/inode64/virtkeep/internal/job"
+	"github.com/inode64/virtkeep/internal/manifest"
+)
+
+// off returns a machine that was backed up and turned off later, with changes that are not in the backup.
+func off(t *testing.T) (*lab, *job.Backup, job.Request) {
+	t.Helper()
+
+	machine, backup := prepared(t)
+	machine.command("virsh", "destroy", machine.name, "--graceful")
+
+	request := machine.request()
+	request.PoweredOff = job.PoweredOffStart
+
+	return machine, backup, request
+}
+
+func (l *lab) state() string { return strings.TrimSpace(l.command("virsh", "domstate", l.name)) }
+
+func TestPoweredOffMachine(t *testing.T) {
+	t.Parallel()
+
+	machine, backup, request := off(t)
+
+	// It has no agent, and it does not need it.
+	request.Freeze = job.FreezeRequire
+
+	// The previous run died after starting the machine.
+	_, err := machine.client.StartIdle(t.Context(), machine.name)
+	check(t, err)
+
+	for _, regions := range []int{1, 0} {
+		request.Run = uuid.New()
+
+		result, err := backup.Run(t.Context(), request)
+		check(t, err)
+
+		if result.Full || result.Read != regions+metadataFiles {
+			t.Errorf("result = %+v, want an incremental of %d regions", result, regions)
+		}
+
+		machine.verify(t, result.SnapshotID, machine.digests())
+		machine.requireConsistency(result.SnapshotID, manifest.PoweredOff)
+
+		if state := machine.state(); state != "shut off" {
+			t.Errorf("the machine is %q after its backup", state)
+		}
+	}
+
+	machine.command("virsh", "start", machine.name)
+	machine.write("vda", 2*regionSize, block, 5)
+	requireIncremental(machine, backup, 1)
+
+	if state := machine.state(); state != "running" {
+		t.Errorf("the machine that was running is %q after its backup", state)
+	}
+}
+
+// TestResumedMachine resumes the machine during its backup, which is what somebody who wants to use it would do.
+func TestResumedMachine(t *testing.T) {
+	t.Parallel()
+
+	for name, orders := range map[string][]string{"running": {"resume"}, "paused": {"resume", "suspend"}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			machine, backup, request := off(t)
+			resume := func() {
+				for _, order := range orders {
+					machine.command("virsh", order, machine.name)
+					machine.waitDiskActivity()
+				}
+			}
+			request.Started = func(context.Context) { resume() }
+
+			_, err := backup.Run(t.Context(), request)
+			check(t, err)
+
+			if state := machine.state(); state != name {
+				t.Errorf("the machine is %q after the backup, want %q", state, name)
+			}
+
+			domain, err := machine.client.Domain(t.Context(), machine.name)
+			check(t, err)
+
+			if strings.Contains(domain.XML, "virtkeep:idle") {
+				t.Error("the machine is still marked")
+			}
+		})
+	}
+}
+
+// waitDiskActivity waits until the firmware looks for a system in the disks.
+func (l *lab) waitDiskActivity() {
+	l.t.Helper()
+	l.command("sh", "-c", `until virsh domblkstat "$0" vda | grep -q 'rd_req [1-9]'; do sleep 0.1; done`, l.name)
+}
+
+func TestMachineThatCannotBeStarted(t *testing.T) {
+	t.Parallel()
+
+	machine, backup, request := off(t)
+
+	fails := func(want error) {
+		t.Helper()
+
+		_, err := backup.Run(t.Context(), request)
+		if !errors.Is(err, want) {
+			t.Errorf("error = %v, want %v", err, want)
+		}
+	}
+
+	request.PoweredOff = job.PoweredOffFail
+
+	fails(hypervisor.ErrInactive)
+
+	request.PoweredOff = job.PoweredOffStart
+
+	machine.command("virsh", "start", machine.name)
+	machine.command("virsh", "managedsave", machine.name)
+	fails(hypervisor.ErrNotStartable)
+
+	if information := machine.command("virsh", "dominfo", machine.name); !strings.Contains(information, "shut off") ||
+		!strings.Contains(strings.Join(strings.Fields(information), " "), "Managed save: yes") {
+		t.Errorf("the saved memory was lost:\n%s", information)
+	}
+}

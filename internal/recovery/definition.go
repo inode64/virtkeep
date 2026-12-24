@@ -41,8 +41,12 @@ func (l layout) relocate(definition string) (string, []string, error) {
 		return "", nil, fmt.Errorf("%w: it has no devices", errDefinition)
 	}
 
-	// The definition was taken from a running machine.
+	// The definition was taken from a running machine, which may have been started only for the backup.
 	root.RemoveAttr("id")
+
+	if metadata := root.SelectElement("metadata"); metadata != nil {
+		removeAll(metadata, "virtkeep:idle")
+	}
 
 	missing, err := l.moveDisks(root.SelectElement("devices"))
 	if err != nil {

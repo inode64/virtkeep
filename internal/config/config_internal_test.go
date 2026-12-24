@@ -35,8 +35,8 @@ func TestExampleIsValid(t *testing.T) {
 
 	want := Backup{
 		Directory: "/var/lib/virtkeep", RegionSize: 4 << 20, ScratchReserve: 1 << 30, Timeout: 24 * time.Hour,
-		MaxAge: 26 * time.Hour, Freeze: job.FreezeTry, Staging: job.StagingAuto, StagingLimit: 16 << 30,
-		Parallel: 1, ParallelFull: 1,
+		MaxAge: 26 * time.Hour, Freeze: job.FreezeTry, PoweredOff: job.PoweredOffFail,
+		Staging: job.StagingAuto, StagingLimit: 16 << 30, Parallel: 1, ParallelFull: 1,
 	}
 	if got.Backup != want {
 		t.Errorf("the backup section was read as %+v", got.Backup)
@@ -44,7 +44,8 @@ func TestExampleIsValid(t *testing.T) {
 
 	database := got.Machine("database")
 	if len(got.Machines) != 2 || !slices.Equal(database.Exclude, []string{"vdb"}) ||
-		database.Freeze != job.FreezeRequire || database.MaxAge != 2*time.Hour ||
+		database.Freeze != job.FreezeRequire || database.PoweredOff != job.PoweredOffStart ||
+		database.MaxAge != 2*time.Hour ||
 		got.Notifiers["ops-email"].Type != notify.TypeEmail {
 		t.Errorf("the example was read as %+v", got)
 	}

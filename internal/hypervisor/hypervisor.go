@@ -146,22 +146,7 @@ func (c *Client) Domain(ctx context.Context, name string, exclude ...string) (Do
 		return Domain{}, fmt.Errorf("%w: %s", ErrInactive, name)
 	}
 
-	description, err := c.connection.DomainGetXMLDesc(handle, libvirt.DomainXMLSecure)
-	if err != nil {
-		return Domain{}, fmt.Errorf("get the definition of the domain %q: %w", name, err)
-	}
-
-	domain := Domain{
-		Name: handle.Name, XML: description, Firmware: "", TPM: "", Owner: nil, Disks: nil, Omitted: nil,
-		handle: handle, UUID: uuid.UUID(handle.UUID),
-	}
-
-	err = domain.parse(c.tpmDirectory, exclude)
-	if err != nil {
-		return Domain{}, fmt.Errorf("domain %q: %w", name, err)
-	}
-
-	return domain, nil
+	return c.describe(handle, exclude)
 }
 
 // BeginBackup starts a backup and creates its checkpoint in one operation.
@@ -338,6 +323,27 @@ func (c *Client) removeCheckpoint(
 	}
 
 	return nil
+}
+
+func (c *Client) describe(handle libvirt.Domain, exclude []string) (Domain, error) {
+	domain := Domain{
+		Name: handle.Name, XML: "", Firmware: "", TPM: "", Owner: nil, Disks: nil, Omitted: nil,
+		handle: handle, UUID: uuid.UUID(handle.UUID),
+	}
+
+	var err error
+
+	domain.XML, err = c.connection.DomainGetXMLDesc(handle, libvirt.DomainXMLSecure)
+	if err != nil {
+		return domain, fmt.Errorf("get the definition of the domain %q: %w", domain.Name, err)
+	}
+
+	err = domain.parse(c.tpmDirectory, exclude)
+	if err != nil {
+		return domain, fmt.Errorf("domain %q: %w", domain.Name, err)
+	}
+
+	return domain, nil
 }
 
 // ready stops before the next call when the context has ended, because go-libvirt calls cannot be interrupted, or when

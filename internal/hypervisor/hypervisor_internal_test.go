@@ -223,3 +223,22 @@ func TestParseDisks(t *testing.T) {
 		t.Errorf("disks = %+v\nwant %+v", disks, want)
 	}
 }
+
+func TestRejectHostDevices(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]error{
+		"":                                     nil,
+		"<interface type='network'/>":          nil,
+		"<hostdev mode='subsystem'/>":          ErrNotStartable,
+		"<interface type='hostdev'/>":          ErrNotStartable,
+		"<interface type='bridge'/><hostdev/>": ErrNotStartable,
+	}
+
+	for devices, want := range cases {
+		err := rejectHostDevices("<domain><devices>" + devices + "</devices></domain>")
+		if !errors.Is(err, want) {
+			t.Errorf("%q: error = %v, want %v", devices, err, want)
+		}
+	}
+}

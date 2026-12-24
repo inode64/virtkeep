@@ -111,8 +111,8 @@ restauración de extremo a extremo.
 
 ### FR-013 VM apagadas
 
-Copiar también VM apagadas. libvirt rechaza el backup de un dominio inactivo, así que hace falta un modo específico (ver
-`BACKUP_DESIGN.md`).
+Copiar también VM apagadas, si se pide. libvirt rechaza el backup de un dominio inactivo, así que virtkeep las arranca en
+pausa y las apaga al terminar (ver `BACKUP_DESIGN.md`).
 
 ## 5. Requisitos no funcionales
 
@@ -132,6 +132,7 @@ Copiar también VM apagadas. libvirt rechaza el backup de un dominio inactivo, a
 
 - `crash-consistent`: estado de los discos sin coordinación con el invitado.
 - `filesystem-consistent`: freeze y thaw mediante QEMU Guest Agent.
+- `powered-off`: la VM estaba apagada.
 
 El punto registra el nivel **obtenido**, no el solicitado. Si el freeze falla, la política decide entre continuar como
 `crash-consistent` o abortar. No usar la etiqueta `application-consistent`.

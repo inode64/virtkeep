@@ -148,15 +148,15 @@ interrupción entre ambos no lo dé por bueno.
 
 ## 7. VM apagadas
 
-libvirt responde «cannot perform disk backup for inactive domain». Opciones para un ADR:
+libvirt responde «cannot perform disk backup for inactive domain». La política `powered_off` es general o de cada VM:
 
-- **Arrancar en pausa** (`VIR_DOMAIN_START_PAUSED`) mientras dura la copia. Comprobado: continúa la serie de
-  incrementales y el bitmap sobrevive al apagado posterior. Reserva la memoria y los dispositivos de la VM.
-- **Leer el disco directamente** con `qemu-nbd` en solo lectura, si se puede garantizar que nadie arranca la VM mientras
-  tanto.
+- `fail` (por defecto): la copia de esa VM falla y no se toca nada.
+- `start`: virtkeep la arranca en pausa, hace la copia de siempre y la apaga. La serie de incrementales continúa y el
+  manifiesto indica `powered-off`.
 
-Si la VM no se ha arrancado desde el último punto, no hay nada que copiar. Hay que demostrarlo, no suponerlo por el
-estado del dominio.
+No se arrancan las que tienen la memoria guardada (`managedsave`) o usan dispositivos físicos del anfitrión. Si alguien
+reanuda la VM durante la copia, virtkeep no la apaga. El [ADR 4](docs/adr/0004-vm-apagadas.md) explica por qué y qué
+efectos tiene en el hipervisor.
 
 ## 8. Freeze y thaw
 
@@ -206,7 +206,8 @@ Las marcadas con ✔ están en `internal/integration` y se ejecutan con `make te
 - ✔ Cambio de tamaño.
 - Disco añadido, disco retirado, snapshot externo y block commit.
 - ✔ Checkpoints de otra herramienta en el mismo dominio.
-- ✔ VM apagada y en pausa.
+- ✔ VM apagada, VM en pausa y VM que alguien reanuda durante su copia.
+- ✔ VM apagada que dejó en pausa una copia interrumpida, y VM con la memoria guardada, que no se arranca.
 - VM migrada.
 - ✔ Freeze de los sistemas de ficheros de un Linux real, que quedan sin cambios pendientes en el diario, y rechazo del
   freeze. El agente es uno de prueba: la imagen no tiene el de QEMU.

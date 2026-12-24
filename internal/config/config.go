@@ -78,6 +78,8 @@ type Backup struct {
 	Directory string `yaml:"directory"`
 	// Freeze says if the file systems of the guest are frozen at the instant of the backup.
 	Freeze job.Freeze `yaml:"freeze"`
+	// PoweredOff says if the machines that are off are started, without running, to back them up.
+	PoweredOff job.PoweredOff `yaml:"powered_off"`
 	// Staging says if the changes are copied to the directory before restic stores them.
 	Staging        job.Staging   `yaml:"staging"`
 	StagingLimit   Size          `yaml:"staging_limit"`
@@ -96,8 +98,9 @@ type Machine struct {
 	Name string `yaml:"name"`
 	// Healthchecks is the ping address of the check that receives the result of every backup.
 	Healthchecks string `yaml:"healthchecks"`
-	// Freeze replaces the general one.
-	Freeze job.Freeze `yaml:"freeze"`
+	// Freeze and PoweredOff replace the general ones.
+	Freeze     job.Freeze     `yaml:"freeze"`
+	PoweredOff job.PoweredOff `yaml:"powered_off"`
 	// Exclude names the disks that are not backed up, by their target, such as vdb.
 	Exclude []string `yaml:"exclude"`
 	// Retention replaces the whole general one.
@@ -136,7 +139,15 @@ func (c *Config) Machine(name string) Machine {
 		}
 	}
 
-	return Machine{Name: name, Exclude: nil, MaxAge: 0, Healthchecks: "", Freeze: "", Retention: retention.Policy{}}
+	return Machine{
+		Name:         name,
+		Exclude:      nil,
+		MaxAge:       0,
+		Healthchecks: "",
+		Freeze:       "",
+		PoweredOff:   "",
+		Retention:    retention.Policy{},
+	}
 }
 
 // Configured reports whether the file lists the machine.

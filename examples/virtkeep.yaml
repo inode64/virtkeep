@@ -45,6 +45,10 @@ backup:
   # Whether the QEMU agent of the guest stops the file systems at the instant of the backup, usually for less than a
   # second: "never", "try", or "require", which fails if the guest cannot do it.
   freeze: try
+  # What to do with a machine that is off, because libvirt only backs up the ones that are active: "fail", or "start",
+  # which starts it in pause, without running anything, and turns it off after the backup. Meanwhile it uses its memory
+  # and its networks, and whoever wants to use it has to resume it instead of starting it.
+  powered_off: fail
   # Changing it makes the next backup of every machine a full one.
   region_size: 4MiB
   # "virtkeep status" fails when the last backup of a machine is older than this.
@@ -60,6 +64,7 @@ machines:
     # Replace the general ones.
     max_age: 2h
     freeze: require
+    powered_off: start
     retention: {hourly: 48, daily: 14}
     # Ping address of a check of Healthchecks, which receives the start, the result and the end of the log of every
     # backup. Give each machine its own one. Its grace time must be longer than a full backup.

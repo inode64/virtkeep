@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"github.com/inode64/virtkeep/internal/config"
+	"github.com/inode64/virtkeep/internal/hypervisor"
+	"github.com/inode64/virtkeep/internal/job"
 )
 
 type check struct {
@@ -113,6 +115,12 @@ func (s *settings) checkMachine(ctx context.Context, machine config.Machine) (st
 	}
 
 	domain, err := client.Domain(ctx, machine.Name, machine.Exclude...)
+	off := errors.Is(err, hypervisor.ErrInactive) &&
+		cmp.Or(machine.PoweredOff, s.Backup.PoweredOff) == job.PoweredOffStart
+
+	if off {
+		domain, err = client.Startable(ctx, machine.Name, machine.Exclude...)
+	}
 
 	err = errors.Join(err, client.Close())
 	if err != nil {
@@ -120,8 +128,13 @@ func (s *settings) checkMachine(ctx context.Context, machine config.Machine) (st
 	}
 
 	parts := append([]string{"disks " + strings.Join(domain.Disks, ", ")}, domain.Omitted...)
+	report := strings.Join(parts, "; without ")
 
-	return strings.Join(parts, "; without "), nil
+	if off {
+		report += "; it is off, and it will be started in pause during the backup"
+	}
+
+	return report, nil
 }
 
 func (s *settings) checkNotifiers(ctx context.Context) (string, error) {

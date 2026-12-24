@@ -43,6 +43,8 @@ const (
 	CrashConsistent Consistency = "crash-consistent"
 	// FilesystemConsistent means that the guest had stored everything and was not writing.
 	FilesystemConsistent Consistency = "filesystem-consistent"
+	// PoweredOff is the state that the machine left when it was turned off.
+	PoweredOff Consistency = "powered-off"
 )
 
 // Manifest is stored in every snapshot.

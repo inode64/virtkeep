@@ -24,6 +24,12 @@ var (
 	errFrozen        = errors.New("the guest may still be frozen; run \"virsh domfsthaw\"")
 )
 
+// Guest is the agent that runs inside the machine.
+type Guest interface {
+	Freeze(ctx context.Context, domain hypervisor.Domain) (int, error)
+	Thaw(ctx context.Context, domain hypervisor.Domain) (int, error)
+}
+
 // Freeze says what to do with the file systems of the guest at the instant of the backup.
 type Freeze string
 
@@ -55,6 +61,15 @@ func (f Freeze) MarshalText() ([]byte, error) { return []byte(f), nil }
 func (b *Backup) begin(
 	ctx context.Context, domain hypervisor.Domain, request hypervisor.BackupRequest, policy Freeze,
 ) (manifest.Consistency, error) {
+	idle, err := b.Hypervisor.Idle(ctx, domain)
+	if err != nil {
+		return "", fmt.Errorf("see if the machine is off: %w", err)
+	}
+
+	if idle {
+		policy = FreezeNever
+	}
+
 	frozen, err := b.freeze(ctx, domain, policy)
 	if err != nil {
 		return "", err
@@ -68,7 +83,7 @@ func (b *Backup) begin(
 	}
 
 	if !frozen && err == nil {
-		return manifest.CrashConsistent, nil
+		return b.unfrozen(ctx, domain, idle), nil
 	}
 
 	if !frozen {

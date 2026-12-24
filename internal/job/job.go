@@ -30,13 +30,14 @@ const (
 
 // Hypervisor controls the domain. The implementation is in the hypervisor package.
 type Hypervisor interface {
+	Guest
+	IdleMachine
+
 	Domain(ctx context.Context, name string, exclude ...string) (hypervisor.Domain, error)
 	ActiveBackup(ctx context.Context, domain hypervisor.Domain) (string, error)
 	BeginBackup(ctx context.Context, domain hypervisor.Domain, request hypervisor.BackupRequest) error
 	Busy(ctx context.Context, domain hypervisor.Domain) (bool, error)
 	EndBackup(ctx context.Context, domain hypervisor.Domain) error
-	Freeze(ctx context.Context, domain hypervisor.Domain) (int, error)
-	Thaw(ctx context.Context, domain hypervisor.Domain) (int, error)
 	Checkpoints(ctx context.Context, domain hypervisor.Domain) ([]string, error)
 	DeleteCheckpoint(ctx context.Context, domain hypervisor.Domain, name string) error
 	DiscardCheckpoint(ctx context.Context, domain hypervisor.Domain, name string) error
@@ -80,6 +81,8 @@ type Request struct {
 	Started func(ctx context.Context)
 	Machine string
 	Freeze  Freeze
+	// PoweredOff is the policy for a machine that is off.
+	PoweredOff PoweredOff
 	// Exclude names the disks that are left out.
 	Exclude []string
 	// Run identifies this backup in the log and in the repository.
@@ -111,22 +114,37 @@ func (b *Backup) Run(ctx context.Context, request Request) (Result, error) {
 }
 
 func (b *Backup) execute(ctx context.Context, request Request) (Result, error) {
-	domain, err := b.Hypervisor.Domain(ctx, request.Machine, request.Exclude...)
-	if err != nil {
-		return Result{}, fmt.Errorf("inspect the domain: %w", err)
-	}
-
-	space, err := openWorkspace(b.Directory, domain)
+	domain, err := b.inspect(ctx, request)
 	if err != nil {
 		return Result{}, err
 	}
-	defer space.close(ctx, b.Logger)
 
+	space, err := openWorkspace(b.Directory, domain)
+	if errors.Is(err, ErrBusy) {
+		// The other backup turns off the machine, if that has to be done.
+		return Result{}, err
+	}
+
+	var result Result
+
+	if err == nil {
+		defer space.close(ctx, b.Logger)
+
+		result, err = b.advance(ctx, request, domain, space)
+	}
+
+	return result, errors.Join(err, b.stopIdle(ctx, domain))
+}
+
+// advance continues the series of backups of the machine, or starts another one.
+func (b *Backup) advance(
+	ctx context.Context, request Request, domain hypervisor.Domain, space *workspace,
+) (Result, error) {
 	if len(domain.Omitted) != 0 {
 		b.Logger.InfoContext(ctx, "some parts are not backed up", "parts", domain.Omitted)
 	}
 
-	err = b.settle(ctx, domain, space)
+	err := b.settle(ctx, domain, space)
 	if err != nil {
 		return Result{}, err
 	}
