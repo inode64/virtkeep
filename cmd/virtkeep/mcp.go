@@ -1,0 +1,129 @@
+package main
+
+import (
+	"context"
+	"encoding/json/v2"
+	"fmt"
+	"io"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/inode64/virtkeep/internal/catalog"
+)
+
+const (
+	toolMachines  = "list_machines"
+	toolSnapshots = "list_snapshots"
+	toolStatus    = "get_status"
+
+	// A year of backups of a few machines does not fit in the context of an assistant.
+	defaultPoints = 50
+)
+
+// mcpCommand answers the questions of an assistant through the standard input and output. It cannot change anything.
+func mcpCommand(ctx context.Context, arguments []string, stderr io.Writer) error {
+	values := newSettings("mcp", stderr)
+	values.addLibvirt()
+
+	err := values.parse(arguments)
+	if err != nil {
+		return err
+	}
+
+	err = values.needArguments(0)
+	if err != nil {
+		return err
+	}
+
+	err = values.mcpServer().Run(ctx, &mcp.StdioTransport{})
+	if err != nil && ctx.Err() == nil {
+		return fmt.Errorf("serve MCP: %w", err)
+	}
+
+	return nil
+}
+
+type noInput struct{}
+
+type snapshotsInput struct {
+	Machines []string `json:"machines,omitempty" jsonschema:"names of the machines; all of them when it is empty"`
+	Limit    int      `json:"limit,omitempty"    jsonschema:"how many of the newest backups to return (default 50)"`
+}
+
+func (s *settings) mcpServer() *mcp.Server {
+	var program mcp.Implementation
+
+	program.Name, program.Version = "virtkeep", buildVersion()
+	server := mcp.NewServer(&program, nil)
+
+	addQuery(server, toolMachines, "List the virtual machines of this host, their disks, and whether each disk can be "+
+		"backed up. \"configured\" means that the scheduled backups include the machine.",
+		func(ctx context.Context, _ noInput) (any, error) {
+			machines, err := s.machines(ctx)
+
+			return map[string]any{"machines": machines}, err
+		})
+
+	addQuery(server, toolSnapshots, "List the backups in the repository, the oldest first. Each one is independent of "+
+		"the others; \"full\" only tells how it was read. An incomplete one was interrupted and cannot be restored.",
+		func(ctx context.Context, input snapshotsInput) (any, error) {
+			points, err := s.points(ctx)
+			points = catalog.Select(points, input.Machines...)
+			total := len(points)
+
+			limit := defaultPoints
+			if input.Limit > 0 {
+				limit = input.Limit
+			}
+
+			return map[string]any{"total": total, "snapshots": points[max(0, total-limit):]}, err
+		})
+
+	addQuery(server, toolStatus, "Tell for each machine when its last complete backup was made. The state is \"ok\", "+
+		"\"late\" when it is older than the configured limit, or \"never\".",
+		func(ctx context.Context, _ noInput) (any, error) {
+			statuses, err := s.status(ctx)
+
+			return map[string]any{"machines": statuses}, err
+		})
+
+	return server
+}
+
+// addQuery adds a tool that only reads. Its errors reach the assistant, as the ones of the commands reach the terminal.
+func addQuery[Input any](
+	server *mcp.Server, name, description string, query func(context.Context, Input) (any, error),
+) {
+	var (
+		tool  mcp.Tool
+		hints mcp.ToolAnnotations
+	)
+
+	hints.ReadOnlyHint, hints.OpenWorldHint = true, new(false)
+	tool.Name, tool.Description, tool.Annotations = name, description, &hints
+
+	mcp.AddTool(
+		server,
+		&tool,
+		func(ctx context.Context, _ *mcp.CallToolRequest, input Input) (*mcp.CallToolResult, any, error) {
+			result, err := query(ctx, input)
+			if err != nil {
+				return nil, nil, err
+			}
+
+			// The library uses the old encoder, which writes an empty list as null.
+			content, err := json.Marshal(result, json.Deterministic(true))
+			if err != nil {
+				return nil, nil, fmt.Errorf("encode the answer: %w", err)
+			}
+
+			return nil, rawJSON(content), nil
+		},
+	)
+}
+
+// rawJSON is already encoded.
+type rawJSON []byte
+
+// MarshalJSON implements the interface of the encoder.
+func (r rawJSON) MarshalJSON() ([]byte, error) { return r, nil }

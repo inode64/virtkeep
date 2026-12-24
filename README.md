@@ -69,6 +69,15 @@ con acceso al repositorio.
 
 `virtkeep doctor -notify` envía un mensaje de prueba por todos los canales.
 
+### Asistentes de IA
+
+`virtkeep mcp` permite que un asistente consulte por MCP las VM, los backups y su antigüedad. Solo lee. Por ejemplo, en
+Claude Code:
+
+```sh
+claude mcp add virtkeep -- ssh root@hipervisor virtkeep mcp
+```
+
 ### Repositorio
 
 El repositorio tiene que existir (`restic init`). El fichero puede contener credenciales y elige órdenes que se ejecutan
@@ -91,6 +100,8 @@ El binario se compila con `CGO_ENABLED=0`. No necesita Python, `libvirt.so` ni `
 | [`hanwen/go-fuse`](https://github.com/hanwen/go-fuse) | Árbol de regiones que lee Restic |
 | [`yaml/go-yaml`](https://github.com/yaml/go-yaml) | Fichero de configuración |
 | [`wneessen/go-mail`](https://github.com/wneessen/go-mail) | Avisos por correo |
+| [`beevik/etree`](https://github.com/beevik/etree) | Definición de la VM restaurada |
+| [`modelcontextprotocol/go-sdk`](https://github.com/modelcontextprotocol/go-sdk) | Consultas por MCP |
 
 ## Por qué no virtnbdbackup
 

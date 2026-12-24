@@ -28,12 +28,16 @@ var (
 )
 
 func versionCommand(stdout io.Writer) error {
-	version := "unknown"
-	if info, found := debug.ReadBuildInfo(); found {
-		version = info.Main.Version
+	return write(stdout, "virtkeep %s\n", buildVersion())
+}
+
+func buildVersion() string {
+	info, found := debug.ReadBuildInfo()
+	if !found {
+		return "unknown"
 	}
 
-	return write(stdout, "virtkeep %s\n", version)
+	return info.Main.Version
 }
 
 func backupCommand(ctx context.Context, arguments []string, stdout, stderr io.Writer) error {

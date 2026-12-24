@@ -20,6 +20,7 @@ const (
 	backupName   = "backup"
 	doctorName   = "doctor"
 	statusName   = "status"
+	resticOption = "-restic"
 	configOption = "-config"
 	socketOption = "-socket"
 	missingFile  = "/nonexistent"
@@ -80,7 +81,7 @@ func TestRun(t *testing.T) {
 		},
 		{
 			name: "status needs restic", stdout: "", stderr: "list the snapshots",
-			arguments: []string{statusName, configOption, empty, "-restic", missingFile}, code: exitFailure,
+			arguments: []string{statusName, configOption, empty, resticOption, missingFile}, code: exitFailure,
 		},
 		{
 			name: "restore needs two names", stdout: "", stderr: "2 arguments",
@@ -107,7 +108,7 @@ func TestRunMachines(t *testing.T) {
 		{
 			name: "doctor checks the machines", stdout: "FAIL machine web", stderr: "libvirt",
 			arguments: []string{
-				doctorName, configOption, machines, socketOption, missingFile, "-restic", missingFile,
+				doctorName, configOption, machines, socketOption, missingFile, resticOption, missingFile,
 			},
 			code: exitFailure,
 		},
@@ -224,7 +225,7 @@ func TestWarnings(t *testing.T) {
 	}
 
 	for _, test := range cases {
-		arguments := append(slices.Clone(test.arguments), configOption, path, "-restic", missingFile)
+		arguments := append(slices.Clone(test.arguments), configOption, path, resticOption, missingFile)
 
 		if code := run(t.Context(), arguments, io.Discard, io.Discard); code != exitFailure {
 			t.Errorf("%q ended with %d", arguments, code)

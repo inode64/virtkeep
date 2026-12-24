@@ -16,6 +16,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/inode64/virtkeep/internal/catalog"
 	"github.com/inode64/virtkeep/internal/hypervisor"
 )
@@ -87,6 +89,8 @@ func TestMachineList(t *testing.T) {
 		got.Disks[0].Source != image {
 		t.Errorf("listed %+v", got)
 	}
+
+	machine.requireAssistant(binary, path, off)
 
 	table := machine.command(binary, "list", "-config", path)
 	if !strings.Contains(table, "MACHINE") || !strings.Contains(table, "64MiB") {
@@ -199,4 +203,33 @@ func (l *lab) requireStatus(binary, path string, states ...catalog.State) []cata
 	}
 
 	return statuses
+}
+
+// requireAssistant asks for the machines as an assistant does, through the standard input of the program.
+func (l *lab) requireAssistant(binary, path, machine string) {
+	l.t.Helper()
+
+	var (
+		program mcp.Implementation
+		server  mcp.CommandTransport
+		call    mcp.CallToolParams
+	)
+
+	program.Name, program.Version = "test", "1"
+	server.Command = l.process(binary, "mcp", "-config", path)
+	call.Name = "list_machines"
+
+	session, err := mcp.NewClient(&program, nil).Connect(l.t.Context(), &server, nil)
+	check(l.t, err)
+
+	answer, err := session.CallTool(l.t.Context(), &call)
+	check(l.t, err)
+	check(l.t, session.Close())
+
+	content, err := json.Marshal(answer.StructuredContent)
+	check(l.t, err)
+
+	if answer.IsError || !strings.Contains(string(content), `"name":"`+machine+`"`) {
+		l.t.Errorf("the assistant received %s", content)
+	}
 }

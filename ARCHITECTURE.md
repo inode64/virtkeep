@@ -37,6 +37,7 @@ de las VM configuradas y termina. Si más adelante hay un modo servicio, será u
 | `consolidate` | Aplicar la retención y liberar espacio, solo sobre el repositorio |
 | `list` | Ver las VM del hipervisor y qué discos se pueden copiar |
 | `snapshots`, `status` | Listar puntos y comprobar la antigüedad de las copias |
+| `mcp` | Responder a las consultas de un asistente de IA |
 | `browse` | Navegar por los archivos de un punto |
 | `restore` | Recuperar discos o la VM |
 | `replicate` | Copiar a los repositorios secundarios lo que les falte |
@@ -89,6 +90,13 @@ Ejecuta `restic` con argumentos separados, salida JSON, cancelación y códigos 
 Deduce del repositorio qué copias hay y de cuándo es la última de cada VM. Las VM se reconocen por su UUID, que está en
 la etiqueta `vm`; el nombre que tenían al copiarlas está en `name`. Si varios hipervisores comparten repositorio, una VM
 configurada solo cuenta las copias hechas desde su propio hipervisor: otra puede llamarse igual.
+
+### Asistentes de IA (`virtkeep mcp`)
+
+Servidor MCP por la entrada y salida estándar, con el SDK oficial. Ofrece `list_machines`, `list_snapshots` y
+`get_status`, que son las mismas consultas que `list`, `snapshots` y `status`. No hay ninguna herramienta que copie,
+restaure o borre: quien convenza al asistente no puede tocar las copias. No escucha en la red; para consultar otro equipo
+se ejecuta por SSH.
 
 ### Recuperación (`internal/recovery`)
 

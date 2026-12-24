@@ -23,11 +23,8 @@ De `spikes/` quedan la prueba de escala y la navegación por archivos; se elimin
 
 Hecho: la copia en un repositorio local o remoto con `version`, `doctor`, `backup` y `restore`, el bloqueo por VM, el
 fichero de configuración, con la lista de VM y los discos excluidos, y las consultas `list`, `snapshots` y `status`,
-logs con el UUID de ejecución y avisos de errores y de copias atrasadas (Healthchecks, correo, Slack, Telegram y
-webhook). Falta:
-
-- Generar el XML de la VM restaurada con las rutas nuevas.
-- MCP, solo con consultas.
+logs con el UUID de ejecución, avisos de errores y de copias atrasadas (Healthchecks, correo, Slack, Telegram y
+webhook), la definición de la VM restaurada con las rutas nuevas y MCP, solo con consultas.
 
 **Salida:** criterios 1, 7 y 9.
 
