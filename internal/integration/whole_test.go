@@ -95,6 +95,11 @@ func TestDiskWithoutRecord(t *testing.T) {
 			}
 
 			machine.verify(t, result.SnapshotID, machine.digests())
+
+			if got := machine.checkpoints(); len(got) != 1 {
+				t.Fatalf("checkpoints after the format change = %v, want only the verified one", got)
+			}
+
 			requireIncremental(machine, backup, test.regions)
 		})
 	}

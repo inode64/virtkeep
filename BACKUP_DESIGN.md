@@ -65,8 +65,8 @@ checkpoint. Restic no vuelve a guardar lo que ya tenía, pero el coste de lectur
 - En los [volúmenes de libvirt](docs/adr/0010-volumenes-locales.md) se consulta la ruta del fichero en el pool.
 - La versión de un qcow2 no está en la definición, así que se lee en la cabecera de la imagen.
 - Si un disco pasa a tener registro, la copia siguiente es un FULL, porque el checkpoint no lo incluye. Si lo pierde, los
-  demás siguen con incrementales. El checkpoint anterior ya no se puede borrar normalmente, y su bitmap queda en los
-  otros discos.
+  demás siguen con incrementales. Tras verificar la copia se retira el checkpoint anterior. Si libvirt rechaza
+  el borrado normal, se descartan sus metadatos. Los bitmaps de los otros discos pueden quedar en las imágenes.
 
 La copia falla, salvo que se excluya el disco, cuando podría mezclar dos instantes. QEMU solo guarda el contenido antiguo
 de lo que escribe él mismo, y libvirt no rechaza estos discos:

@@ -34,7 +34,13 @@ func (r failingRepository) Backup(ctx context.Context, request restic.BackupRequ
 // forgetfulHypervisor fails to delete checkpoints, as if the process had been killed before that step.
 type forgetfulHypervisor struct{ job.Hypervisor }
 
-func (forgetfulHypervisor) DeleteCheckpoint(context.Context, hypervisor.Domain, string) error {
+func (forgetfulHypervisor) DiscardCheckpoint(context.Context, hypervisor.Domain, string) error {
+	return errInjected
+}
+
+type failedMerge struct{ job.Hypervisor }
+
+func (failedMerge) DeleteCheckpoint(context.Context, hypervisor.Domain, string) error {
 	return errInjected
 }
 
@@ -443,7 +449,7 @@ func TestFullAfterFailedMerge(t *testing.T) {
 	domain, err := machine.client.Domain(t.Context(), machine.name)
 	check(t, err)
 
-	backup.Hypervisor = forgetfulHypervisor{Hypervisor: machine.client}
+	backup.Hypervisor = failedMerge{Hypervisor: machine.client}
 	backup.Repository = failingRepository{
 		Repository: machine.repository,
 		backup: func(ctx context.Context, request restic.BackupRequest) (restic.Summary, error) {

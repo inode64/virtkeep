@@ -390,7 +390,7 @@ func (b *Backup) attempt(
 		return Result{}, unmerged, err
 	}
 
-	b.confirm(cleanup, domain, prior)
+	b.confirm(cleanup, domain, prior.checkpoints)
 
 	b.Logger.InfoContext(ctx, "the backup is stored", "snapshot", result.SnapshotID, "files", result.Files,
 		"read", result.Read, "duration", time.Since(started).Round(time.Millisecond))
@@ -398,15 +398,11 @@ func (b *Backup) attempt(
 	return result, "", b.compare(ctx, base, result)
 }
 
-// A full backup no longer needs the previous bitmaps. Retire the newest first, including a failed attempt.
-func (b *Backup) confirm(ctx context.Context, domain hypervisor.Domain, prior history) {
-	remove := b.Hypervisor.DeleteCheckpoint
-	if prior.base == nil {
-		remove = b.Hypervisor.DiscardCheckpoint
-	}
-
-	for _, checkpoint := range slices.Backward(prior.checkpoints) {
-		err := remove(ctx, domain, checkpoint)
+// Once the new snapshot is verified, no previous bitmap is needed, even after an incremental.
+// Retire the newest first, including any failed attempt.
+func (b *Backup) confirm(ctx context.Context, domain hypervisor.Domain, checkpoints []string) {
+	for _, checkpoint := range slices.Backward(checkpoints) {
+		err := b.Hypervisor.DiscardCheckpoint(ctx, domain, checkpoint)
 		if err != nil {
 			b.Logger.WarnContext(ctx, "the previous checkpoint remains until the next run", "error", err)
 		}
