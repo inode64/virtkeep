@@ -5,6 +5,7 @@ package integration_test
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +14,9 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/inode64/virtkeep/internal/mount"
+	"github.com/inode64/virtkeep/internal/regionfs"
 )
 
 const (
@@ -308,4 +312,54 @@ func (l *lab) provideGuestmount() {
 	check(l.t, err)
 
 	l.setEnvironment("PATH", directory+":"+os.Getenv("PATH"))
+}
+
+func TestCancelImageServer(t *testing.T) {
+	t.Parallel()
+
+	target, source := t.TempDir(), t.TempDir()
+	t.Cleanup(func() { check(t, mount.ClearStale(context.WithoutCancel(t.Context()), target)) })
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	finished := make(chan error, 1)
+	go func() {
+		finished <- regionfs.ServeImages(ctx, target, source, nil, func(err error) { t.Error(err) })
+	}()
+
+	deadline := time.After(readyLimit)
+
+	for {
+		mounted, err := mount.IsPoint(target)
+		check(t, err)
+
+		if mounted {
+			break
+		}
+
+		select {
+		case err = <-finished:
+			t.Fatalf("image server ended before mounting: %v", err)
+		case <-deadline:
+			t.Fatal("images did not mount")
+		case <-time.After(pollPeriod):
+		}
+	}
+
+	cancel()
+
+	select {
+	case err := <-finished:
+		check(t, err)
+	case <-time.After(stopLimit):
+		t.Fatal("image server did not stop")
+	}
+
+	mounted, err := mount.IsPoint(target)
+	check(t, err)
+
+	if mounted {
+		t.Error("images remain mounted after cancellation")
+	}
 }

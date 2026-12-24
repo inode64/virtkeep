@@ -82,7 +82,8 @@ func (i *image) fill(buffer []byte, offset uint64) (int, error) {
 	for done < len(buffer) && offset < layout.DiskSize {
 		index := offset / layout.RegionSize
 		start := offset - layout.Offset(index)
-		part := buffer[done:min(len(buffer), done+int(layout.Length(index)-start))] //nolint:gosec // At most a region.
+		part := buffer[done:]
+		part = part[:min(uint64(len(part)), layout.Length(index)-start)]
 
 		if i.disk.IsAbsent(index) {
 			clear(part)
@@ -162,8 +163,8 @@ func ServeImages(ctx context.Context, target, source string, disks []manifest.Di
 
 	select {
 	case <-unmounted:
+		return nil
 	case <-ctx.Done():
+		return unmount(ctx, server, target)
 	}
-
-	return nil
 }

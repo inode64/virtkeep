@@ -98,12 +98,16 @@ func (t *Tree) Err() error {
 // Close removes the tree. Nobody needs it any more when restic has ended, so if another program is still looking at it,
 // such as an indexer, the tree disappears at once and the kernel frees it when that program finishes.
 func (t *Tree) Close(ctx context.Context) error {
-	err := t.server.Unmount()
+	return unmount(ctx, t.server, t.directory)
+}
+
+func unmount(ctx context.Context, server *fuse.Server, directory string) error {
+	err := server.Unmount()
 	if err == nil {
 		return nil
 	}
 
-	detachErr := mount.Detach(context.WithoutCancel(ctx), t.directory)
+	detachErr := mount.Detach(context.WithoutCancel(ctx), directory)
 	if detachErr != nil {
 		return fmt.Errorf("unmount the region tree: %w", errors.Join(err, detachErr))
 	}
