@@ -104,7 +104,7 @@ func createDirectory(path string, mode fs.FileMode) error {
 
 func (w *workspace) socket() string { return filepath.Join(w.path, "nbd", "nbd.sock") }
 
-func (w *workspace) scratch() string { return filepath.Join(w.path, "scratch") }
+func (w *workspace) scratch() string { return filepath.Join(w.path, workdir.Scratch) }
 
 func (w *workspace) tree() string { return filepath.Join(w.path, restic.Root) }
 

@@ -51,7 +51,10 @@ sudo virtkeep doctor
 ```
 
 En el YAML indica el mismo repositorio y fichero de contraseña, las VM y la retención. Quita los secundarios y
-avisos de ejemplo que no vayas a usar. `doctor` intenta abrir también cada secundario configurado.
+avisos de ejemplo que no vayas a usar. `doctor` intenta abrir cada secundario y comprueba los permisos de escritura,
+el montaje local y la reserva de espacio del directorio de trabajo y del scratch de cada VM. Si faltan directorios,
+revisa el primero que ya existe sin crear los demás. Comprueba los permisos y montajes del proceso que lo ejecuta.
+QEMU puede usar otro usuario y otro espacio de montajes.
 
 La instalación no activa nada. Con systemd, estos timers copian las VM cada día y comprueban el repositorio cada
 semana. Solo si `verify` termina bien se ejecuta `consolidate`. La replicación se programa aparte.

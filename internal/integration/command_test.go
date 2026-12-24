@@ -57,8 +57,9 @@ func TestCommandLine(t *testing.T) {
 	machine := newLab(t)
 	machine.write("vdb", 5*regionSize, block, 9)
 
-	report := machine.command(binary, "doctor")
-	if strings.Count("\n"+report, "\nok ") != 6 {
+	report := machine.command(binary, "doctor", configFlag, machine.localConfig())
+	if strings.Count("\n"+report, "\nok ") != 7 || !strings.Contains(report, "ok   scratch:") ||
+		!strings.Contains(report, "1MiB reserved") {
 		t.Errorf("doctor reported:\n%s", report)
 	}
 
@@ -163,9 +164,18 @@ func TestClosedOutput(t *testing.T) {
 	requireIncremental(machine, backup, 0)
 }
 
+func (l *lab) localConfig() string {
+	l.t.Helper()
+
+	path := filepath.Join(l.directory, "local.yaml")
+	content := "backup: {directory: " + filepath.Join(l.directory, "work") + ", scratch_reserve: 1MiB}\n"
+	check(l.t, os.WriteFile(path, []byte(content), 0o600))
+
+	return path
+}
+
 func (l *lab) backupArguments() []string {
 	return []string{
-		"backup", "-region-size", strconv.Itoa(regionSize), "-directory", filepath.Join(l.directory, "work"),
-		"-scratch-reserve", "1MiB", l.name,
+		"backup", configFlag, l.localConfig(), "-region-size", strconv.Itoa(regionSize), l.name,
 	}
 }

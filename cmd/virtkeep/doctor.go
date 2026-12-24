@@ -8,12 +8,14 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
 	"github.com/inode64/virtkeep/internal/config"
 	"github.com/inode64/virtkeep/internal/hypervisor"
 	"github.com/inode64/virtkeep/internal/job"
 	"github.com/inode64/virtkeep/internal/restic"
+	"github.com/inode64/virtkeep/internal/workdir"
 )
 
 type check struct {
@@ -39,6 +41,9 @@ func doctorCommand(ctx context.Context, arguments []string, stdout, stderr io.Wr
 		{name: "restic", run: values.checkRestic},
 		{name: "repository", run: func(ctx context.Context) (string, error) {
 			return checkRepository(ctx, values.repository())
+		}},
+		{name: "scratch", run: func(context.Context) (string, error) {
+			return values.checkScratch(values.Backup.Directory)
 		}},
 		{name: "fuse", run: checkFUSE},
 		{name: "qemu-img", run: checkConverter},
@@ -144,6 +149,31 @@ func (s *settings) checkMachine(ctx context.Context, machine config.Machine) (st
 
 	if off {
 		report += "; it is off, and it will be started in pause during the backup"
+	}
+
+	scratch, err := s.checkScratch(filepath.Join(s.Backup.Directory, domain.UUID.String(), workdir.Scratch))
+	if err != nil {
+		return "", err
+	}
+
+	return report + "; scratch " + scratch, nil
+}
+
+func (s *settings) checkScratch(directory string) (string, error) {
+	mount, free, err := workdir.Inspect(directory)
+	if err != nil {
+		return "", err
+	}
+
+	report := fmt.Sprintf(
+		"%s on %s, %s free, %s reserved",
+		directory,
+		mount,
+		config.Size(free),
+		s.Backup.ScratchReserve,
+	)
+	if free < uint64(s.Backup.ScratchReserve) {
+		return "", fmt.Errorf("%w: %s", job.ErrSpace, report)
 	}
 
 	return report, nil
