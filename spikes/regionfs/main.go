@@ -104,8 +104,8 @@ func main() {
 		flag.Arg(0),
 		&root{},
 		&fs.Options{
-			AttrTimeout:  ptr(time.Hour),
-			EntryTimeout: ptr(time.Hour),
+			AttrTimeout:  new(time.Hour),
+			EntryTimeout: new(time.Hour),
 			MountOptions: fuse.MountOptions{FsName: "spike", Options: []string{"ro"}},
 		},
 	)
@@ -119,4 +119,3 @@ func main() {
 	srv.Wait()
 	fmt.Fprintf(os.Stderr, "regiones_abiertas=%d lecturas=%d\n", opens.Load(), reads.Load())
 }
-func ptr[T any](v T) *T { return &v }
