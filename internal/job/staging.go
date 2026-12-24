@@ -7,6 +7,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/inode64/virtkeep/internal/freespace"
 	"github.com/inode64/virtkeep/internal/regionfs"
 )
 
@@ -46,7 +47,7 @@ func (b *Backup) stages(directory string, size uint64) (bool, error) {
 		return false, nil
 	}
 
-	free, err := freeSpace(directory)
+	free, err := freespace.At(directory)
 	if err != nil {
 		return false, err
 	}

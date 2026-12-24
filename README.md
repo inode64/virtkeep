@@ -57,6 +57,7 @@ virtkeep list           # VM del hipervisor y qué discos se pueden copiar
 virtkeep snapshots web  # copias que hay en el repositorio
 virtkeep status         # última copia de cada VM; falla si alguna es más antigua que max_age
 virtkeep consolidate    # borra las copias que la retención no conserva; admite -dry-run
+virtkeep verify         # comprueba el repositorio y la última copia de cada VM; con -restore, la restaura y la borra
 
 virtkeep browse web /mnt/web                 # archivos de la última copia, hasta Ctrl+C
 virtkeep browse -at 2026-01-31 web /mnt/web  # los de la última copia de ese día
@@ -67,8 +68,8 @@ cualquier máquina con acceso al repositorio.
 
 ### Avisos
 
-- `healthchecks`, en cada VM: la dirección de un check que recibe el resultado de cada copia. La consolidación tiene el
-  suyo.
+- `healthchecks`, en cada VM: la dirección de un check que recibe el resultado de cada copia. `consolidate` y
+  `verify` tienen el suyo.
 - `notifiers`: correo, Slack, Telegram o un webhook. Reciben las copias que fallan. `virtkeep status -notify` avisa
   además de las atrasadas; se puede lanzar una vez al día.
 

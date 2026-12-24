@@ -5,9 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"sync"
-	"syscall"
 	"time"
 
+	"github.com/inode64/virtkeep/internal/freespace"
 	"github.com/inode64/virtkeep/internal/hypervisor"
 )
 
@@ -71,7 +71,7 @@ func (b *Backup) watchScratch(ctx context.Context, scratch string, cancel contex
 }
 
 func (b *Backup) checkScratch(scratch string) error {
-	free, err := freeSpace(scratch)
+	free, err := freespace.At(scratch)
 	if err != nil {
 		return err
 	}
@@ -81,19 +81,4 @@ func (b *Backup) checkScratch(scratch string) error {
 	}
 
 	return nil
-}
-
-func freeSpace(path string) (uint64, error) {
-	var stat syscall.Statfs_t
-
-	err := syscall.Statfs(path, &stat)
-	if err != nil {
-		return 0, fmt.Errorf("check the free space: %w", err)
-	}
-
-	if stat.Bsize <= 0 {
-		return 0, fmt.Errorf("%w: unknown block size of %s", ErrSpace, path)
-	}
-
-	return stat.Bavail * uint64(stat.Bsize), nil
 }

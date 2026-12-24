@@ -1,0 +1,163 @@
+package recovery
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"syscall"
+
+	"github.com/inode64/virtkeep/internal/freespace"
+	"github.com/inode64/virtkeep/internal/manifest"
+	"github.com/inode64/virtkeep/internal/region"
+	"github.com/inode64/virtkeep/internal/restic"
+)
+
+var (
+	errSpace = errors.New("there is not enough free space")
+	errTrial = errors.New("another trial is running")
+)
+
+// Listing also knows which files a snapshot has.
+type Listing interface {
+	Repository
+
+	Files(ctx context.Context, snapshotID string) ([]restic.File, error)
+}
+
+// Inspect proves that a snapshot has exactly the regions that its manifest announces, without reading them.
+func Inspect(ctx context.Context, repository Listing, snapshotID string) error {
+	description, err := Describe(ctx, repository, snapshotID)
+	if err != nil {
+		return err
+	}
+
+	files, err := repository.Files(ctx, snapshotID)
+	if err != nil {
+		return fmt.Errorf("list the files: %w", err)
+	}
+
+	stored := make(map[string][]restic.File)
+
+	for _, file := range files {
+		name, _, parseErr := region.ParsePath(file.Path)
+		if parseErr == nil {
+			stored[name] = append(stored[name], file)
+		}
+	}
+
+	for _, disk := range description.Disks {
+		err = inspectDisk(disk, stored[disk.Name])
+		if err != nil {
+			return err
+		}
+
+		delete(stored, disk.Name)
+	}
+
+	for name := range stored {
+		return fmt.Errorf("%w: unexpected disk %s", errContent, name)
+	}
+
+	return nil
+}
+
+func inspectDisk(disk manifest.Disk, files []restic.File) error {
+	found := make(region.Set, len(files))
+
+	for _, file := range files {
+		index, err := place(file.Path, file.Size, disk, found)
+		if err != nil {
+			return err
+		}
+
+		found[index] = struct{}{}
+	}
+
+	return requireAll(disk, found)
+}
+
+// Trial restores a machine to a directory that only exists meanwhile, and returns how many bytes of disks it wrote. The
+// reserve is the free space that has to remain there.
+func Trial(ctx context.Context, repository Repository, snapshotID, base string, reserve uint64) (uint64, error) {
+	description, err := Describe(ctx, repository, snapshotID)
+	if err != nil {
+		return 0, err
+	}
+
+	var size uint64
+
+	for _, disk := range description.Disks {
+		size += min(disk.Size, disk.Present()*disk.RegionSize)
+	}
+
+	directory, err := openTrial(filepath.Join(base, "trial"))
+	if err != nil {
+		return 0, err
+	}
+
+	err = requireSpace(directory.Name(), size, reserve)
+	if err != nil {
+		return 0, errors.Join(err, closeTrial(directory))
+	}
+
+	_, err = Machine(ctx, repository, MachineRequest{
+		Snapshot: snapshotID, Directory: filepath.Join(directory.Name(), "machine"), Format: FormatRaw, Name: "",
+	})
+
+	return size, errors.Join(err, closeTrial(directory))
+}
+
+func requireSpace(directory string, size, reserve uint64) error {
+	free, err := freespace.At(directory)
+	if err != nil {
+		return fmt.Errorf("prepare the trial: %w", err)
+	}
+
+	if free < reserve || free-reserve < size {
+		return fmt.Errorf("%w: the disks need %d bytes and there are %d in %s, with %d reserved",
+			errSpace, size, free, directory, reserve)
+	}
+
+	return nil
+}
+
+// openTrial creates the directory, or empties the one of a trial that was killed.
+func openTrial(path string) (*os.File, error) {
+	err := os.MkdirAll(path, privateMode)
+	if err != nil {
+		return nil, fmt.Errorf("create the directory of the trial: %w", err)
+	}
+
+	directory, err := os.Open(path) //nolint:gosec // The administrator chooses the directory.
+	if err != nil {
+		return nil, fmt.Errorf("open the directory of the trial: %w", err)
+	}
+
+	err = syscall.Flock(int(directory.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	if errors.Is(err, syscall.EWOULDBLOCK) {
+		err = errTrial
+	}
+
+	if err != nil {
+		return nil, errors.Join(fmt.Errorf("lock %s: %w", path, err), directory.Close())
+	}
+
+	err = os.RemoveAll(filepath.Join(path, "machine"))
+	if err != nil {
+		return nil, errors.Join(fmt.Errorf("remove the previous trial: %w", err), directory.Close())
+	}
+
+	return directory, nil
+}
+
+// closeTrial leaves the empty directory, because it is the lock.
+func closeTrial(directory *os.File) error {
+	err := errors.Join(os.RemoveAll(filepath.Join(directory.Name(), "machine")), directory.Close())
+	if err != nil {
+		return fmt.Errorf("remove the trial: %w", err)
+	}
+
+	return nil
+}

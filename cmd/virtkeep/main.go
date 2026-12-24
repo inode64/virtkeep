@@ -24,6 +24,7 @@ const (
 Commands:
   backup [MACHINE...]              make a full or an incremental backup of each machine
   consolidate [MACHINE...]         delete the backups that the retention does not keep, and free their space
+  verify [MACHINE...]              look for errors in the repository and in the last backup of each machine
   browse MACHINE DIRECTORY         show the files of the last backup of a machine, or of another one, until Ctrl+C
   restore SNAPSHOT DESTINATION     write a machine to a new directory, or one disk to a new image
   list                             show the machines of this host and which disks can be backed up
@@ -83,6 +84,8 @@ func dispatch(ctx context.Context, arguments []string, stdout, stderr io.Writer)
 		return backupCommand(ctx, rest, stdout, stderr)
 	case config.Consolidate:
 		return consolidateCommand(ctx, rest, stdout, stderr)
+	case config.Verify:
+		return verifyCommand(ctx, rest, stdout, stderr)
 	case "browse":
 		return browseCommand(ctx, rest, stderr)
 	case "restore":

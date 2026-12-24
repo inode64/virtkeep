@@ -85,8 +85,17 @@ Por eso tiene un límite de tiempo.
 
 ## 5. Prueba de restauración
 
-`virtkeep verify --restore` restaura un punto en un destino temporal y comprueba el resultado. Como opción posterior,
-arrancar la VM restaurada sin red y esperar al agente del invitado.
+`virtkeep verify -restore` restaura la última copia de cada VM, una tras otra, en un directorio temporal:
+
+- Hace lo mismo que `restore`: lee del repositorio todas las regiones, y Restic comprueba el hash de cada fragmento.
+- Antes mira que quepa, dejando libre la reserva del directorio de trabajo. Con `-directory` se elige otro.
+- Al terminar informa de lo que ha escrito y de cuánto ha tardado, y lo borra. Si alguien mata el proceso, lo borra la
+  siguiente prueba. Solo puede haber una a la vez en cada directorio.
+
+No comprueba que el sistema operativo arranque. Como opción posterior, arrancar la VM restaurada sin red y esperar al
+agente del invitado.
+
+- ✔ Un byte dañado en una región: `restic check` sin leer datos no lo ve; la prueba de restauración, sí.
 
 ## 6. Seguridad
 

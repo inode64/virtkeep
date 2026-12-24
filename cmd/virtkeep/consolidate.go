@@ -88,34 +88,19 @@ func (s *settings) consolidate(ctx context.Context, logger *slog.Logger, prune b
 	return nil
 }
 
-// excess returns the backups to delete: the ones of the machines in the arguments, the ones of the configured machines
-// of this host or, without any of them, the ones of all the machines.
+// excess returns the backups to delete.
 func (s *settings) excess(
 	ctx context.Context, repository catalog.Repository, logger *slog.Logger,
 ) ([]catalog.Point, error) {
-	points, err := catalog.Points(ctx, repository)
+	groups, err := s.selected(ctx, repository)
 	if err != nil {
-		return nil, fmt.Errorf("find the backups: %w", err)
-	}
-
-	host, err := os.Hostname()
-	if err != nil {
-		return nil, fmt.Errorf("get the host name: %w", err)
+		return nil, err
 	}
 
 	var excess []catalog.Point
 
-	pending := slices.Clone(s.flags.Args())
-
-	for _, group := range catalog.Machines(points) {
+	for _, group := range groups {
 		current := group[len(group)-1]
-		if !s.consolidates(current, host) {
-			continue
-		}
-
-		pending = slices.DeleteFunc(pending, func(name string) bool {
-			return name == current.Machine || name == current.UUID
-		})
 
 		policy := cmp.Or(s.Machine(current.Machine).Retention, s.Retention)
 		if policy.IsZero() {
@@ -130,14 +115,42 @@ func (s *settings) excess(
 			"kept", len(group)-len(unwanted), "deleted", len(unwanted))
 	}
 
+	return excess, nil
+}
+
+// selected returns the backups of each machine in the arguments, of each configured machine of this host or, without
+// any of them, of all the machines.
+func (s *settings) selected(ctx context.Context, repository catalog.Repository) ([][]catalog.Point, error) {
+	points, err := catalog.Points(ctx, repository)
+	if err != nil {
+		return nil, fmt.Errorf("find the backups: %w", err)
+	}
+
+	host, err := os.Hostname()
+	if err != nil {
+		return nil, fmt.Errorf("get the host name: %w", err)
+	}
+
+	pending := slices.Clone(s.flags.Args())
+
+	groups := slices.DeleteFunc(catalog.Machines(points), func(group []catalog.Point) bool {
+		current := group[len(group)-1]
+
+		pending = slices.DeleteFunc(pending, func(name string) bool {
+			return name == current.Machine || name == current.UUID
+		})
+
+		return !s.includes(current, host)
+	})
+
 	if len(pending) != 0 {
 		return nil, fmt.Errorf("%w: %q", errNoBackups, pending)
 	}
 
-	return excess, nil
+	return groups, nil
 }
 
-func (s *settings) consolidates(newest catalog.Point, host string) bool {
+func (s *settings) includes(newest catalog.Point, host string) bool {
 	switch {
 	case s.flags.NArg() != 0:
 		return slices.Contains(s.flags.Args(), newest.Machine) || slices.Contains(s.flags.Args(), newest.UUID)

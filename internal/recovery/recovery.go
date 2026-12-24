@@ -406,7 +406,8 @@ func extract(archive *tar.Reader, disk manifest.Disk, output io.WriterAt) error 
 			continue
 		}
 
-		index, err := place(header, disk, written)
+		// A negative size is too large when it has no sign.
+		index, err := place(header.Name, uint64(header.Size), disk, written) //nolint:gosec // See above.
 		if err != nil {
 			return err
 		}
@@ -424,27 +425,31 @@ func extract(archive *tar.Reader, disk manifest.Disk, output io.WriterAt) error 
 		written[index] = struct{}{}
 	}
 
-	if uint64(len(written)) != disk.Present() {
-		return fmt.Errorf("%w: %d of %d regions of %s", errContent, len(written), disk.Present(), disk.Name)
+	return requireAll(disk, written)
+}
+
+func requireAll(disk manifest.Disk, found region.Set) error {
+	if uint64(len(found)) != disk.Present() {
+		return fmt.Errorf("%w: %d of %d regions of %s", errContent, len(found), disk.Present(), disk.Name)
 	}
 
 	return nil
 }
 
-// place validates an archive entry, because its name decides where it is written.
-func place(header *tar.Header, disk manifest.Disk, written region.Set) (uint64, error) {
-	name, index, err := region.ParsePath(header.Name)
+// place validates a file of the snapshot, because its name decides where it is written.
+func place(file string, size uint64, disk manifest.Disk, known region.Set) (uint64, error) {
+	name, index, err := region.ParsePath(file)
 	if err != nil {
 		return 0, fmt.Errorf("%w: %w", errContent, err)
 	}
 
 	layout := disk.Layout()
-	if name != disk.Name || index >= layout.Count() || disk.IsAbsent(index) || written.Has(index) {
-		return 0, fmt.Errorf("%w: unexpected file %s", errContent, header.Name)
+	if name != disk.Name || index >= layout.Count() || disk.IsAbsent(index) || known.Has(index) {
+		return 0, fmt.Errorf("%w: unexpected file %s", errContent, file)
 	}
 
-	if header.Size < 0 || uint64(header.Size) != layout.Length(index) {
-		return 0, fmt.Errorf("%w: %s has %d bytes", errContent, header.Name, header.Size)
+	if size != layout.Length(index) {
+		return 0, fmt.Errorf("%w: %s has %d bytes", errContent, file, size)
 	}
 
 	return index, nil

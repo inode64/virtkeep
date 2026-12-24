@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,6 +19,7 @@ import (
 	"github.com/inode64/virtkeep/internal/manifest"
 	"github.com/inode64/virtkeep/internal/recovery"
 	"github.com/inode64/virtkeep/internal/region"
+	"github.com/inode64/virtkeep/internal/restic"
 )
 
 var errDump = errors.New("dump failed")
@@ -29,9 +31,12 @@ type entry struct {
 
 type fakeRepository struct {
 	err      error
+	files    []restic.File
 	manifest []byte
 	entries  []entry
 }
+
+func (r fakeRepository) Files(context.Context, string) ([]restic.File, error) { return r.files, r.err }
 
 func (r fakeRepository) Dump(_ context.Context, _, path string, output io.Writer) error {
 	if path == "/"+manifest.Path {
@@ -82,7 +87,7 @@ func repository(t *testing.T, dumpErr error, entries ...entry) fakeRepository {
 		t.Fatal(err)
 	}
 
-	return fakeRepository{err: dumpErr, manifest: data, entries: entries}
+	return fakeRepository{err: dumpErr, manifest: data, entries: entries, files: nil}
 }
 
 const (
@@ -209,5 +214,69 @@ func TestMachine(t *testing.T) {
 		if !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("%s: an unfinished restore was left behind: %v", name, err)
 		}
+	}
+}
+
+func TestInspect(t *testing.T) {
+	t.Parallel()
+
+	const complete = "regions of vda"
+
+	file := func(disk string, index, size uint64) restic.File {
+		return restic.File{ModTime: time.Time{}, Path: "/" + region.Path(disk, index), Size: size}
+	}
+	metadata := restic.File{ModTime: time.Time{}, Path: "/" + manifest.Path, Size: 1}
+
+	cases := map[string]struct {
+		message string
+		files   []restic.File
+	}{
+		"complete":     {"", []restic.File{metadata, file("vda", 0, 4), file("vda", 2, 2)}},
+		"missing":      {complete, []restic.File{metadata, file("vda", 0, 4)}},
+		"empty":        {complete, nil},
+		"short":        {"has 1 bytes", []restic.File{file("vda", 0, 4), file("vda", 2, 1)}},
+		"unannounced":  {"unexpected file", []restic.File{file("vda", 0, 4), file("vda", 1, 4), file("vda", 2, 2)}},
+		"unknown disk": {"vdb", []restic.File{file("vda", 0, 4), file("vda", 2, 2), file("vdb", 0, 4)}},
+	}
+
+	for name, test := range cases {
+		source := repository(t, nil)
+		source.files = test.files
+
+		err := recovery.Inspect(t.Context(), source, "snapshot")
+		if (err == nil) != (test.message == "") || (err != nil && !strings.Contains(err.Error(), test.message)) {
+			t.Errorf("%s: error = %v, want %q", name, err, test.message)
+		}
+	}
+}
+
+func TestTrial(t *testing.T) {
+	t.Parallel()
+
+	base := t.TempDir()
+	source := repository(
+		t, nil, entry{region.Path("vda", 2), "yz"}, entry{region.Path("vda", 0), firstRegion},
+		entry{manifest.DomainPath, smallDomain},
+	)
+
+	// A trial that was killed left its files.
+	err := os.MkdirAll(filepath.Join(base, "trial", "machine", "old"), 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	size, err := recovery.Trial(t.Context(), source, "snapshot", base, 0)
+	if err != nil || size != 8 {
+		t.Errorf("size = %d, error = %v, want 8 bytes", size, err)
+	}
+
+	_, err = recovery.Trial(t.Context(), source, "snapshot", base, math.MaxUint64)
+	if err == nil || !strings.Contains(err.Error(), "not enough free space") {
+		t.Errorf("error = %v, want one about the reserve", err)
+	}
+
+	left, err := os.ReadDir(filepath.Join(base, "trial"))
+	if err != nil || len(left) != 0 {
+		t.Errorf("the trials left %v, %v", left, err)
 	}
 }

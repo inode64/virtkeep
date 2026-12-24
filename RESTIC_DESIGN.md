@@ -186,4 +186,18 @@ Reglas:
   mantenimiento se esperan hasta media hora. Aun así, conviene no lanzarlos a la vez: una copia que espera para subir
   mantiene abierto el job de la VM.
 - `-dry-run` muestra lo que se borraría.
-- `restic check` periódico, con lectura parcial de datos. No sustituye a una prueba de restauración.
+
+### Comprobaciones
+
+`virtkeep verify` se programa aparte, por ejemplo una vez por semana. También trabaja solo con el repositorio:
+
+1. `restic check` comprueba su estructura. Con `-read 5%` lee además esa parte de los datos, elegida al azar; con
+   `-read 1/7`, `2/7`… cada día una distinta, para leerlo todo en una semana.
+2. En la última copia completa de cada VM, que estén todas las regiones que anuncia el manifiesto, con su tamaño, y
+   ninguna más.
+3. Con `-restore`, una prueba de restauración (ver [`RECOVERY_DESIGN.md`](RECOVERY_DESIGN.md)).
+
+Un problema no detiene las demás comprobaciones. Una VM configurada sin ninguna copia también es un fallo.
+
+`restic check` bloquea el repositorio en exclusiva: mientras lee, las copias esperan. Con muchos datos conviene leer una
+parte pequeña cada vez.

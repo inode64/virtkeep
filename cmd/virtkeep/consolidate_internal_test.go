@@ -6,10 +6,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/inode64/virtkeep/internal/config"
 )
 
 // maintenance runs the command with a program that prints a fixed list, and returns what it was asked to do.
-func maintenance(t *testing.T, configuration string, arguments ...string) (int, string, string) {
+func maintenance(t *testing.T, command, configuration string, arguments ...string) (int, string, string) {
 	t.Helper()
 
 	host, err := os.Hostname()
@@ -43,7 +45,7 @@ func maintenance(t *testing.T, configuration string, arguments ...string) (int, 
 	var stdout, stderr bytes.Buffer
 
 	code := run(t.Context(), append([]string{
-		"consolidate", configOption, configure(t, configuration), resticOption, program,
+		command, configOption, configure(t, configuration), resticOption, program,
 	}, arguments...), &stdout, &stderr)
 
 	calls, err := os.ReadFile(program + ".calls") //nolint:gosec // The path is inside the test directory.
@@ -108,7 +110,7 @@ func TestConsolidate(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			code, calls, output := maintenance(t, test.configuration, test.arguments...)
+			code, calls, output := maintenance(t, config.Consolidate, test.configuration, test.arguments...)
 			if code != test.code || calls != test.calls || !strings.Contains(output, test.output) {
 				t.Errorf("code = %d, calls:\n%s\noutput:\n%s", code, calls, output)
 			}

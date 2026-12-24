@@ -168,6 +168,7 @@ internal/
   capture/             # NBD y mapa de bloques
   catalog/             # copias que hay en el repositorio y su antigüedad
   config/
+  freespace/           # espacio libre de un sistema de ficheros
   healthchecks/
   hypervisor/          # go-libvirt
   integration/         # pruebas con libvirt, QEMU, FUSE y Restic reales

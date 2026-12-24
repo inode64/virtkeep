@@ -283,6 +283,19 @@ func (r *Repository) Prune(ctx context.Context) error {
 	return err
 }
 
+// Verify looks for errors in the whole repository. It also reads a part of the data, such as "5%", when the subset is
+// not empty. Meanwhile nobody can delete or store backups.
+func (r *Repository) Verify(ctx context.Context, subset string) error {
+	arguments := []string{"check"}
+	if subset != "" {
+		arguments = append(arguments, "--read-data-subset", subset)
+	}
+
+	_, err := r.output(ctx, arguments...)
+
+	return err
+}
+
 // Changed lists the files whose content is not the same in two snapshots. It does not read their content.
 func (r *Repository) Changed(ctx context.Context, older, newer string) ([]string, error) {
 	output, err := r.output(ctx, "diff", "--json", inside(older), inside(newer))
