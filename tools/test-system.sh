@@ -56,6 +56,7 @@ echo 'auth_unix_rw = "none"' >/etc/libvirt/virtqemud.conf
 : >/etc/libvirt/virtkeep-lab
 
 virtlogd -d
+virtstoraged -d
 virtqemud -d
 for _ in 1 2 3 4 5 6 7 8 9 10; do
 	virsh -c qemu:///system version >/dev/null 2>&1 && break

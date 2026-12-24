@@ -170,7 +170,7 @@ func decodeDomain(definition string, parts any) error {
 }
 
 // parse fills the parts of the domain that come from its live definition.
-func (d *Domain) parse(tpmDirectory string, exclude []string) error {
+func (d *Domain) parse(tpmDirectory string, exclude []string, resolve func(diskSourceXML) string) error {
 	var definition domainXML
 
 	err := decodeDomain(d.XML, &definition)
@@ -178,7 +178,7 @@ func (d *Domain) parse(tpmDirectory string, exclude []string) error {
 		return err
 	}
 
-	err = d.selectDisks(definition.Disks, exclude)
+	err = d.selectDisks(definition.Disks, exclude, resolve)
 	if err != nil {
 		return err
 	}
@@ -218,7 +218,7 @@ func (d *Domain) parse(tpmDirectory string, exclude []string) error {
 
 // selectDisks finds the disks to back up. A writable disk that cannot be backed up is an error unless it is excluded,
 // because skipping it would produce an incomplete copy that looks complete.
-func (d *Domain) selectDisks(devices []domainDiskXML, exclude []string) error {
+func (d *Domain) selectDisks(devices []domainDiskXML, exclude []string, resolve func(diskSourceXML) string) error {
 	d.Images = make(map[string]string)
 
 	for _, disk := range devices {
@@ -235,6 +235,10 @@ func (d *Domain) selectDisks(devices []domainDiskXML, exclude []string) error {
 		}
 
 		d.Disks = append(d.Disks, name)
+
+		if disk.Type == "volume" && resolve != nil {
+			disk.Source.File = resolve(disk.Source)
+		}
 
 		if disk.recordable() {
 			d.Images[name] = disk.identity()

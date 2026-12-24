@@ -162,7 +162,7 @@ func (c *Client) Domain(ctx context.Context, name string, exclude ...string) (Do
 		return Domain{}, fmt.Errorf("%w: %s", ErrInactive, name)
 	}
 
-	return c.describe(handle, exclude)
+	return c.describe(ctx, handle, exclude)
 }
 
 // BeginBackup starts a backup and creates its checkpoint in one operation.
@@ -379,7 +379,7 @@ func (c *Client) find(ctx context.Context, name string) (libvirt.Domain, error) 
 	return handle, nil
 }
 
-func (c *Client) describe(handle libvirt.Domain, exclude []string) (Domain, error) {
+func (c *Client) describe(ctx context.Context, handle libvirt.Domain, exclude []string) (Domain, error) {
 	domain := Domain{
 		Name:     handle.Name,
 		XML:      "",
@@ -401,7 +401,9 @@ func (c *Client) describe(handle libvirt.Domain, exclude []string) (Domain, erro
 		return domain, fmt.Errorf("get the definition of the domain %q: %w", domain.Name, err)
 	}
 
-	err = domain.parse(c.tpmDirectory, exclude)
+	err = domain.parse(c.tpmDirectory, exclude, func(source diskSourceXML) string {
+		return c.volumePath(ctx, source)
+	})
 	if err != nil {
 		return domain, fmt.Errorf("domain %q: %w", domain.Name, err)
 	}

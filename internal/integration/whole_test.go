@@ -156,3 +156,35 @@ func TestMachineWithoutCheckpoints(t *testing.T) {
 		}
 	}
 }
+
+func TestLocalVolume(t *testing.T) {
+	t.Parallel()
+
+	machine := newLab(t)
+	machine.command("virsh", "destroy", machine.name, "--graceful")
+
+	pool := machine.name + "-pool"
+	machine.command("virsh", "pool-create-as", pool, "dir", "--target", machine.directory)
+	t.Cleanup(func() { machine.command("virsh", "pool-destroy", pool) })
+
+	path := filepath.Join(machine.directory, "domain.xml")
+	definition := machine.command("virsh", "dumpxml", machine.name, "--inactive")
+	xml := strings.Replace(definition, "disk type='file'", "disk type='volume'", 1)
+	xml = strings.Replace(xml, "source file='"+machine.image("vda")+"'",
+		"source pool='"+pool+"' volume='vda.qcow2'", 1)
+	check(t, os.WriteFile(path, []byte(xml), 0o600))
+	machine.command("virsh", "define", path)
+	machine.command("virsh", "start", machine.name)
+
+	backup := machine.backup()
+	machine.write("vda", 0, block, 1)
+	requireFull(machine, backup)
+	machine.write("vda", regionSize, block, 2)
+
+	result := machine.run(backup)
+	if result.Full {
+		t.Error("the local volume was read whole again")
+	}
+
+	machine.verify(t, result.SnapshotID, machine.digests())
+}

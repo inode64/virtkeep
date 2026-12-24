@@ -52,7 +52,7 @@ func (c *Client) Startable(ctx context.Context, name string, exclude ...string) 
 		return Domain{}, fmt.Errorf("%w: %w", ErrNotStartable, errSuspended)
 	}
 
-	domain, err := c.describe(handle, exclude)
+	domain, err := c.describe(ctx, handle, exclude)
 	if err != nil {
 		return Domain{}, err
 	}
@@ -92,7 +92,7 @@ func (c *Client) StartIdle(ctx context.Context, name string, exclude ...string) 
 	err = c.setMark(domain, libvirt.OptString{mark})
 	if err == nil {
 		// Some parts, such as the user that runs QEMU, are only known now.
-		domain, err = c.describe(domain.handle, exclude)
+		domain, err = c.describe(ctx, domain.handle, exclude)
 	}
 
 	if err != nil {

@@ -352,7 +352,7 @@ func (l *lab) stop() {
 		return
 	}
 
-	for _, daemon := range []string{"virtqemud", "virtlogd"} {
+	for _, daemon := range []string{"virtqemud", "virtstoraged", "virtlogd"} {
 		pid := l.signal(filepath.Join(l.runtime, daemon+".pid"), syscall.SIGTERM)
 		for deadline := time.Now().Add(stopLimit); pid != 0 && time.Now().Before(deadline); time.Sleep(pollPeriod) {
 			if syscall.Kill(pid, 0) != nil {

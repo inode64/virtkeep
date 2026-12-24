@@ -42,7 +42,7 @@ func TestSelectDisks(t *testing.T) {
 		var domain Domain
 
 		domain.XML = "<domain><devices>" + strings.Join(disks, "") + "</devices></domain>"
-		err := domain.parse("", []string{"vdd"})
+		err := domain.parse("", []string{"vdd"}, nil)
 
 		return domain, err
 	}
@@ -96,7 +96,7 @@ func parseDomain(system, devices, labels string) (Domain, error) {
 
 	domain.UUID = uuid.Max()
 	domain.XML = "<domain id='1'><os>" + system + "</os><devices>" + disk + devices + "</devices>" + labels + "</domain>"
-	err := domain.parse("/swtpm", nil)
+	err := domain.parse("/swtpm", nil, nil)
 
 	return domain, err
 }
@@ -183,7 +183,7 @@ func TestParseOwner(t *testing.T) {
 	domain.XML = `<domain><devices><disk><driver type="qcow2"/><target dev="vda"/></disk></devices>
 <seclabel type='dynamic' model='dac' relabel='yes'/></domain>`
 
-	err = domain.parse("", nil)
+	err = domain.parse("", nil, nil)
 	if err != nil || domain.Owner != nil {
 		t.Errorf("owner = %v, %v, want none", domain.Owner, err)
 	}
@@ -454,5 +454,26 @@ func TestDisabledDAC(t *testing.T) {
 	_, err = parseDomain("", "", "<seclabel type='static' model='dac'/>")
 	if !errors.Is(err, errOwner) {
 		t.Errorf("missing static label: %v, want errOwner", err)
+	}
+}
+
+func TestUnknownVolumeHasNoIdentity(t *testing.T) {
+	t.Parallel()
+
+	var domain Domain
+
+	domain.XML = `<domain><devices><disk type="volume" device="disk">
+		<driver type="qcow2"/><source pool="pool" volume="disk"/><target dev="vda"/>
+		</disk></devices></domain>`
+
+	err := domain.parse("", nil, func(source diskSourceXML) string {
+		if source.Pool != "pool" || source.Volume != "disk" {
+			t.Errorf("source %+v", source)
+		}
+
+		return ""
+	})
+	if err != nil || len(domain.Disks) != 1 || domain.Images[testDisk] != "" {
+		t.Errorf("unresolved volume: %v, %v", domain.Images, err)
 	}
 }

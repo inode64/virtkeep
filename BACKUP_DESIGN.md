@@ -62,6 +62,7 @@ checkpoint. Restic no vuelve a guardar lo que ya tenía, pero el coste de lectur
 - La copia ocupa un turno de `parallel_full`, aunque los demás discos sean incrementales.
 - El contraste periódico no los compara: no hay un registro que comprobar.
 - Si ningún disco tiene registro, la VM no tiene checkpoints y todas sus copias son FULL.
+- En los [volúmenes de libvirt](docs/adr/0010-volumenes-locales.md) se consulta la ruta del fichero en el pool.
 - La versión de un qcow2 no está en la definición, así que se lee en la cabecera de la imagen.
 - Si un disco pasa a tener registro, la copia siguiente es un FULL, porque el checkpoint no lo incluye. Si lo pierde, los
   demás siguen con incrementales. El checkpoint anterior ya no se puede borrar normalmente, y su bitmap queda en los

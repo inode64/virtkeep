@@ -1,8 +1,12 @@
 package hypervisor
 
 import (
+	"context"
 	"crypto/sha256"
 	"fmt"
+	"path/filepath"
+
+	"github.com/digitalocean/go-libvirt"
 
 	"golang.org/x/sys/unix"
 )
@@ -37,4 +41,33 @@ func (d domainDiskXML) identity() string {
 	}
 
 	return fmt.Sprintf("%x", sha256.Sum256(chain))
+}
+
+// An unresolved volume can still be backed up in full. Only file volumes have a usable local identity.
+func (c *Client) volumePath(ctx context.Context, source diskSourceXML) string {
+	if source.Pool == "" || source.Volume == "" || c.ready(ctx) != nil {
+		return ""
+	}
+
+	pool, err := c.connection.StoragePoolLookupByName(source.Pool)
+	if err != nil {
+		return ""
+	}
+
+	volume, err := c.connection.StorageVolLookupByName(pool, source.Volume)
+	if err != nil {
+		return ""
+	}
+
+	kind, _, _, err := c.connection.StorageVolGetInfo(volume)
+	if err != nil || libvirt.StorageVolType(kind) != libvirt.StorageVolFile {
+		return ""
+	}
+
+	path, err := c.connection.StorageVolGetPath(volume)
+	if err != nil || !filepath.IsAbs(path) {
+		return ""
+	}
+
+	return path
 }
