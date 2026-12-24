@@ -8,6 +8,9 @@ BUILD_DIR ?= bin
 # to newer CPU instructions. An explicit GOAMD64 environment/make value wins.
 GOAMD64 ?= v1
 export GOAMD64
+# It names the build where there is no Git: make build VERSION=v1.2.3
+VERSION ?=
+PREFIX ?= /usr/local
 TOOLS_VENV := $(CURDIR)/bin/tools-venv
 export PATH := $(CURDIR)/bin:$(TOOLS_VENV)/bin:$(CURDIR)/bin/node/node_modules/.bin:$(shell $(GO) env GOPATH)/bin:$(PATH)
 
@@ -16,7 +19,7 @@ include tools/versions.mk
 .PHONY: check tools lint-config lint nilaway vuln retracted modules build test test-stress fmt yaml markdown fuzz
 .PHONY: check-static check-security tools-go tools-python tools-node
 .PHONY: fmt-check fix-check deadcode lint-shell lint-workflows secrets secrets-staged secrets-history vuln-binaries publication-check
-.PHONY: privacy-check tools-integration test-integration test-system
+.PHONY: privacy-check tools-integration test-integration test-system install release
 
 check: check-static check-security build test
 
@@ -82,7 +85,7 @@ deadcode:
 	sh tools/check-deadcode.sh
 
 lint-shell:
-	shellcheck --shell=sh tools/check-deadcode.sh tools/test-system.sh
+	shellcheck --shell=sh tools/check-deadcode.sh tools/test-system.sh packaging/release.sh
 	shellcheck tools/benchmark.sh spikes/*/run.sh
 
 lint-workflows:
@@ -117,7 +120,16 @@ privacy-check:
 		else echo "privacy-check: no $(PRIVACY_CHECK); fleet-name scan skipped"; fi
 
 build:
-	CGO_ENABLED=0 $(GO) build -trimpath -o "$(BUILD_DIR)/virtkeep" ./cmd/virtkeep
+	CGO_ENABLED=0 $(GO) build -trimpath -ldflags "-X main.version=$(VERSION)" -o "$(BUILD_DIR)/virtkeep" ./cmd/virtkeep
+
+# It does not build, because it usually runs as root, and it does not enable the timers.
+install:
+	install -D -m 755 -t "$(DESTDIR)$(PREFIX)/bin" "$(BUILD_DIR)/virtkeep"
+	install -D -m 644 -t "$(DESTDIR)$(PREFIX)/share/doc/virtkeep" LICENSE README.md examples/*
+	install -D -m 644 -t "$(DESTDIR)$(PREFIX)/lib/systemd/system" packaging/systemd/*
+
+release:
+	sh packaging/release.sh "$(VERSION)" "$(BUILD_DIR)/release"
 
 test:
 	mkdir -p bin

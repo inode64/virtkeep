@@ -25,7 +25,14 @@ func versionCommand(stdout io.Writer) error {
 	return write(stdout, "virtkeep %s\n", buildVersion())
 }
 
+// version comes from "make build VERSION=...". Without it, Go knows the version of the module or the commit.
+var version string
+
 func buildVersion() string {
+	if version != "" {
+		return version
+	}
+
 	info, found := debug.ReadBuildInfo()
 	if !found {
 		return "unknown"

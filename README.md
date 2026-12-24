@@ -34,6 +34,31 @@ virtkeep se instala en cada hipervisor y habla con libvirt y QEMU por sockets Un
 distancia. El repositorio puede estar en un disco local o en cualquier destino remoto de Restic: REST server, S3, SFTP,
 etc.
 
+## Instalación
+
+Hace falta Go; las [dependencias](#dependencias) en ejecución son aparte.
+
+```sh
+make build
+sudo make install             # en /usr/local; con PREFIX=/usr, en /usr
+restic init                   # con RESTIC_REPOSITORY y RESTIC_PASSWORD_FILE, si el repositorio no existe
+sudo install -d -m 700 /etc/virtkeep
+sudo install -m 600 examples/virtkeep.yaml /etc/virtkeep/virtkeep.yaml   # y adaptarlo
+sudo virtkeep doctor
+```
+
+La instalación no activa nada. Con systemd, estos timers copian las VM cada día, y cada semana comprueban el
+repositorio y borran las copias que la retención no conserva:
+
+```sh
+sudo systemctl enable --now virtkeep-backup.timer virtkeep-maintenance.timer
+sudo systemctl edit virtkeep-backup.timer   # otro horario: OnCalendar= vacío y debajo OnCalendar=hourly
+```
+
+Sin systemd, [`examples/virtkeep.cron`](examples/virtkeep.cron) hace lo mismo. Si el repositorio no deja borrar desde el
+hipervisor, el mantenimiento se programa en otra máquina. Para Gentoo hay un ebuild en
+[`packaging/gentoo`](packaging/gentoo), que se copia a `app-backup/virtkeep` de un overlay.
+
 ## Configuración
 
 virtkeep lee `/etc/virtkeep/virtkeep.yaml`, u otro fichero con `-config`. [`examples/virtkeep.yaml`](examples/virtkeep.yaml)
@@ -51,7 +76,7 @@ machines:
 
 ```sh
 virtkeep doctor         # comprueba la configuración, el repositorio y cada VM
-virtkeep backup         # copia todas las VM de la lista; pensado para cron o un timer
+virtkeep backup         # copia todas las VM de la lista
 virtkeep backup web     # copia solo esa
 virtkeep list           # VM del hipervisor y qué discos se pueden copiar
 virtkeep snapshots web  # copias que hay en el repositorio

@@ -1,0 +1,11 @@
+[Unit]
+Description=Verify the backups of the virtual machines every week
+Documentation=https://github.com/inode64/virtkeep
+
+[Timer]
+OnCalendar=Sun *-*-* 06:00
+RandomizedDelaySec=10min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

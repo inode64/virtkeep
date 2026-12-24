@@ -49,8 +49,10 @@ webhook), la definición de la VM restaurada con las rutas nuevas y MCP, solo co
 - ✔ Contraste periódico.
 - ✔ `check` programado y `virtkeep verify -restore`.
 - ✔ Repositorios secundarios.
-
 - ✔ Prueba con un secundario desconectado.
+- ✔ Instalación: `make install`, timers de systemd, ejemplo de cron, ebuild y un `release.yml` que adjunta el binario a
+  cada versión publicada.
+- Pendiente: publicar la primera versión.
 
 **Salida:** un mes de uso real sin intervención manual.
 

@@ -1,0 +1,17 @@
+[Unit]
+Description=Verify the backups of the virtual machines and delete the old ones
+Documentation=https://github.com/inode64/virtkeep
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+# If there are errors, nothing is deleted.
+ExecStart=virtkeep verify
+ExecStart=virtkeep consolidate
+KillMode=mixed
+CacheDirectory=virtkeep
+CacheDirectoryMode=0700
+Environment=RESTIC_CACHE_DIR=/var/cache/virtkeep
+Nice=10
+IOSchedulingPriority=7

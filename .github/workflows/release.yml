@@ -1,0 +1,56 @@
+name: Release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event.release.id }}
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    uses: ./.github/workflows/check.yml
+
+  linux:
+    name: Linux archive
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Build the archive
+        shell: bash
+        run: |
+          # The tag reaches the command line of make and of the linker.
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9][a-zA-Z0-9._+-]*$ ]]; then
+            echo "The tag must be like v1.2.3" >&2
+            exit 1
+          fi
+          make release VERSION="$RELEASE_TAG"
+      - name: Try the archive
+        shell: bash
+        run: |
+          cd bin/release
+          sha256sum --check SHA256SUMS
+          tar -xzf "virtkeep-$RELEASE_TAG-linux-amd64.tar.gz"
+          [[ "$("virtkeep-$RELEASE_TAG-linux-amd64/virtkeep" version)" == "virtkeep $RELEASE_TAG" ]]
+      - name: Attach the archive to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release upload "$RELEASE_TAG" bin/release/*.tar.gz bin/release/SHA256SUMS

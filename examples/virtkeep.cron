@@ -1,0 +1,8 @@
+# Schedule of virtkeep for the systems without systemd. Install it as /etc/cron.d/virtkeep.
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+# flock leaves out a backup when the previous one has not ended.
+0 1 * * * root flock -n /run/virtkeep.lock virtkeep backup 2>&1 | logger -t virtkeep
+
+# If there are errors, nothing is deleted.
+0 6 * * 0 root (virtkeep verify && virtkeep consolidate) 2>&1 | logger -t virtkeep

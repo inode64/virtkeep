@@ -1,0 +1,17 @@
+[Unit]
+Description=Back up the virtual machines
+Documentation=https://github.com/inode64/virtkeep
+Wants=network-online.target
+After=network-online.target virtqemud.socket libvirtd.socket
+
+[Service]
+Type=oneshot
+ExecStart=virtkeep backup
+# virtkeep ends restic itself, and still has work to do afterwards.
+KillMode=mixed
+# Services have no home directory, where restic would keep its cache. The configuration file wins over this.
+CacheDirectory=virtkeep
+CacheDirectoryMode=0700
+Environment=RESTIC_CACHE_DIR=/var/cache/virtkeep
+Nice=10
+IOSchedulingPriority=7
