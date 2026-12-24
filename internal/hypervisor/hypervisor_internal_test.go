@@ -22,6 +22,9 @@ func TestSelectDisks(t *testing.T) {
 		cdrom  = `<disk type="file" device="cdrom"><driver type="raw"/><target dev="sda"/><readonly/></disk>`
 		shared = `<disk type="file" device="disk"><driver type="raw"/><target dev="vdc"/><readonly/></disk>`
 		raw    = `<disk type="file" device="disk"><driver type="raw"/><target dev="vde"/></disk>`
+		floppy = `<disk type="file" device="floppy"><driver type="raw"/><target dev="fda"/></disk>`
+		// The machine writes to the device of the host.
+		lun = `<disk type="block" device="lun"><driver type="raw"/><target dev="sdb"/></disk>`
 		// The test excludes this one.
 		excluded = `<disk type="file" device="disk"><driver type="raw"/><target dev="vdd"/></disk>`
 	)
@@ -35,9 +38,9 @@ func TestSelectDisks(t *testing.T) {
 		return domain, err
 	}
 
-	got, err := parse(system, cdrom, shared, data)
-	if want := []string{testDisk, "vdb"}; err != nil || !slices.Equal(got.Disks, want) || len(got.Omitted) != 2 {
-		t.Errorf("disks = %v, without %v, %v, want %v without two", got.Disks, got.Omitted, err, want)
+	got, err := parse(system, cdrom, shared, floppy, data)
+	if want := []string{testDisk, "vdb"}; err != nil || !slices.Equal(got.Disks, want) || len(got.Omitted) != 3 {
+		t.Errorf("disks = %v, without %v, %v, want %v without three", got.Disks, got.Omitted, err, want)
 	}
 
 	got, err = parse(system, excluded)
@@ -45,9 +48,11 @@ func TestSelectDisks(t *testing.T) {
 		t.Errorf("disks = %v, without %v, %v, want %v without one", got.Disks, got.Omitted, err, want)
 	}
 
-	_, err = parse(system, raw)
-	if !errors.Is(err, errUnsupported) {
-		t.Errorf("a raw disk gave %v, want errUnsupported", err)
+	for _, disk := range []string{raw, lun} {
+		_, err = parse(system, disk)
+		if !errors.Is(err, errUnsupported) {
+			t.Errorf("%s gave %v, want errUnsupported", disk, err)
+		}
 	}
 
 	_, err = parse(cdrom)

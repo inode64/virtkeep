@@ -203,6 +203,14 @@ func TestEverything(t *testing.T) {
 	if got[1] != want {
 		t.Errorf("status = %+v\nwant %+v", got[1], want)
 	}
+
+	// The administrator knows the name of a machine, not its UUID.
+	points = points[3:]
+
+	got = catalog.Check(points, catalog.Everything(points, time.Hour), at(5))
+	if len(got) != 1 || got[0].Machine != renamed || got[0].State != catalog.StateNever {
+		t.Errorf("status without complete backups = %+v", got)
+	}
 }
 
 func TestPending(t *testing.T) {

@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/inode64/virtkeep/internal/hypervisor"
@@ -29,6 +30,12 @@ func TestRestoredCopy(t *testing.T) {
 
 	if len(restored.Missing) != 0 {
 		t.Errorf("missing = %q", restored.Missing)
+	}
+
+	// Libvirt rejects this one, and the administrator tries again after correcting it.
+	wrong := strings.Replace(restored.Definition, "<devices>", "<devices><emulator>/nonexistent</emulator>", 1)
+	if original.client.Define(t.Context(), wrong, restored.TPM) == nil {
+		t.Fatal("libvirt accepted a wrong definition")
 	}
 
 	check(t, original.client.Define(t.Context(), restored.Definition, restored.TPM))

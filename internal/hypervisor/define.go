@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"uuid"
 
 	"github.com/digitalocean/go-libvirt"
@@ -47,25 +48,31 @@ func (c *Client) Define(ctx context.Context, definition, tpm string) error {
 		return err
 	}
 
-	for _, backend := range machine.TPM {
-		if tpm == "" || backend.Source.Path != "" {
-			continue
-		}
+	installed := ""
 
-		target := filepath.Join(c.tpmDirectory, identifier.String())
+	// Libvirt looks for the state in its own directory when the definition does not name another place.
+	if tpm != "" && slices.ContainsFunc(machine.TPM, func(backend tpmXML) bool { return backend.Source.Path == "" }) {
+		installed = filepath.Join(c.tpmDirectory, identifier.String())
 
-		err = copyTPM(tpm, target)
+		err = copyTPM(tpm, installed)
 		if err != nil {
 			return fmt.Errorf("install the state of the TPM: %w", err)
 		}
 	}
 
 	_, err = c.connection.DomainDefineXMLFlags(definition, 0)
-	if err != nil {
-		return fmt.Errorf("define the domain %q: %w", machine.Name, err)
+	if err == nil {
+		return nil
 	}
 
-	return nil
+	err = fmt.Errorf("define the domain %q: %w", machine.Name, err)
+
+	// Without an answer, the machine may exist and need the files.
+	if _, refused := errors.AsType[libvirt.Error](err); refused && installed != "" {
+		err = errors.Join(err, os.RemoveAll(installed))
+	}
+
+	return err
 }
 
 func (c *Client) requireNew(ctx context.Context, name string, identifier uuid.UUID) error {

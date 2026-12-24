@@ -204,8 +204,10 @@ func (d *Domain) selectDisks(devices []domainDiskXML, exclude []string) error {
 // omission returns why a disk is left out of the backups, or an error if that would not be right.
 func (d domainDiskXML) omission(exclude []string) (string, error) {
 	switch {
-	case (d.Device != "" && d.Device != "disk") || d.ReadOnly != nil:
+	case d.ReadOnly != nil:
 		return "the machine cannot write to it", nil
+	case d.Device == "cdrom" || d.Device == "floppy":
+		return "its medium is removable", nil
 	case slices.Contains(exclude, d.Target.Name):
 		return "the configuration excludes it", nil
 	case d.Driver.Type != "qcow2":

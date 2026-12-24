@@ -261,6 +261,8 @@ func summarize(points []Point, machine Expected, now time.Time) Status {
 			continue
 		}
 
+		status.Machine, status.UUID = point.Machine, point.UUID
+
 		if !point.Complete {
 			status.Incomplete++
 
@@ -268,8 +270,7 @@ func summarize(points []Point, machine Expected, now time.Time) Status {
 		}
 
 		status.Complete++
-		status.Machine, status.UUID, status.Host = point.Machine, point.UUID, point.Host
-		status.Last, status.Snapshot = point.Time, point.Snapshot
+		status.Last, status.Host, status.Snapshot = point.Time, point.Host, point.Snapshot
 	}
 
 	if status.Complete == 0 {
