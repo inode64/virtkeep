@@ -22,7 +22,8 @@ type reporter struct {
 
 func newReporter(address string, stderr io.Writer, subject slog.Attr) *reporter {
 	check := healthchecks.New(address, post.Sender{Transport: nil})
-	base := slog.New(slog.NewTextHandler(io.MultiWriter(stderr, check), nil))
+	// The check goes first: the terminal can be closed, and the second one does not receive what the first one rejects.
+	base := slog.New(slog.NewTextHandler(io.MultiWriter(check, stderr), nil))
 	run := uuid.New()
 
 	return &reporter{check: check, base: base, logger: base.With(subject, slog.Any("run", run)), run: run}

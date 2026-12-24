@@ -29,8 +29,16 @@ type domainXML struct {
 	TPM      []tpmXML        `xml:"devices>tpm>backend"`
 	Labels   []labelXML      `xml:"seclabel"`
 	Host     []hostDeviceXML `xml:"devices>hostdev"`
+	Shared   []sharedXML     `xml:"devices>filesystem"`
 	Memory   []string        `xml:"devices>memory>source>path"`
 	Pstore   []struct{}      `xml:"devices>pstore"`
+}
+
+// sharedXML is a directory of the host that the machine can use.
+type sharedXML struct {
+	Source struct {
+		Directory string `xml:"dir,attr"`
+	} `xml:"source"`
 }
 
 type hostDeviceXML struct {
@@ -219,6 +227,10 @@ func (d *Domain) omitStorage(definition domainXML) {
 		if device.Type == "scsi" || device.Type == "scsi_host" {
 			d.Omitted = append(d.Omitted, "a SCSI device of the host, because it is not a disk of libvirt")
 		}
+	}
+
+	for _, shared := range definition.Shared {
+		d.Omitted = append(d.Omitted, "the shared directory "+shared.Source.Directory+", because it is not a disk")
 	}
 
 	for _, path := range definition.Memory {

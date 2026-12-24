@@ -32,6 +32,8 @@ qcow2.
   disco lo destruyen.
 - Lo que la VM tenía y el backup no (discos excluidos, imágenes de CD, dispositivos SCSI del host, memoria guardada en un
   fichero) se quita de la definición y se avisa.
+- Los directorios que el anfitrión comparte con la VM no están en el backup, pero siguen en la definición: una copia
+  arrancada en el mismo equipo usa los mismos que la original.
 - Con `-format raw` se quitan también las opciones que libvirt solo admite en qcow2.
 - `-name NOMBRE` da a la VM otro nombre, UUID, direcciones MAC y CID de vsock, para probar la copia junto a la original.
   El `genid` cambia siempre, porque el invitado vuelve a un instante anterior.

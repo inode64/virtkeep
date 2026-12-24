@@ -36,7 +36,8 @@ discos con cadena de backing files y otras arquitecturas.
 | qcow2 | Admitido |
 | raw, LVM, SCSI directo (`lun`) y otros | La copia falla, salvo que la configuración excluya el disco |
 | CD-ROM, disquete, discos de solo lectura y excluidos | No se copian; consta en el manifiesto |
-| Dispositivos SCSI del anfitrión (`hostdev`), memoria en un fichero (`nvdimm`) y `pstore` | Igual que los anteriores |
+| Dispositivos SCSI (`hostdev`) y directorios (`filesystem`) del anfitrión | Igual que los anteriores |
+| Memoria en un fichero (`nvdimm`) y `pstore` | Igual que los anteriores |
 
 ## Comportamiento comprobado de libvirt y QEMU
 

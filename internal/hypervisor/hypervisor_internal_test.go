@@ -100,11 +100,12 @@ func TestParseOtherStorage(t *testing.T) {
 	t.Parallel()
 
 	for devices, want := range map[string]string{
-		"<hostdev mode='subsystem' type='usb'/>":                           "",
-		"<hostdev mode='subsystem' type='scsi'/>":                          "SCSI",
-		"<memory model='dimm'><target/></memory>":                          "",
-		"<memory model='nvdimm'><source><path>/x</path></source></memory>": "/x",
-		"<pstore backend='acpi-erst'><path>/x</path></pstore>":             "failure log",
+		"<hostdev mode='subsystem' type='usb'/>":                                        "",
+		"<hostdev mode='subsystem' type='scsi'/>":                                       "SCSI",
+		"<memory model='dimm'><target/></memory>":                                       "",
+		"<memory model='nvdimm'><source><path>/x</path></source></memory>":              "/x",
+		"<filesystem type='mount'><source dir='/srv/x'/><target dir='x'/></filesystem>": "/srv/x",
+		"<pstore backend='acpi-erst'><path>/x</path></pstore>":                          "failure log",
 	} {
 		domain, err := parseDomain("", devices, "")
 		if err != nil || (len(domain.Omitted) == 1) != (want != "") ||

@@ -3,7 +3,9 @@ package main
 import (
 	"bytes"
 	"encoding/json/v2"
+	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -203,6 +205,37 @@ func TestOptionsWinOverSecondary(t *testing.T) {
 	// This is how a replication sees it.
 	if usb, _ := values.Secondary("usb"); usb.Command != program {
 		t.Errorf("secondary = %+v", usb)
+	}
+}
+
+// TestReportWithoutTerminal checks that the reason of a failure arrives when nobody can read the log any more.
+func TestReportWithoutTerminal(t *testing.T) {
+	t.Parallel()
+
+	var received string
+
+	server := httptest.NewTestServer(t, http.HandlerFunc(func(_ http.ResponseWriter, request *http.Request) {
+		body, err := io.ReadAll(request.Body)
+		if err != nil {
+			t.Error(err)
+		}
+
+		received = string(body)
+	}))
+	server.Start()
+
+	reader, terminal := io.Pipe()
+
+	err := reader.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	reports := newReporter(server.URL+"/ping/web", terminal, slog.String("domain", webName))
+
+	err = reports.finish(t.Context(), errNoAnswer)
+	if !errors.Is(err, errNoAnswer) || !strings.Contains(received, errNoAnswer.Error()) {
+		t.Errorf("the check received %q, %v", received, err)
 	}
 }
 
