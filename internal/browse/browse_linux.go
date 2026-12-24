@@ -212,7 +212,7 @@ func serveFiles(ctx context.Context, request Request, images string) error {
 		arguments = append(arguments, "-m", selected)
 	}
 
-	arguments = append(arguments, "-o", "nosuid,nodev,noexec", "--", request.Directory)
+	arguments = append(arguments, "-o", "nosuid", "-o", "nodev", "-o", "noexec", "--", request.Directory)
 
 	command := exec.CommandContext(ctx, guestmount, arguments...)
 	// Libvirt would run its virtual machine as another user, who cannot see the disks.

@@ -24,7 +24,12 @@ const (
 	// because fuse2fs wants to write, and guestmount also has a temporary layer for that.
 	fakeGuestmount = `#!/bin/sh
 for argument; do
-	[ "$previous" != -a ] || [ -n "$image" ] || image=$argument
+	case "$previous $argument" in
+	"-a "*) image=${image:-$argument} ;;
+	"-m $mounted") echo "$argument is already mounted" >&2; exit 1 ;;
+	"-m "*) mounted=$argument ;;
+	"-o "*,*) echo "unknown option $argument" >&2; exit 1 ;;
+	esac
 	previous=$argument
 done
 copy=$(mktemp "$0.XXXXXX")
@@ -56,6 +61,9 @@ func browsable(t *testing.T) (*lab, int) {
 		return strings.TrimSpace(string(output))
 	}
 
+	// Old versions of mke2fs do not create the file.
+	check(t, os.WriteFile(raw, nil, 0o600))
+	check(t, os.Truncate(raw, diskSize))
 	run("mke2fs", "-q", "-t", "ext4", "-b", strconv.Itoa(fileSystemBlock), "-d", content, raw,
 		strconv.Itoa(diskSize/fileSystemBlock))
 

@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/inode64/virtkeep/internal/browse"
@@ -32,7 +33,10 @@ func browseCommand(ctx context.Context, arguments []string, stderr io.Writer) er
 
 	values.flags.Func("mount", "show only this `file system` of the machine, such as /dev/sda1, or /dev/sda1:/boot "+
 		"to choose its place; it can be repeated", func(value string) error {
-		fileSystems = append(fileSystems, value)
+		// The options are read twice, before and after the configuration file.
+		if !slices.Contains(fileSystems, value) {
+			fileSystems = append(fileSystems, value)
+		}
 
 		return nil
 	})
