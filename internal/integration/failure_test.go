@@ -6,7 +6,9 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -372,6 +374,51 @@ func TestPausedDomain(t *testing.T) {
 	requireIncremental(machine, backup, 1)
 }
 
+func (l *lab) redefineChild(pattern, replacement string) string {
+	l.t.Helper()
+
+	child := hypervisor.CheckpointPrefix + "interrupted"
+	l.command("virsh", "checkpoint-create-as", l.name, child)
+	description := l.command("virsh", "checkpoint-dumpxml", l.name, child)
+	modified := regexp.MustCompile(pattern).ReplaceAllString(description, replacement)
+	path := filepath.Join(l.directory, "child.xml")
+	check(l.t, os.WriteFile(path, []byte(modified), 0o600))
+	l.command("virsh", "checkpoint-create", l.name, path, "--redefine")
+
+	return child
+}
+
+func TestDisconnectedCheckpoints(t *testing.T) {
+	t.Parallel()
+
+	machine, backup := prepared(t)
+	machine.redefineChild(`(?s)<parent>.*?</parent>`, "")
+	machine.write("vda", 2*regionSize, block, 8)
+	checkFailedFull(t, machine, backup)
+	requireFull(machine, backup)
+}
+
+func TestCheckpointClockRollback(t *testing.T) {
+	t.Parallel()
+
+	machine, backup := prepared(t)
+	parent := machine.checkpoints()[0]
+	child := machine.redefineChild(`<creationTime>\d+</creationTime>`, "<creationTime>1</creationTime>")
+
+	domain, err := machine.client.Domain(t.Context(), machine.name)
+	check(t, err)
+
+	got, linked, err := machine.client.Checkpoints(t.Context(), domain)
+	check(t, err)
+
+	if !linked || !slices.Equal(got, []string{parent, child}) {
+		t.Errorf("checkpoints = %v, want the parent before its child", got)
+	}
+
+	machine.write("vda", 2*regionSize, block, 8)
+	requireIncremental(machine, backup, 2)
+}
+
 // TestInterruptedCheckpointWithoutBitmap loses the bitmap of one disk while the other can still use the old parent.
 func TestInterruptedCheckpointWithoutBitmap(t *testing.T) {
 	t.Parallel()
@@ -382,27 +429,7 @@ func TestInterruptedCheckpointWithoutBitmap(t *testing.T) {
 	machine.write("vda", 2*regionSize, block, 8)
 	machine.reformat("vdb", "raw")
 
-	before := machine.checkpoints()
-	failing := *backup
-	failing.Repository = failingRepository{
-		Repository: machine.repository,
-		backup: func(_ context.Context, request restic.BackupRequest) (restic.Summary, error) {
-			if request.Parent != "" {
-				t.Errorf("the backup used the unmerged parent %s", request.Parent)
-			}
-
-			return restic.Summary{}, errInjected
-		},
-	}
-
-	_, err := failing.Run(t.Context(), machine.request())
-	if !errors.Is(err, errInjected) {
-		t.Fatalf("error = %v, want the injected one", err)
-	}
-
-	if got := machine.checkpoints(); !slices.Equal(got, before) {
-		t.Fatalf("checkpoints after the failed full backup = %v, want %v", got, before)
-	}
+	checkFailedFull(t, machine, backup)
 
 	requireFull(machine, backup)
 }
@@ -424,7 +451,7 @@ func TestFullAfterFailedMerge(t *testing.T) {
 				// Forcing Restic to read unchanged regions makes the incremental fail after BeginBackup.
 				request.Parent = ""
 			} else {
-				got, listErr := machine.client.Checkpoints(ctx, domain)
+				got, _, listErr := machine.client.Checkpoints(ctx, domain)
 				check(t, listErr)
 
 				if len(got) != 3 || !slices.Contains(got, parent) {
@@ -469,19 +496,24 @@ func checkFailedFull(t *testing.T, machine *lab, backup *job.Backup) {
 	t.Helper()
 
 	before := machine.checkpoints()
-	backup.Repository = failingRepository{
+	failing := *backup
+	failing.Repository = failingRepository{
 		Repository: machine.repository,
-		backup: func(context.Context, restic.BackupRequest) (restic.Summary, error) {
+		backup: func(_ context.Context, request restic.BackupRequest) (restic.Summary, error) {
+			if request.Parent != "" {
+				t.Errorf("the backup used the parent %s", request.Parent)
+			}
+
 			return restic.Summary{}, errInjected
 		},
 	}
 
-	_, err := backup.Run(t.Context(), machine.request())
+	_, err := failing.Run(t.Context(), machine.request())
 	if !errors.Is(err, errInjected) {
 		t.Fatalf("error = %v, want the injected one", err)
 	}
 
 	if got := machine.checkpoints(); !slices.Equal(got, before) {
-		t.Errorf("checkpoints after the failed full backup = %v, want %v", got, before)
+		t.Fatalf("checkpoints after the failed full backup = %v, want %v", got, before)
 	}
 }

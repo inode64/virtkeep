@@ -190,7 +190,8 @@ Si el snapshot está completo pero el tamaño de región, los discos o su identi
 el checkpoint hasta verificar el FULL. También se respeta la
 [fecha del último punto fiable](docs/adr/0007-fecha-de-captura.md).
 
-El más reciente se decide por la fecha de creación. libvirt los da en orden, pero lo pierde si falla al borrar uno.
+Se respeta el orden de padres e hijos que devuelve libvirt. Un reloj atrasado puede fechar un hijo antes que su
+padre. Si los checkpoints de virtkeep forman ramas separadas, se hace un FULL antes de retirar un padre válido.
 
 Este es también el camino normal: no hay un modo de recuperación aparte.
 

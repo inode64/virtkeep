@@ -36,7 +36,7 @@ const (
 type Inventory interface {
 	Domain(ctx context.Context, name string, exclude ...string) (hypervisor.Domain, error)
 	DiskSize(ctx context.Context, domain hypervisor.Domain, disk string) (uint64, error)
-	Checkpoints(ctx context.Context, domain hypervisor.Domain) ([]string, error)
+	Checkpoints(ctx context.Context, domain hypervisor.Domain) ([]string, bool, error)
 }
 
 // Hypervisor controls the domain. The implementation is in the hypervisor package.

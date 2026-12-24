@@ -23,6 +23,9 @@ o falle el intento incremental y se repita la captura como FULL.
 El catálogo considera antiguas las fechas que superan en más de una hora el reloj local y la replicación las omite.
 Si el padre supera ese margen se hace un FULL con la hora actual, conservando el checkpoint hasta confirmarlo.
 
+Para elegir el padre de un incremental se usa la cadena de checkpoints de libvirt. La fecha de creación
+puede retroceder y el borrado fallido de un checkpoint puede romper la cadena. Si falta un vínculo se hace un FULL.
+
 ## Consecuencias
 
 Se mantiene el formato existente. Los puntos anteriores no se reescriben. Durante el ajuste, la fecha mostrada

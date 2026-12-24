@@ -151,8 +151,6 @@ type checkpointXML struct {
 	XMLName xml.Name            `xml:"domaincheckpoint"`
 	Name    string              `xml:"name"`
 	Disks   []checkpointDiskXML `xml:"disks>disk"`
-	// Created is a number of seconds that libvirt writes.
-	Created int64 `xml:"creationTime,omitempty"`
 }
 
 type checkpointDiskXML struct {
@@ -396,15 +394,18 @@ func parseBackupSocket(description string) (string, error) {
 	return backup.Server.Socket, nil
 }
 
-func parseCheckpointTime(description string) (int64, error) {
-	var checkpoint checkpointXML
+func parseCheckpointParent(description string) (string, error) {
+	var checkpoint struct {
+		XMLName xml.Name `xml:"domaincheckpoint"`
+		Parent  string   `xml:"parent>name"`
+	}
 
 	err := xml.Unmarshal([]byte(description), &checkpoint)
 	if err != nil {
-		return 0, fmt.Errorf("decode the checkpoint: %w", err)
+		return "", fmt.Errorf("decode the checkpoint: %w", err)
 	}
 
-	return checkpoint.Created, nil
+	return checkpoint.Parent, nil
 }
 
 // BitmapName returns the name under which a disk exports its dirty bitmap.
@@ -423,7 +424,6 @@ func backupXML(domain Domain, request BackupRequest) (string, string, error) {
 	checkpoint := checkpointXML{
 		XMLName: xml.Name{Space: "", Local: "domaincheckpoint"},
 		Name:    request.Checkpoint,
-		Created: 0,
 		Disks:   make([]checkpointDiskXML, 0, len(domain.Disks)),
 	}
 

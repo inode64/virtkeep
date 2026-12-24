@@ -47,8 +47,8 @@ func (h *fakeHypervisor) DiskSize(context.Context, hypervisor.Domain, string) (u
 	return h.capacity, nil
 }
 
-func (h *fakeHypervisor) Checkpoints(context.Context, hypervisor.Domain) ([]string, error) {
-	return slices.Clone(h.checkpoints), nil
+func (h *fakeHypervisor) Checkpoints(context.Context, hypervisor.Domain) ([]string, bool, error) {
+	return slices.Clone(h.checkpoints), true, nil
 }
 
 func (h *fakeHypervisor) DeleteCheckpoint(ctx context.Context, domain hypervisor.Domain, name string) error {

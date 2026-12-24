@@ -99,7 +99,9 @@ func (b *Backup) findParent(ctx context.Context, domain hypervisor.Domain) (hist
 
 	var prior history
 
-	prior.checkpoints, err = b.Hypervisor.Checkpoints(ctx, domain)
+	var linked bool
+
+	prior.checkpoints, linked, err = b.Hypervisor.Checkpoints(ctx, domain)
 	if err != nil {
 		return history{}, fmt.Errorf("list the checkpoints: %w", err)
 	}
@@ -117,6 +119,10 @@ func (b *Backup) findParent(ctx context.Context, domain hypervisor.Domain) (hist
 	for _, checkpoint := range slices.Backward(prior.checkpoints) {
 		prior.base, err = b.load(ctx, domain, checkpoint, snapshots)
 		if !errors.Is(err, errNoParent) {
+			if prior.base != nil && !linked {
+				prior.base.fullReason = "checkpoints do not form a single chain"
+			}
+
 			return prior, err
 		}
 

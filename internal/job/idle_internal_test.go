@@ -92,8 +92,8 @@ func (*poweredOffHypervisor) Busy(context.Context, hypervisor.Domain) (bool, err
 	return false, nil
 }
 
-func (*poweredOffHypervisor) Checkpoints(context.Context, hypervisor.Domain) ([]string, error) {
-	return nil, nil
+func (*poweredOffHypervisor) Checkpoints(context.Context, hypervisor.Domain) ([]string, bool, error) {
+	return nil, true, nil
 }
 
 func (h *poweredOffHypervisor) BeginBackup(

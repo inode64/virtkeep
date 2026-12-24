@@ -262,17 +262,20 @@ func TestBackupXMLWithoutRecord(t *testing.T) {
 	}
 }
 
-func TestParseCheckpointTime(t *testing.T) {
+func TestParseCheckpointParent(t *testing.T) {
 	t.Parallel()
 
-	created, err := parseCheckpointTime(
-		"<domaincheckpoint><name>x</name><creationTime>42</creationTime></domaincheckpoint>",
-	)
-	if err != nil || created != 42 {
-		t.Errorf("parseCheckpointTime() = %d, %v, want 42", created, err)
+	for description, want := range map[string]string{
+		"<domaincheckpoint><name>x</name><parent><name>y</name></parent></domaincheckpoint>": "y",
+		"<domaincheckpoint><name>x</name></domaincheckpoint>":                                "",
+	} {
+		parent, err := parseCheckpointParent(description)
+		if err != nil || parent != want {
+			t.Errorf("parent = %q, %v, want %q", parent, err, want)
+		}
 	}
 
-	_, err = parseCheckpointTime("<domaincheckpoint>")
+	_, err := parseCheckpointParent("<domaincheckpoint>")
 	if err == nil {
 		t.Error("a broken description was accepted")
 	}

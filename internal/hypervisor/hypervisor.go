@@ -2,7 +2,6 @@
 package hypervisor
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -266,37 +265,42 @@ func (c *Client) EndBackup(ctx context.Context, domain Domain, socket string) er
 	return nil
 }
 
-// Checkpoints returns the checkpoints of virtkeep, the oldest first.
-func (c *Client) Checkpoints(ctx context.Context, domain Domain) ([]string, error) {
+// Checkpoints returns our checkpoints in topological order and whether they form a single chain.
+func (c *Client) Checkpoints(ctx context.Context, domain Domain) ([]string, bool, error) {
 	err := c.ready(ctx)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
 	flags := uint32(libvirt.DomainCheckpointListTopological)
 
 	checkpoints, _, err := c.connection.DomainListAllCheckpoints(domain.handle, 1, flags)
 	if err != nil {
-		return nil, fmt.Errorf("list the checkpoints of %s: %w", domain.Name, err)
-	}
-
-	checkpoints = slices.DeleteFunc(checkpoints, func(checkpoint libvirt.DomainCheckpoint) bool {
-		return !strings.HasPrefix(checkpoint.Name, CheckpointPrefix)
-	})
-
-	if len(checkpoints) > 1 {
-		err = c.sortCheckpoints(checkpoints)
-		if err != nil {
-			return nil, fmt.Errorf("sort the checkpoints of %s: %w", domain.Name, err)
-		}
+		return nil, false, fmt.Errorf("list the checkpoints of %s: %w", domain.Name, err)
 	}
 
 	names := make([]string, 0, len(checkpoints))
+	linked := true
+
 	for _, checkpoint := range checkpoints {
+		if !strings.HasPrefix(checkpoint.Name, CheckpointPrefix) {
+			continue
+		}
+
+		// libvirt can lose a parent link after a failed deletion. Wall time cannot prove ancestry.
+		if linked && len(names) != 0 {
+			parent, err := c.checkpointParent(checkpoint)
+			if err != nil {
+				return nil, false, err
+			}
+
+			linked = parent == names[len(names)-1]
+		}
+
 		names = append(names, checkpoint.Name)
 	}
 
-	return names, nil
+	return names, linked, nil
 }
 
 // DeleteCheckpoint removes a checkpoint; libvirt merges its changes into the previous one.
@@ -320,29 +324,13 @@ func (c *Client) DiscardCheckpoint(ctx context.Context, domain Domain, name stri
 	return nil
 }
 
-// sortCheckpoints puts the oldest first. When libvirt fails to delete a checkpoint, it forgets that the next one comes
-// after it, and lists them in any order.
-func (c *Client) sortCheckpoints(checkpoints []libvirt.DomainCheckpoint) error {
-	created := make(map[string]int64, len(checkpoints))
-
-	for _, checkpoint := range checkpoints {
-		description, err := c.connection.DomainCheckpointGetXMLDesc(checkpoint,
-			uint32(libvirt.DomainCheckpointXMLNoDomain))
-		if err != nil {
-			return fmt.Errorf("get the description of %s: %w", checkpoint.Name, err)
-		}
-
-		created[checkpoint.Name], err = parseCheckpointTime(description)
-		if err != nil {
-			return err
-		}
+func (c *Client) checkpointParent(checkpoint libvirt.DomainCheckpoint) (string, error) {
+	description, err := c.connection.DomainCheckpointGetXMLDesc(checkpoint, uint32(libvirt.DomainCheckpointXMLNoDomain))
+	if err != nil {
+		return "", fmt.Errorf("get the description of %s: %w", checkpoint.Name, err)
 	}
 
-	slices.SortStableFunc(checkpoints, func(a, b libvirt.DomainCheckpoint) int {
-		return cmp.Compare(created[a.Name], created[b.Name])
-	})
-
-	return nil
+	return parseCheckpointParent(description)
 }
 
 func (c *Client) removeCheckpoint(
