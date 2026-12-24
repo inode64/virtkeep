@@ -104,7 +104,8 @@ varios puntos a la vez para compararlos.
 ### FR-011 Estado
 
 Mostrar, a partir del repositorio, la última copia válida de cada VM, su antigüedad y las copias incompletas, en texto y
-en JSON para la monitorización.
+en JSON para la monitorización. Permitir consultar la consistencia, los discos y las omisiones de un punto.
+Avisar de las VM locales sin configurar cuando se haya definido una lista de VM.
 
 ### FR-012 Verificación
 
@@ -126,7 +127,8 @@ pausa y las apaga al terminar (ver `BACKUP_DESIGN.md`).
 - Espacio de scratch y staging comprobado antes de empezar y vigilado durante la copia.
 - Logs estructurados con el UUID de ejecución y sin secretos.
 - Contraseñas de Restic mediante fichero o comando, nunca en argumentos.
-- La indisponibilidad de un secundario no afecta al primario.
+- La indisponibilidad de un secundario permite seguir haciendo copias en el primario. La consolidación exige
+  consultar los secundarios que protegen copias pendientes. La protección está activa por defecto.
 - Perder el disco del sistema del hipervisor no impide listar, navegar ni restaurar las copias.
 - Código de salida distinto de cero si alguna VM no se ha copiado.
 
@@ -136,8 +138,9 @@ pausa y las apaga al terminar (ver `BACKUP_DESIGN.md`).
 - `filesystem-consistent`: freeze y thaw mediante QEMU Guest Agent.
 - `powered-off`: la VM estaba apagada.
 
-El punto registra el nivel **obtenido**, no el solicitado. Si el freeze falla, la política decide entre continuar como
-`crash-consistent` o abortar. No usar la etiqueta `application-consistent`.
+El punto registra el nivel **obtenido**. Con `freeze: try` se pueden espaciar los intentos con `freeze_every`
+y continuar como `crash-consistent` si falla la congelación. Con `freeze: require` cada copia de una VM en ejecución
+requiere que la congelación tenga éxito. No usar la etiqueta `application-consistent`.
 
 ## 7. Criterios de aceptación
 

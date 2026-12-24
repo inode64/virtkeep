@@ -38,6 +38,7 @@ de las VM configuradas y termina. Si más adelante hay un modo servicio, será u
 | `consolidate` | Aplicar la retención y liberar espacio, solo sobre el repositorio |
 | `list` | Ver las VM del hipervisor y qué discos se pueden copiar |
 | `snapshots`, `status` | Listar puntos y comprobar la antigüedad de las copias |
+| `inspect` | Consultar la consistencia obtenida, los discos, las regiones leídas y las omisiones de un punto |
 | `mcp` | Responder a las consultas de un asistente de IA |
 | `browse` | Navegar por los archivos de un punto |
 | `restore` | Recuperar discos o la VM |
@@ -58,7 +59,9 @@ Un fichero YAML. Las opciones de la línea de órdenes ganan al fichero, y el fi
 
 Adaptador sobre `digitalocean/go-libvirt`, que habla el protocolo RPC de libvirt sin `libvirt.so`. Se encarga de:
 
-- Descubrir dominios, discos y capacidades.
+- Descubrir dominios, discos y capacidades. `status` y `doctor` avisan de los dominios locales que faltan en
+  `machines` cuando hay VM configuradas. `exclude_machines` silencia avisos concretos.
+- Resolver la ruta de los volúmenes de fichero locales para comprobar la identidad de la imagen.
 - Iniciar y cerrar el backup (`DomainBackupBegin`, `DomainBackupGetXMLDesc`, `DomainAbortJob`).
 - Gestionar checkpoints (`DomainListAllCheckpoints`, `DomainCheckpointDelete`).
 - Coordinar freeze y thaw (`DomainFsfreeze`, `DomainFsthaw`).
@@ -81,7 +84,8 @@ Si el servidor no ofrece el contexto del bitmap, no se continúa como incrementa
 ### Árbol de regiones (`internal/regionfs`)
 
 Sistema de ficheros FUSE de solo lectura con una entrada por región. Leer una región modificada devuelve datos; leer una
-sin cambios devuelve **siempre** `EIO`, también a root.
+sin cambios devuelve **siempre** `EIO`, también a root. Si la región ya se copió al fichero de staging,
+se lee por desplazamiento en el búfer de cada petición FUSE.
 
 ### Almacén (`internal/restic`)
 
@@ -97,10 +101,9 @@ nombres guardados en el repositorio ([ADR 8](docs/adr/0008-identidad-de-vm.md)).
 
 ### Asistentes de IA (`virtkeep mcp`)
 
-Servidor MCP por la entrada y salida estándar, con el SDK oficial. Ofrece `list_machines`, `list_snapshots` y
-`get_status`, que son las mismas consultas que `list`, `snapshots` y `status`. No hay ninguna herramienta que copie,
-restaure o borre: quien convenza al asistente no puede tocar las copias. No escucha en la red; para consultar otro equipo
-se ejecuta por SSH.
+Servidor MCP de solo lectura por la entrada y salida estándar, con el SDK oficial. Las consultas `list_machines`,
+`list_snapshots`, `inspect_snapshot` y `get_status` corresponden a `list`, `snapshots`, `inspect` y `status`.
+Para consultar otro equipo se ejecuta por SSH. El servidor no abre puertos de red.
 
 ### Recuperación (`internal/recovery`)
 
@@ -111,22 +114,26 @@ Restauración y navegación por archivos (ver `RECOVERY_DESIGN.md`).
 1. Adquirir el bloqueo de la VM (`flock`). Si está ocupado, omitir esta VM.
 2. Consultar los checkpoints en libvirt y los snapshots en el repositorio, y reconciliarlos (`BACKUP_DESIGN.md`,
    apartado 6). Si el repositorio no responde, terminar sin tocar la VM.
-3. Decidir FULL o incremental y comprobar el espacio de scratch y staging.
+3. Decidir FULL o incremental. Tras esperar turno, volver a comprobar la VM, los permisos de QEMU y el espacio
+   para scratch.
 4. Congelar los sistemas de ficheros si la política lo pide.
 5. Llamar **una vez** a `DomainBackupBegin` con el XML del backup. Si algún disco admite incrementales, incluir en
    esa llamada el XML del checkpoint nuevo para que ambos queden en el mismo instante.
 6. Descongelar inmediatamente, también si el paso 5 falla.
 7. Copiar el XML, la NVRAM y el estado del TPM.
 8. Conectar por NBD, consultar asignación y bitmap, y calcular las regiones que hay que leer.
-9. Con staging: leer las regiones a disco local y cerrar el job. Sin staging: se leerán bajo demanda.
-10. Montar el árbol y ejecutar `restic backup`, desde fuera del montaje, con el snapshot confirmado como padre.
+9. Si se usa staging, reservar espacio, leer las regiones a disco local y cerrar el job. El contraste y el staging
+   comparten el fichero temporal y contabilizan las reservas de las demás VM.
+10. Montar el árbol y ejecutar `restic backup` desde fuera del montaje. Los incrementales indican el padre
+    mediante `--parent` y los FULL usan `--force`.
 11. Desmontar, cerrar el job de libvirt si sigue abierto y esperar a que termine.
 12. Verificar el snapshot (`RESTIC_DESIGN.md`, apartado 5).
 13. Si había un checkpoint anterior, borrarlo para confirmar la copia.
 14. Liberar el bloqueo.
 
-Si algo falla entre los pasos 5 y 12, se borra el checkpoint **nuevo**: libvirt fusiona sus cambios con el anterior y el
-siguiente incremental los recoge.
+Si la captura falla tras crear el checkpoint, se pide a libvirt que fusione sus cambios con el padre. Si la
+fusión falla, se conservan ambos hasta verificar un FULL. La continuidad se determina por la relación de
+parentesco de los checkpoints, incluso cuando retrocede el reloj ([ADR 7](docs/adr/0007-fecha-de-captura.md)).
 
 ### Avisos
 
@@ -156,6 +163,7 @@ No se guarda ninguno. Cada dato tiene un único origen:
 | Snapshot que le corresponde | Repositorio, por la etiqueta `run=<uuid>` |
 | Si un snapshot está completo | Resumen que Restic guarda en el propio snapshot (`RESTIC_DESIGN.md`, apartado 5) |
 | Fecha de cada región | `restic ls` del snapshot padre |
+| Última lectura completa y última congelación conseguida | Manifiesto del padre |
 | Qué falta por replicar | Fecha y etiquetas `run` de las copias completas de cada VM en el secundario |
 | Historial y errores | Logs del sistema |
 
