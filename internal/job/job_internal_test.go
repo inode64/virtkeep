@@ -39,6 +39,11 @@ type fakeHypervisor struct {
 	Hypervisor
 
 	checkpoints []string
+	capacity    uint64
+}
+
+func (h *fakeHypervisor) DiskSize(context.Context, hypervisor.Domain, string) (uint64, error) {
+	return h.capacity, nil
 }
 
 func (h *fakeHypervisor) Checkpoints(context.Context, hypervisor.Domain) ([]string, error) {
@@ -138,7 +143,7 @@ func testRepository(t *testing.T, snapshots ...restic.Snapshot) fakeRepository {
 }
 
 func testBackup(checkpoints []string, repository Repository) (*Backup, *fakeHypervisor) {
-	machine := &fakeHypervisor{Hypervisor: nil, checkpoints: checkpoints}
+	machine := &fakeHypervisor{Hypervisor: nil, checkpoints: checkpoints, capacity: testSize}
 
 	return &Backup{
 		CompareEvery: 0,
@@ -466,5 +471,48 @@ func TestParentWithoutMatchingImage(t *testing.T) {
 			!slices.Equal(machine.checkpoints, []string{older}) {
 			t.Errorf("image %q: parent %+v, %v, checkpoints %v", identity, base, err, machine.checkpoints)
 		}
+	}
+}
+
+func TestPreviewKeepsCheckpoints(t *testing.T) {
+	t.Parallel()
+
+	repository := testRepository(t, testSnapshot("1", 3), testSnapshot("2", 1))
+	backup, machine := testBackup([]string{older, newer}, repository)
+	domain := testDomain(testDisk)
+
+	check := func(want Forecast) {
+		t.Helper()
+
+		got, err := backup.Preview(t.Context(), domain, false)
+		if err != nil || got != want {
+			t.Errorf("preview = %+v, %v, want %+v", got, err, want)
+		}
+
+		if !slices.Equal(machine.checkpoints, []string{older, newer}) {
+			t.Fatalf("the preview left checkpoints %v", machine.checkpoints)
+		}
+	}
+
+	check(Forecast{Full: false, Reason: "parent snapshot-1"})
+
+	machine.capacity++
+
+	check(Forecast{Full: true, Reason: "size changed for vda"})
+
+	domain.Images[testDisk] = "different"
+
+	check(Forecast{Full: true, Reason: "cannot confirm image identity for vda"})
+
+	domain.Whole = domain.Disks
+
+	check(Forecast{Full: true, Reason: "no disk records changes"})
+
+	repository.err = errFake
+	backup.Repository = repository
+
+	_, err := backup.Preview(t.Context(), domain, false)
+	if !errors.Is(err, errFake) {
+		t.Errorf("repository failure: %v", err)
 	}
 }

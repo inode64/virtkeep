@@ -32,17 +32,23 @@ const (
 	settlePause = 200 * time.Millisecond
 )
 
+// Inventory reads the domain and its checkpoints without starting a backup.
+type Inventory interface {
+	Domain(ctx context.Context, name string, exclude ...string) (hypervisor.Domain, error)
+	DiskSize(ctx context.Context, domain hypervisor.Domain, disk string) (uint64, error)
+	Checkpoints(ctx context.Context, domain hypervisor.Domain) ([]string, error)
+}
+
 // Hypervisor controls the domain. The implementation is in the hypervisor package.
 type Hypervisor interface {
 	Guest
 	IdleMachine
+	Inventory
 
-	Domain(ctx context.Context, name string, exclude ...string) (hypervisor.Domain, error)
 	ActiveBackup(ctx context.Context, domain hypervisor.Domain) (string, error)
 	BeginBackup(ctx context.Context, domain hypervisor.Domain, request hypervisor.BackupRequest) error
 	Busy(ctx context.Context, domain hypervisor.Domain) (bool, error)
 	EndBackup(ctx context.Context, domain hypervisor.Domain, socket string) error
-	Checkpoints(ctx context.Context, domain hypervisor.Domain) ([]string, error)
 	DeleteCheckpoint(ctx context.Context, domain hypervisor.Domain, name string) error
 	DiscardCheckpoint(ctx context.Context, domain hypervisor.Domain, name string) error
 }

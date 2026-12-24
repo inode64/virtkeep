@@ -45,6 +45,7 @@ func backupCommand(ctx context.Context, arguments []string, stdout, stderr io.Wr
 	values := newSettings(backupName, stderr)
 	values.addLibvirt()
 	values.addBackup()
+	simulate := values.flags.Bool("dry-run", false, "show the expected backup and why, without starting it")
 
 	err := values.parse(arguments)
 	if err != nil {
@@ -61,6 +62,10 @@ func backupCommand(ctx context.Context, arguments []string, stdout, stderr io.Wr
 
 	if len(machines) == 0 {
 		return fmt.Errorf("%w: name a machine, or list them in the configuration file", errUsage)
+	}
+
+	if *simulate {
+		return values.preview(ctx, machines, stdout)
 	}
 
 	stdout, stderr = newLockedWriter(stdout), newLockedWriter(stderr)
@@ -159,6 +164,20 @@ func (s *settings) runBackup(
 		return job.Result{}, err
 	}
 
+	backup := s.newBackup(client, host, slots, logger)
+	result, err := backup.Run(ctx, request)
+
+	err = errors.Join(err, client.Close())
+	if err != nil {
+		return job.Result{}, fmt.Errorf("back up the machine: %w", err)
+	}
+
+	return result, nil
+}
+
+func (s *settings) newBackup(
+	client *hypervisor.Client, host string, slots *job.Slots, logger *slog.Logger,
+) *job.Backup {
 	repository := openShared(s.Restic)
 
 	staging := s.Backup.Staging
@@ -167,7 +186,7 @@ func (s *settings) runBackup(
 		staging = job.StagingNever
 	}
 
-	backup := job.Backup{
+	return &job.Backup{
 		Hypervisor:     client,
 		Repository:     repository,
 		Logger:         logger,
@@ -181,15 +200,6 @@ func (s *settings) runBackup(
 		CompareEvery:   s.Backup.CompareEvery,
 		Slots:          slots,
 	}
-
-	result, err := backup.Run(ctx, request)
-
-	err = errors.Join(err, client.Close())
-	if err != nil {
-		return job.Result{}, fmt.Errorf("back up the machine: %w", err)
-	}
-
-	return result, nil
 }
 
 func (s *settings) connect() (*hypervisor.Client, error) {

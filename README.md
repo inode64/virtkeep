@@ -88,6 +88,7 @@ machines:
 
 ```sh
 virtkeep doctor         # comprueba la configuración, el repositorio y cada VM
+virtkeep backup -dry-run  # anticipa FULL o incremental y explica el motivo para cada VM
 virtkeep backup         # copia todas las VM de la lista
 virtkeep backup web     # copia solo esa
 virtkeep list           # VM del hipervisor y qué discos se pueden copiar
@@ -107,6 +108,10 @@ virtkeep restore 1a2b3c4d /srv/web                 # escribe la VM en un directo
 virtkeep restore -disk vda 1a2b3c4d /srv/vda.raw   # solo un disco
 virtkeep restore -disk vda -disk vdb 1a2b3c4d /srv/discos   # varios, en un directorio nuevo
 ```
+
+`backup -dry-run` consulta libvirt y el repositorio sin arrancar VM, alterar checkpoints, escribir copias ni enviar
+avisos. Puedes combinarlo con `-compare` o indicar las VM por nombre. El resultado es una previsión. Solo al iniciar
+la captura se puede confirmar que el bitmap es utilizable y saber qué bloques han cambiado.
 
 `restore` recibe el identificador de una copia, que muestra `snapshots`, y nunca sobrescribe nada.
 Para usar `consolidate` añade una política de retención. Para `replicate` configura los

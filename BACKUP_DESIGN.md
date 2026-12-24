@@ -133,6 +133,12 @@ En ambos casos:
 - La VM se ha restaurado o recreado.
 - Ha cambiado el tamaño de región o la lista de discos excluidos.
 
+`virtkeep backup -dry-run` aplica los mismos criterios de elección del padre y consulta la capacidad de los discos
+en libvirt. Indica qué imagen ha cambiado o qué padre se podría usar, así como los discos de lectura completa y los
+contrastes. Omite la limpieza de checkpoints y cualquier captura. Para una VM apagada que permita `powered_off: start`
+usa la definición inactiva, que puede carecer de parte de la cadena. El resultado puede cambiar cuando arranque o
+cuando libvirt y NBD comprueben los bitmaps.
+
 Un FULL relee el disco, pero Restic deduplica lo que ya estaba guardado: cuesta lectura y CPU, no tanto espacio.
 
 **Cortes de energía.** Si QEMU termina de forma brusca, los bitmaps quedan inconsistentes. Tras un corte, *todas* las VM

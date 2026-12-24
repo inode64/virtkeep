@@ -120,13 +120,10 @@ func checkRepository(ctx context.Context, repository *restic.Repository) (string
 	return "it exists and the password is right", nil
 }
 
-// checkMachine proves that the machine can be backed up as it is configured.
-func (s *settings) checkMachine(ctx context.Context, machine config.Machine) (string, error) {
-	client, err := s.connect()
-	if err != nil {
-		return "", err
-	}
-
+// inspectMachine also inspects a powered-off machine without starting it.
+func (s *settings) inspectMachine(
+	ctx context.Context, client *hypervisor.Client, machine config.Machine,
+) (hypervisor.Domain, bool, error) {
 	domain, err := client.Domain(ctx, machine.Name, machine.Exclude...)
 	off := errors.Is(err, hypervisor.ErrInactive) &&
 		cmp.Or(machine.PoweredOff, s.Backup.PoweredOff) == job.PoweredOffStart
@@ -134,6 +131,18 @@ func (s *settings) checkMachine(ctx context.Context, machine config.Machine) (st
 	if off {
 		domain, err = client.Startable(ctx, machine.Name, machine.Exclude...)
 	}
+
+	return domain, off, err
+}
+
+// checkMachine proves that the machine can be backed up as it is configured.
+func (s *settings) checkMachine(ctx context.Context, machine config.Machine) (string, error) {
+	client, err := s.connect()
+	if err != nil {
+		return "", err
+	}
+
+	domain, off, err := s.inspectMachine(ctx, client, machine)
 
 	err = errors.Join(err, client.Close())
 	if err != nil {

@@ -1,0 +1,57 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+
+	"github.com/inode64/virtkeep/internal/config"
+	"github.com/inode64/virtkeep/internal/job"
+)
+
+// preview stays outside the backup reporters: a simulation must not count as a successful scheduled run.
+func (s *settings) preview(ctx context.Context, machines []config.Machine, stdout io.Writer) error {
+	table := newTable(stdout, "MACHINE", "EXPECTED", "REASON")
+
+	var failures []error
+
+	for _, machine := range machines {
+		forecast, err := s.previewMachine(ctx, machine)
+		if err != nil {
+			failures = append(failures, fmt.Errorf("%s: %w", machine.Name, err))
+
+			continue
+		}
+
+		table.row(machine.Name, readKind(forecast.Full), forecast.Reason)
+	}
+
+	return errors.Join(errors.Join(failures...), table.flush())
+}
+
+func (s *settings) previewMachine(ctx context.Context, machine config.Machine) (job.Forecast, error) {
+	client, err := s.connect()
+	if err != nil {
+		return job.Forecast{}, err
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, s.Backup.Timeout)
+	defer cancel()
+
+	domain, off, err := s.inspectMachine(ctx, client, machine)
+
+	var forecast job.Forecast
+
+	if err == nil {
+		backup := s.newBackup(client, "", nil, slog.New(slog.DiscardHandler))
+		forecast, err = backup.Preview(ctx, domain, s.compare)
+
+		if off {
+			forecast.Reason += ", machine off (would start paused)"
+		}
+	}
+
+	return forecast, errors.Join(err, client.Close())
+}

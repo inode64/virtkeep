@@ -35,44 +35,51 @@ type parent struct {
 // reconcile finds the newest checkpoint with a complete snapshot and removes the others. It returns errNoParent when
 // the next backup must be full.
 func (b *Backup) reconcile(ctx context.Context, domain hypervisor.Domain) (*parent, error) {
-	// The repository goes first: if it does not answer, no checkpoint is touched.
-	snapshots, err := b.snapshots(ctx, domain)
-	if err != nil {
+	base, checkpoints, err := b.findParent(ctx, domain)
+	if err != nil && !errors.Is(err, errNoParent) {
 		return nil, err
 	}
 
-	checkpoints, err := b.Hypervisor.Checkpoints(ctx, domain)
-	if err != nil {
-		return nil, fmt.Errorf("list the checkpoints: %w", err)
-	}
-
-	var base *parent
-
 	for _, checkpoint := range slices.Backward(checkpoints) {
-		if base == nil {
-			base, err = b.load(ctx, domain, checkpoint, snapshots)
-			if err == nil {
-				continue
-			}
-
-			if !errors.Is(err, errNoParent) {
-				return nil, err
-			}
+		if base != nil && base.checkpoint == checkpoint {
+			continue
 		}
 
 		b.Logger.InfoContext(ctx, "removing a checkpoint that is not needed", "checkpoint", checkpoint)
 
-		err = b.Hypervisor.DiscardCheckpoint(ctx, domain, checkpoint)
-		if err != nil {
-			return nil, fmt.Errorf("remove the checkpoint %s: %w", checkpoint, err)
+		removeErr := b.Hypervisor.DiscardCheckpoint(ctx, domain, checkpoint)
+		if removeErr != nil {
+			return nil, fmt.Errorf("remove the checkpoint %s: %w", checkpoint, removeErr)
 		}
 	}
 
-	if base == nil {
-		return nil, errNoParent
+	return base, err
+}
+
+// findParent does not clean up checkpoints, so a preview can make the same choice without changing the domain.
+func (b *Backup) findParent(ctx context.Context, domain hypervisor.Domain) (*parent, []string, error) {
+	snapshots, err := b.snapshots(ctx, domain)
+	if err != nil {
+		return nil, nil, err
 	}
 
-	return base, nil
+	checkpoints, err := b.Hypervisor.Checkpoints(ctx, domain)
+	if err != nil {
+		return nil, nil, fmt.Errorf("list the checkpoints: %w", err)
+	}
+
+	reason := fmt.Errorf("%w: no virtkeep checkpoint", errNoParent)
+
+	for _, checkpoint := range slices.Backward(checkpoints) {
+		base, err := b.load(ctx, domain, checkpoint, snapshots)
+		if !errors.Is(err, errNoParent) {
+			return base, checkpoints, err
+		}
+
+		reason = err
+	}
+
+	return nil, checkpoints, reason
 }
 
 func (b *Backup) snapshots(ctx context.Context, domain hypervisor.Domain) ([]restic.Snapshot, error) {
@@ -94,7 +101,7 @@ func (b *Backup) load(
 		return snapshot.Tag(catalog.RunTag) == run && snapshot.Complete()
 	})
 	if position < 0 {
-		return nil, errNoParent
+		return nil, fmt.Errorf("%w: missing or incomplete snapshot", errNoParent)
 	}
 
 	snapshot := snapshots[position]
@@ -110,8 +117,12 @@ func (b *Backup) load(
 	}
 	base.index(files)
 
-	if snapshot.Tag(restic.FilesTag) != strconv.Itoa(len(files)) || !b.comparable(domain, description) {
-		return nil, errNoParent
+	if snapshot.Tag(restic.FilesTag) != strconv.Itoa(len(files)) {
+		return nil, fmt.Errorf("%w: file count changed", errNoParent)
+	}
+
+	if !b.comparable(domain, description) {
+		return nil, fmt.Errorf("%w: disks or region size changed", errNoParent)
 	}
 
 	for _, name := range domain.Disks {
@@ -139,7 +150,7 @@ func (b *Backup) reject(ctx context.Context, domain hypervisor.Domain, cause err
 
 	b.Logger.WarnContext(ctx, "the previous backup is damaged, so it cannot be continued", "error", cause)
 
-	return errNoParent
+	return fmt.Errorf("%w: damaged snapshot", errNoParent)
 }
 
 // contents reads both parts at the same time, because opening the repository takes longer than reading them.

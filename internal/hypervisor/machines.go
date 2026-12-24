@@ -105,6 +105,21 @@ func (c *Client) machine(ctx context.Context, handle libvirt.Domain, exclude []s
 	return machine, nil
 }
 
+// DiskSize returns the capacity visible to the guest before any backup job is started.
+func (c *Client) DiskSize(ctx context.Context, domain Domain, disk string) (uint64, error) {
+	err := c.ready(ctx)
+	if err != nil {
+		return 0, err
+	}
+
+	_, capacity, _, err := c.connection.DomainGetBlockInfo(domain.handle, disk, 0)
+	if err != nil {
+		return 0, fmt.Errorf("get the size of %s: %w", disk, err)
+	}
+
+	return capacity, nil
+}
+
 func parseDisks(description string, exclude []string) ([]Disk, error) {
 	var definition domainXML
 
