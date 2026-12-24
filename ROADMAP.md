@@ -72,5 +72,6 @@ binario.
 | Límite y ubicación de scratch y staging | Reserva de 1 GiB; staging solo con un repositorio remoto y hasta 16 GiB |
 | Tratamiento de VM apagadas | [ADR 4](docs/adr/0004-vm-apagadas.md) |
 | Identidad de los discos al verificar y restaurar | [ADR 5](docs/adr/0005-validacion-de-discos.md) |
+| Continuidad de las imágenes con bitmap | [ADR 6](docs/adr/0006-continuidad-de-imagenes.md) |
 | `restic mount` como fuente para navegar | Funciona en local; medir en remoto |
 | Montaje de los sistemas de ficheros del invitado | `guestmount`, o el disco como fichero |

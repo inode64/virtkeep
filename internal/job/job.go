@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"slices"
 	"time"
 	"uuid"
@@ -171,6 +172,12 @@ func (b *Backup) advance(
 		return Result{}, err
 	}
 
+	if base != nil && base.replaced != "" {
+		b.Logger.InfoContext(ctx, "cannot confirm the disk identity, making a full backup", "disk", base.replaced)
+
+		return b.replace(ctx, request, domain, space, base.checkpoint)
+	}
+
 	if base != nil {
 		base.compare = request.Compare || b.isDue(base.manifest.WholeRead)
 	}
@@ -186,12 +193,33 @@ func (b *Backup) advance(
 	b.Logger.WarnContext(ctx, "incremental backup is not possible, making a full one",
 		"next_run", request.Run, "error", err)
 
+	if errors.Is(err, errLayoutChanged) {
+		return b.replace(ctx, request, domain, space, base.checkpoint)
+	}
+
 	err = b.Hypervisor.DiscardCheckpoint(ctx, domain, base.checkpoint)
 	if err != nil {
 		return Result{}, fmt.Errorf("discard the unusable checkpoint: %w", err)
 	}
 
 	return b.wait(ctx, request, domain, space, nil)
+}
+
+// replace keeps the previous checkpoint until the full backup of the new disks is confirmed.
+func (b *Backup) replace(
+	ctx context.Context, request Request, domain hypervisor.Domain, space *workspace, previous string,
+) (Result, error) {
+	result, err := b.wait(ctx, request, domain, space, nil)
+	if err != nil {
+		return result, err
+	}
+
+	err = b.Hypervisor.DiscardCheckpoint(context.WithoutCancel(ctx), domain, previous)
+	if err != nil {
+		b.Logger.WarnContext(ctx, "the previous checkpoint remains until the next run", "error", err)
+	}
+
+	return result, nil
 }
 
 // wait makes the backup when it is the turn of the machine.
@@ -310,7 +338,8 @@ func (b *Backup) refresh(
 		return current, errors.Join(fmt.Errorf("%w: %s", errReplaced, request.Machine), b.stopIdle(ctx, current))
 	}
 
-	if base != nil && (!slices.Equal(current.Disks, domain.Disks) || !slices.Equal(current.Whole, domain.Whole)) {
+	if base != nil && (!slices.Equal(current.Disks, domain.Disks) || !slices.Equal(current.Whole, domain.Whole) ||
+		!maps.Equal(current.Images, domain.Images)) {
 		return current, fmt.Errorf("%w: they are %q", errLayoutChanged, current.Disks)
 	}
 

@@ -396,3 +396,49 @@ func TestRejectHostDevices(t *testing.T) {
 		}
 	}
 }
+
+func TestBackingIdentity(t *testing.T) {
+	t.Parallel()
+
+	directory := t.TempDir()
+	top, base := filepath.Join(directory, "top"), filepath.Join(directory, "base")
+
+	for _, path := range []string{top, base} {
+		err := os.WriteFile(path, nil, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var disk domainDiskXML
+
+	err := decodeDomain(fmt.Sprintf(`<disk><driver type="qcow2"/><source file="%s"/>
+<backingStore type="file"><format type="raw"/><source file="%s"/><backingStore/></backingStore></disk>`,
+		top, base), &disk)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	before := disk.identity()
+	if before == "" {
+		t.Skip("the file system does not report image identity")
+	}
+
+	err = os.Rename(base, base+".old")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := disk.identity(); got != "" {
+		t.Error("a missing base image has an identity")
+	}
+
+	err = os.WriteFile(base, nil, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := disk.identity(); got == "" || got == before {
+		t.Error("the replacement of the base image was missed")
+	}
+}

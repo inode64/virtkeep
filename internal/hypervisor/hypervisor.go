@@ -54,8 +54,10 @@ type Owner struct {
 
 // Domain is a virtual machine.
 type Domain struct {
-	Name string
-	XML  string
+	// Images identifies the local files of each disk with a bitmap. An empty value cannot prove continuity.
+	Images map[string]string
+	Name   string
+	XML    string
 	// Firmware is the file with the UEFI variables, if there is one.
 	Firmware string
 	// TPM is the file or the directory with the state of the emulated TPM, if there is one.
@@ -369,8 +371,17 @@ func (c *Client) find(ctx context.Context, name string) (libvirt.Domain, error) 
 
 func (c *Client) describe(handle libvirt.Domain, exclude []string) (Domain, error) {
 	domain := Domain{
-		Name: handle.Name, XML: "", Firmware: "", TPM: "", Owner: nil, Disks: nil, Whole: nil, Omitted: nil,
-		handle: handle, UUID: uuid.UUID(handle.UUID),
+		Name:     handle.Name,
+		XML:      "",
+		Firmware: "",
+		TPM:      "",
+		Owner:    nil,
+		Images:   nil,
+		Disks:    nil,
+		Whole:    nil,
+		Omitted:  nil,
+		handle:   handle,
+		UUID:     uuid.UUID(handle.UUID),
 	}
 
 	var err error

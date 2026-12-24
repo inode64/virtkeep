@@ -129,6 +129,7 @@ En ambos casos:
 - El bitmap falta o está marcado como inconsistente. libvirt responde con el error 109 al iniciar el backup.
 - El servidor NBD no ofrece el contexto del bitmap.
 - Ha cambiado el tamaño de un disco, su identidad o su cadena de backing files de un modo no validado.
+- Falta la [huella de la cadena de imágenes](docs/adr/0006-continuidad-de-imagenes.md) o ha cambiado.
 - La VM se ha restaurado o recreado.
 - Ha cambiado el tamaño de región o la lista de discos excluidos.
 
@@ -251,7 +252,8 @@ Las marcadas con ✔ están en `internal/integration` y se ejecutan con `make te
 - ✔ Discos raw y qcow2 antiguos junto a otro con incrementales, y conversión de un formato a otro.
 - ✔ VM sin ningún disco con registro.
 - ✔ Disco conectado mientras la VM espera su turno.
-- Disco retirado, snapshot externo y block commit.
+- ✔ Sustitución de una imagen con el mismo bitmap, snapshot externo y block commit.
+- Disco retirado.
 - ✔ Checkpoints de otra herramienta en el mismo dominio.
 - ✔ VM apagada, VM en pausa y VM que alguien reanuda durante su copia.
 - ✔ VM apagada que espera su turno, y VM que se apaga mientras espera (prueba unitaria).

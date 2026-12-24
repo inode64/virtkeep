@@ -3,6 +3,7 @@
 package integration_test
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -142,4 +143,39 @@ func TestForeignBackupSurvives(t *testing.T) {
 
 	check(t, machine.client.EndBackup(t.Context(), domain, socket))
 	requireIncremental(machine, backup, 1)
+}
+
+// TestReplacedDisk keeps even the bitmap of the original, but the new image has different data in a clean region.
+func TestReplacedDisk(t *testing.T) {
+	t.Parallel()
+
+	machine := newLab(t)
+	backup := machine.backup()
+	machine.write("vdb", 0, 4*regionSize, 1)
+	requireFull(machine, backup)
+	machine.command("virsh", "destroy", machine.name, "--graceful")
+	image := machine.image("vdb")
+	check(t, os.Rename(image, image+".old"))
+	machine.command("cp", image+".old", image)
+	machine.overwrite("vdb", 2*regionSize, bytes.Repeat([]byte{9}, block))
+	machine.command("virsh", "start", machine.name)
+
+	requireFull(machine, backup)
+	requireIncremental(machine, backup, 0)
+}
+
+func TestExternalSnapshotAndCommit(t *testing.T) {
+	t.Parallel()
+
+	machine, backup := prepared(t)
+	machine.command("virsh", "snapshot-create-as", machine.name, "--disk-only", "--no-metadata", "--atomic",
+		"--diskspec", "vda,snapshot=external,file="+machine.image("overlay"), "--diskspec", "vdb,snapshot=no")
+	machine.write("vda", 2*regionSize, block, 3)
+	requireFull(machine, backup)
+	requireIncremental(machine, backup, 0)
+
+	machine.command("virsh", "blockcommit", machine.name, "vda", "--active", "--pivot")
+	machine.write("vda", 3*regionSize, block, 4)
+	requireFull(machine, backup)
+	requireIncremental(machine, backup, 0)
 }

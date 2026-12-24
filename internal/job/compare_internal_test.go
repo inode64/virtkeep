@@ -96,7 +96,8 @@ func TestWrongClock(t *testing.T) {
 
 	// The regions have to be newer than the ones of the parent, but this date must not stay in the future.
 	base := &parent{
-		latest: now.Add(12 * month), regions: nil, checkpoint: "", snapshotID: "", manifest: manifest.Manifest{},
+		replaced: "",
+		latest:   now.Add(12 * month), regions: nil, checkpoint: "", snapshotID: "", manifest: manifest.Manifest{},
 		compare: true,
 	}
 

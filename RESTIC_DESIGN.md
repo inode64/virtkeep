@@ -54,6 +54,8 @@ cd <directorio de trabajo de la VM> && restic backup vm --json --no-scan --ignor
 ```
 
 - `name` lleva el nombre de la VM codificado como en una URL, porque Restic separa las etiquetas por comas.
+- Cada disco con bitmap e identidad comprobable añade una etiqueta `image-<destino>` con la
+  [huella de su cadena](docs/adr/0006-continuidad-de-imagenes.md).
 - `files` es el número total de ficheros que debe contener el snapshot. Se conoce antes de empezar y permite detectar
   después si está incompleto.
 

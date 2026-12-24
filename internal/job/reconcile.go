@@ -25,7 +25,9 @@ type parent struct {
 	regions    map[string]map[uint64]time.Time
 	checkpoint string
 	snapshotID string
-	manifest   manifest.Manifest
+	// replaced names a disk for which the previous bitmap can no longer be trusted.
+	replaced string
+	manifest manifest.Manifest
 	// compare makes the backup read everything again, to prove that nothing changed without being recorded.
 	compare bool
 }
@@ -104,12 +106,20 @@ func (b *Backup) load(
 
 	base := &parent{
 		checkpoint: checkpoint, snapshotID: snapshot.ID, manifest: description,
-		regions: make(map[string]map[uint64]time.Time), latest: time.Time{}, compare: false,
+		regions: make(map[string]map[uint64]time.Time), latest: time.Time{}, compare: false, replaced: "",
 	}
 	base.index(files)
 
 	if snapshot.Tag(restic.FilesTag) != strconv.Itoa(len(files)) || !b.comparable(domain, description) {
 		return nil, errNoParent
+	}
+
+	for _, name := range domain.Disks {
+		if domain.Records(name) && (domain.Images[name] == "" || snapshot.Tag(imageTag+name) != domain.Images[name]) {
+			base.replaced = name
+
+			break
+		}
 	}
 
 	return base, nil

@@ -75,7 +75,14 @@ type labelXML struct {
 	Label string `xml:"label"`
 }
 
+type backingXML struct {
+	Backing *backingXML   `xml:"backingStore"`
+	Source  diskSourceXML `xml:"source"`
+	Format  driverXML     `xml:"format"`
+}
+
 type domainDiskXML struct {
+	Backing   *backingXML   `xml:"backingStore"`
 	ReadOnly  *struct{}     `xml:"readonly"`
 	Shareable *struct{}     `xml:"shareable"`
 	Source    diskSourceXML `xml:"source"`
@@ -87,11 +94,13 @@ type domainDiskXML struct {
 
 // diskSourceXML has a different attribute for each type of disk.
 type diskSourceXML struct {
-	File   string `xml:"file,attr"`
-	Device string `xml:"dev,attr"`
-	Name   string `xml:"name,attr"`
-	Pool   string `xml:"pool,attr"`
-	Volume string `xml:"volume,attr"`
+	ExternalData *struct{} `xml:"dataStore"`
+	Slices       *struct{} `xml:"slices"`
+	File         string    `xml:"file,attr"`
+	Device       string    `xml:"dev,attr"`
+	Name         string    `xml:"name,attr"`
+	Pool         string    `xml:"pool,attr"`
+	Volume       string    `xml:"volume,attr"`
 }
 
 func (s diskSourceXML) String() string {
@@ -209,6 +218,8 @@ func (d *Domain) parse(tpmDirectory string, exclude []string) error {
 // selectDisks finds the disks to back up. A writable disk that cannot be backed up is an error unless it is excluded,
 // because skipping it would produce an incomplete copy that looks complete.
 func (d *Domain) selectDisks(devices []domainDiskXML, exclude []string) error {
+	d.Images = make(map[string]string)
+
 	for _, disk := range devices {
 		name := disk.Target.Name
 
@@ -224,7 +235,9 @@ func (d *Domain) selectDisks(devices []domainDiskXML, exclude []string) error {
 
 		d.Disks = append(d.Disks, name)
 
-		if !disk.recordable() {
+		if disk.recordable() {
+			d.Images[name] = disk.identity()
+		} else {
 			d.Whole = append(d.Whole, name)
 		}
 	}

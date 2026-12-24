@@ -27,6 +27,7 @@ const (
 	testRegion = 10
 	testSize   = 45
 	testDisk   = "vda"
+	testImage  = "original"
 	older      = "virtkeep-1"
 	newer      = "virtkeep-2"
 )
@@ -94,6 +95,7 @@ func testDomain(disks ...string) hypervisor.Domain {
 	var domain hypervisor.Domain
 
 	domain.Name, domain.UUID, domain.Disks = "vm", uuid.New(), disks
+	domain.Images = map[string]string{testDisk: testImage}
 
 	return domain
 }
@@ -104,7 +106,7 @@ func testSnapshot(run string, total int) restic.Snapshot {
 		Time:    time.Unix(0, 0),
 		Host:    "",
 		Parent:  "",
-		Tags:    []string{catalog.ProductTag, catalog.RunTag + "=" + run, "files=3"},
+		Tags:    []string{catalog.ProductTag, catalog.RunTag + "=" + run, "files=3", "image-vda=" + testImage},
 		Summary: restic.Summary{SnapshotID: "", New: 0, Changed: 0, Unmodified: 0, Total: total},
 	}
 }
@@ -312,8 +314,9 @@ func TestPlanReusesOnlyStoredCleanRegions(t *testing.T) {
 	stored, created := time.Unix(100, 0), time.Unix(200, 0)
 	layout := region.Layout{DiskSize: testSize, RegionSize: testRegion}
 	base := &parent{
-		compare: false,
-		latest:  stored, regions: map[string]map[uint64]time.Time{testDisk: {0: stored, 1: stored, 2: stored}},
+		replaced: "",
+		compare:  false,
+		latest:   stored, regions: map[string]map[uint64]time.Time{testDisk: {0: stored, 1: stored, 2: stored}},
 		checkpoint: "", snapshotID: "", manifest: manifest.Manifest{},
 	}
 	base.manifest.Disks = []manifest.Disk{manifest.NewDisk(testDisk, layout, region.Set{0: {}, 1: {}, 2: {}})}
@@ -441,5 +444,27 @@ func TestLockIsReleasedWithCopies(t *testing.T) {
 	err = syscall.Close(inherited)
 	if err != nil {
 		t.Error(err)
+	}
+}
+
+func TestParentWithoutMatchingImage(t *testing.T) {
+	t.Parallel()
+
+	for _, identity := range []string{"", "replacement", testImage} {
+		snapshot := testSnapshot("1", 3)
+		if identity == testImage {
+			// A snapshot from before image tags were introduced.
+			snapshot.Tags = snapshot.Tags[:len(snapshot.Tags)-1]
+		}
+
+		backup, machine := testBackup([]string{older}, testRepository(t, snapshot))
+		domain := testDomain(testDisk)
+		domain.Images[testDisk] = identity
+
+		base, err := backup.reconcile(t.Context(), domain)
+		if err != nil || base == nil || base.replaced != testDisk ||
+			!slices.Equal(machine.checkpoints, []string{older}) {
+			t.Errorf("image %q: parent %+v, %v, checkpoints %v", identity, base, err, machine.checkpoints)
+		}
 	}
 }

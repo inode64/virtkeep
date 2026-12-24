@@ -51,6 +51,8 @@ type plan struct {
 	read int
 }
 
+const imageTag = "image-"
+
 // store reads the exported disks, ends the backup job and verifies the resulting snapshot. When it fails, the result
 // only identifies the snapshot to remove, if there is one.
 func (b *Backup) store(ctx context.Context, request storeRequest) (Result, error) {
@@ -174,6 +176,12 @@ func (b *Backup) upload(
 			restic.FilesTag + "=" + strconv.Itoa(len(tree.files)),
 		},
 	}
+	for _, disk := range request.domain.Disks {
+		if identity := request.domain.Images[disk]; identity != "" {
+			upload.Tags = append(upload.Tags, imageTag+disk+"="+identity)
+		}
+	}
+
 	if request.base != nil {
 		upload.Parent = request.base.snapshotID
 	}
