@@ -20,6 +20,7 @@ type check struct {
 func doctorCommand(ctx context.Context, arguments []string, stdout, stderr io.Writer) error {
 	values := newSettings("doctor", stderr)
 	values.addLibvirt()
+	warn := values.flags.Bool("notify", false, "send a test message through every notifier")
 
 	err := values.parse(arguments)
 	if err != nil {
@@ -44,6 +45,10 @@ func doctorCommand(ctx context.Context, arguments []string, stdout, stderr io.Wr
 		checks = append(checks, check{name: "machine " + machine.Name, run: func(ctx context.Context) (string, error) {
 			return values.checkMachine(ctx, machine)
 		}})
+	}
+
+	if *warn {
+		checks = append(checks, check{name: "notifiers", run: values.checkNotifiers})
 	}
 
 	var failures []error
@@ -117,6 +122,15 @@ func (s *settings) checkMachine(ctx context.Context, machine config.Machine) (st
 	parts := append([]string{"disks " + strings.Join(domain.Disks, ", ")}, domain.Omitted...)
 
 	return strings.Join(parts, "; without "), nil
+}
+
+func (s *settings) checkNotifiers(ctx context.Context) (string, error) {
+	err := s.warn(ctx, eventTest, "test message", "The notifiers work.")
+	if err != nil {
+		return "", err
+	}
+
+	return fmt.Sprintf("%d messages sent", len(s.Notifiers)), nil
 }
 
 func checkFUSE(context.Context) (string, error) {

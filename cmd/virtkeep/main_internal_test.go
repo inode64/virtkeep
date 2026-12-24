@@ -2,19 +2,24 @@ package main
 
 import (
 	"bytes"
+	"encoding/json/v2"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/inode64/virtkeep/internal/notify"
 )
 
 const (
 	backupName   = "backup"
 	doctorName   = "doctor"
+	statusName   = "status"
 	configOption = "-config"
 	socketOption = "-socket"
 	missingFile  = "/nonexistent"
@@ -67,7 +72,7 @@ func TestRun(t *testing.T) {
 		},
 		{
 			name: "bad age", stdout: "", stderr: "maximum age",
-			arguments: []string{"status", configOption, empty, "-max-age", "0s"}, code: exitUsage,
+			arguments: []string{statusName, configOption, empty, "-max-age", "0s"}, code: exitUsage,
 		},
 		{
 			name: "list needs libvirt", stdout: "", stderr: "connect to libvirt",
@@ -75,7 +80,7 @@ func TestRun(t *testing.T) {
 		},
 		{
 			name: "status needs restic", stdout: "", stderr: "list the snapshots",
-			arguments: []string{"status", configOption, empty, "-restic", missingFile}, code: exitFailure,
+			arguments: []string{statusName, configOption, empty, "-restic", missingFile}, code: exitFailure,
 		},
 		{
 			name: "restore needs two names", stdout: "", stderr: "2 arguments",
@@ -181,5 +186,60 @@ func TestReport(t *testing.T) {
 	if start != "/ping/key/start " || !strings.HasPrefix(end, "/ping/key/fail ") ||
 		!strings.Contains(end, "connect to libvirt") || strings.Contains(stderr.String(), "/ping/key") {
 		t.Errorf("received %q and %q; stderr:\n%s", start, end, &stderr)
+	}
+}
+
+// TestWarnings checks what the administrator receives, and that nothing is sent without a problem or a request.
+func TestWarnings(t *testing.T) {
+	t.Parallel()
+
+	received := make(chan notify.Message, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, request *http.Request) {
+		var message notify.Message
+
+		err := json.UnmarshalRead(request.Body, &message)
+		if err != nil {
+			t.Error(err)
+		}
+
+		received <- message
+	}))
+	t.Cleanup(server.Close)
+
+	path := configure(t, "machines: [{name: web}]\nnotifiers: {hook: {type: webhook, webhook: '"+server.URL+"'}}")
+
+	cases := []struct {
+		event     string
+		text      string
+		arguments []string
+	}{
+		{event: "", text: "", arguments: []string{statusName}},
+		{event: eventLate, text: "list the snapshots", arguments: []string{statusName, "-notify"}},
+		{
+			event:     eventFailed,
+			text:      "web: connect to libvirt",
+			arguments: []string{backupName, socketOption, missingFile},
+		},
+		{event: eventTest, text: "work", arguments: []string{doctorName, "-notify", socketOption, missingFile}},
+	}
+
+	for _, test := range cases {
+		arguments := append(slices.Clone(test.arguments), configOption, path, "-restic", missingFile)
+
+		if code := run(t.Context(), arguments, io.Discard, io.Discard); code != exitFailure {
+			t.Errorf("%q ended with %d", arguments, code)
+		}
+
+		var message notify.Message
+
+		// The program has waited for the answer, so the message is already here.
+		select {
+		case message = <-received:
+		default:
+		}
+
+		if message.Event != test.event || !strings.Contains(message.Text, test.text) {
+			t.Errorf("%q sent %+v", test.arguments, message)
+		}
 	}
 }

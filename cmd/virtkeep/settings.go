@@ -62,7 +62,7 @@ func defaults() *config.Config {
 		Libvirt: config.Libvirt{
 			URI: uri, Socket: filepath.Join(runtime, "libvirt", "virtqemud-sock"), TPMDirectory: tpm,
 		},
-		Machines: nil,
+		Machines: nil, Notifiers: nil,
 		Backup: config.Backup{
 			Directory: state, RegionSize: config.Size(region.DefaultSize), ScratchReserve: defaultReserve,
 			Timeout: defaultTimeout, MaxAge: defaultMaxAge,

@@ -146,6 +146,7 @@ func statusCommand(ctx context.Context, arguments []string, stdout, stderr io.Wr
 	asJSON := values.addJSON()
 	values.flags.DurationVar(&values.Backup.MaxAge, "max-age", values.Backup.MaxAge,
 		"a machine is late when its last backup is older than this `time`, if it does not have its own limit")
+	warn := values.flags.Bool("notify", false, "warn through the notifiers when a machine is late")
 
 	err := values.parse(arguments)
 	if err != nil {
@@ -158,8 +159,14 @@ func statusCommand(ctx context.Context, arguments []string, stdout, stderr io.Wr
 	}
 
 	statuses, err := values.status(ctx)
+
+	var warnErr error
+	if *warn {
+		warnErr = values.warnLate(ctx, statuses, err)
+	}
+
 	if err != nil {
-		return err
+		return errors.Join(err, warnErr)
 	}
 
 	if *asJSON {
@@ -168,6 +175,10 @@ func statusCommand(ctx context.Context, arguments []string, stdout, stderr io.Wr
 		err = writeStatus(stdout, statuses)
 	}
 
+	return errors.Join(err, warnErr, requireRecent(statuses))
+}
+
+func requireRecent(statuses []catalog.Status) error {
 	var late []string
 
 	for _, status := range statuses {
@@ -177,10 +188,10 @@ func statusCommand(ctx context.Context, arguments []string, stdout, stderr io.Wr
 	}
 
 	if len(late) != 0 {
-		err = errors.Join(err, fmt.Errorf("%w: %s", errLate, strings.Join(late, ", ")))
+		return fmt.Errorf("%w: %s", errLate, strings.Join(late, ", "))
 	}
 
-	return err
+	return nil
 }
 
 func writeStatus(output io.Writer, statuses []catalog.Status) error {

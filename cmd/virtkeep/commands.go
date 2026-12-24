@@ -57,13 +57,17 @@ func backupCommand(ctx context.Context, arguments []string, stdout, stderr io.Wr
 		return fmt.Errorf("%w: name a machine, or list them in the configuration file", errUsage)
 	}
 
-	var failed []string
+	var (
+		names  []string
+		failed []failure
+	)
 
 	// One machine that fails must not leave the others without a backup.
 	for _, machine := range machines {
 		result, runErr := values.backUp(ctx, machine, stderr)
 		if runErr != nil {
-			failed = append(failed, machine.Name)
+			names = append(names, machine.Name)
+			failed = append(failed, failure{machine: machine.Name, err: runErr})
 
 			continue
 		}
@@ -78,7 +82,8 @@ func backupCommand(ctx context.Context, arguments []string, stdout, stderr io.Wr
 	}
 
 	if len(failed) != 0 {
-		err = errors.Join(err, fmt.Errorf("%w: %s", errMachines, strings.Join(failed, ", ")))
+		err = errors.Join(err, fmt.Errorf("%w: %s", errMachines, strings.Join(names, ", ")),
+			values.warnFailures(ctx, failed))
 	}
 
 	return err

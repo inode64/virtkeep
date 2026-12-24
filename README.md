@@ -61,6 +61,16 @@ virtkeep status         # última copia de cada VM; falla si alguna es más anti
 `list`, `snapshots` y `status` admiten `-json`. Los dos últimos no necesitan libvirt: funcionan desde cualquier máquina
 con acceso al repositorio.
 
+### Avisos
+
+- `healthchecks`, en cada VM: la dirección de un check que recibe el resultado de cada copia.
+- `notifiers`: correo, Slack, Telegram o un webhook. Reciben las copias que fallan. `virtkeep status -notify` avisa
+  además de las atrasadas; se puede lanzar una vez al día.
+
+`virtkeep doctor -notify` envía un mensaje de prueba por todos los canales.
+
+### Repositorio
+
 El repositorio tiene que existir (`restic init`). El fichero puede contener credenciales y elige órdenes que se ejecutan
 como root, así que virtkeep lo rechaza si otros usuarios pueden leerlo o su grupo escribirlo.
 
@@ -80,6 +90,7 @@ El binario se compila con `CGO_ENABLED=0`. No necesita Python, `libvirt.so` ni `
 | [`digitalocean/go-nbd`](https://github.com/digitalocean/go-nbd) | Cliente NBD con dirty bitmaps, sin CGO |
 | [`hanwen/go-fuse`](https://github.com/hanwen/go-fuse) | Árbol de regiones que lee Restic |
 | [`yaml/go-yaml`](https://github.com/yaml/go-yaml) | Fichero de configuración |
+| [`wneessen/go-mail`](https://github.com/wneessen/go-mail) | Avisos por correo |
 
 ## Por qué no virtnbdbackup
 

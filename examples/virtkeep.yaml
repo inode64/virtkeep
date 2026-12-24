@@ -48,3 +48,25 @@ machines:
     # Ping address of a check of Healthchecks, which receives the start, the result and the end of the log of every
     # backup. Give each machine its own one. Its grace time must be longer than a full backup.
     # healthchecks: https://healthchecks.example.org/ping/00000000-0000-0000-0000-000000000000
+
+# Channels that receive the failed backups, and the late ones that "virtkeep status -notify" finds. They have no memory:
+# every run that finds a problem sends a message. "virtkeep doctor -notify" sends a test. Empty by default.
+notifiers:
+  # team-slack:
+  #   type: slack
+  #   webhook: https://hooks.slack.com/services/T0000/B0000/XXXXXXXX
+  # ops-telegram:
+  #   type: telegram
+  #   token: 0000:XXXXXXXX
+  #   chat_id: "-1001234567890"
+  # Any other service: it receives a JSON object with event, host, subject and text.
+  # other:
+  #   type: webhook
+  #   webhook: https://example.org/hook
+  ops-email:
+    type: email
+    # smtp:// requires STARTTLS, except on localhost, and smtps:// starts with TLS. A special character of the user or
+    # the password is written as in a URL, such as %40 for @.
+    dsn: smtp://user:password@smtp.example.org:587
+    from: virtkeep <virtkeep@example.org>
+    to: [ops@example.org]

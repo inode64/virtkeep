@@ -124,7 +124,15 @@ del log de cada copia:
 - Una copia omitida porque otra sigue en marcha no se notifica como fallo: el resultado lo dará la que está en curso.
 - Si la copia termina bien pero no se puede notificar, la ejecución falla: el check dará una alarma falsa y hay que
   saber por qué. El aviso de inicio solo se intenta una vez y no detiene la copia.
-- La dirección de un check no aparece en los logs ni en los errores: quien la conoce puede usarla.
+
+Los canales de `notifiers` (`internal/notify`) reciben un mensaje cuando fallan copias y, si se ejecuta
+`status -notify`, cuando hay copias atrasadas:
+
+- Como no hay estado local, no se recuerda lo ya avisado: cada ejecución que encuentra un problema envía un mensaje.
+- El correo exige cifrado, salvo si el servidor es el propio equipo.
+
+La dirección de un check o de un webhook y el token de un bot no aparecen en los logs ni en los errores: quien los conoce
+puede usarlos.
 
 ## 5. Estado
 
@@ -156,6 +164,7 @@ internal/
   integration/         # pruebas con libvirt, QEMU, FUSE y Restic reales
   job/                 # flujo, bloqueo y reconciliación
   manifest/            # descripción de un snapshot
+  notify/              # avisos por correo, Slack, Telegram y webhook
   post/                # envío de mensajes por HTTP
   recovery/
   region/              # división de un disco en regiones

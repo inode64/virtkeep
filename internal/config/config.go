@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,6 +16,7 @@ import (
 	"go.yaml.in/yaml/v4"
 
 	"github.com/inode64/virtkeep/internal/healthchecks"
+	"github.com/inode64/virtkeep/internal/notify"
 )
 
 const (
@@ -36,10 +38,12 @@ var (
 
 // Config contains every setting.
 type Config struct {
-	Restic   Restic    `yaml:"restic"`
-	Libvirt  Libvirt   `yaml:"libvirt"`
-	Machines []Machine `yaml:"machines"`
-	Backup   Backup    `yaml:"backup"`
+	Restic  Restic  `yaml:"restic"`
+	Libvirt Libvirt `yaml:"libvirt"`
+	// Notifiers are the channels that receive the warnings, by name.
+	Notifiers map[string]notify.Channel `yaml:"notifiers"`
+	Machines  []Machine                 `yaml:"machines"`
+	Backup    Backup                    `yaml:"backup"`
 }
 
 // Restic selects the repository. What is not set comes from the environment.
@@ -143,7 +147,22 @@ func (c *Config) decode(data []byte) error {
 		return fmt.Errorf("%w: %w", errInvalid, err)
 	}
 
-	return errors.Join(c.validatePaths(), c.Restic.validate(), validateMachines(c.Machines))
+	return errors.Join(
+		c.validatePaths(), c.Restic.validate(), validateMachines(c.Machines), validateNotifiers(c.Notifiers),
+	)
+}
+
+func validateNotifiers(channels map[string]notify.Channel) error {
+	var failures []error
+
+	for _, name := range slices.Sorted(maps.Keys(channels)) {
+		err := channels[name].Validate()
+		if err != nil {
+			failures = append(failures, fmt.Errorf("%w: notifier %s: %w", errInvalid, name, err))
+		}
+	}
+
+	return errors.Join(failures...)
 }
 
 // validatePaths rejects relative paths, because the working directory depends on who starts the program.
