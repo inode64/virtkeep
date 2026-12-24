@@ -121,17 +121,40 @@ func Select(points []Point, machines ...string) []Point {
 		return points
 	}
 
+	names := make(map[string]bool, len(machines))
+	for _, name := range machines {
+		names[name] = true
+	}
+
 	identifiers := make(map[string]bool)
 
 	for _, point := range points {
-		if point.identified() && slices.ContainsFunc(machines, point.Matches) {
+		if point.identified() && (names[point.Machine] || names[point.UUID]) {
 			identifiers[point.UUID] = true
 		}
 	}
 
-	return slices.DeleteFunc(slices.Clone(points), func(point Point) bool {
-		return !point.identified() || !identifiers[point.UUID]
+	return filter(points, func(point Point) bool {
+		return point.identified() && identifiers[point.UUID]
 	})
+}
+
+// Collect indices first so even a sparse result needs neither a full clone nor repeated copies of large points.
+func filter(points []Point, keep func(Point) bool) []Point {
+	var indices []int
+
+	for index, point := range points {
+		if keep(point) {
+			indices = append(indices, index)
+		}
+	}
+
+	selected := make([]Point, len(indices))
+	for index, position := range indices {
+		selected[index] = points[position]
+	}
+
+	return selected
 }
 
 // Find returns the newest complete backup of a machine that was made before a moment, which can be zero for the last
@@ -162,21 +185,27 @@ func FindSnapshot(points []Point, start string) (Point, error) {
 		return Point{}, fmt.Errorf("%w: %s", errNotFound, start)
 	}
 
-	matches := slices.DeleteFunc(slices.Clone(points), func(point Point) bool {
-		return !strings.HasPrefix(point.Snapshot, start)
-	})
+	var match Point
+
+	for _, point := range points {
+		if !strings.HasPrefix(point.Snapshot, start) {
+			continue
+		}
+
+		if match.Snapshot != "" {
+			return Point{}, fmt.Errorf("%w: several snapshots start with %s", errAmbiguous, start)
+		}
+
+		match = point
+	}
 
 	switch {
-	case len(matches) == 0:
+	case !match.identified():
 		return Point{}, fmt.Errorf("%w: %s", errNotFound, start)
-	case len(matches) > 1:
-		return Point{}, fmt.Errorf("%w: several snapshots start with %s", errAmbiguous, start)
-	case !matches[0].identified():
-		return Point{}, fmt.Errorf("%w: %s", errNotFound, start)
-	case !matches[0].Complete:
+	case !match.Complete:
 		return Point{}, fmt.Errorf("%w: %s", errIncomplete, start)
 	default:
-		return matches[0], nil
+		return match, nil
 	}
 }
 
@@ -218,33 +247,47 @@ type Status struct {
 // Age returns the time since the newest complete backup.
 func (s Status) Age() time.Duration { return time.Duration(s.AgeSeconds) * time.Second }
 
-// Pending returns the backups of a machine to copy, oldest first. Retention may have deleted anything older than
-// the newest complete copy. When times coincide, only the run identifies which backups arrived.
-func Pending(points, copied []Point) []Point {
-	if len(points) == 0 {
-		return nil
-	}
+// Replica indexes one secondary for all the machines under consideration.
+type Replica struct {
+	now    time.Time
+	newest map[string]time.Time
+	runs   map[execution]bool
+}
 
-	var newest time.Time
+type execution struct {
+	uuid string
+	run  string
+}
 
-	now := time.Now()
-	runs := make(map[string]struct{})
+func (p Point) execution() execution { return execution{uuid: p.UUID, run: p.Run} }
+
+// IndexCopies takes one clock reading for both sides of the comparison.
+func IndexCopies(copied []Point) Replica {
+	replica := Replica{now: time.Now(), newest: make(map[string]time.Time), runs: make(map[execution]bool, len(copied))}
 
 	for _, point := range copied {
-		if point.UUID != points[0].UUID || !point.Complete || point.Run == "" || IsFuture(point.Time, now) {
+		if !point.replicable(replica.now) {
 			continue
 		}
 
-		runs[point.Run] = struct{}{}
-		if point.Time.After(newest) {
-			newest = point.Time
+		replica.runs[point.execution()] = true
+		if point.Time.After(replica.newest[point.UUID]) {
+			replica.newest[point.UUID] = point.Time
 		}
 	}
 
-	return slices.DeleteFunc(slices.Clone(points), func(point Point) bool {
-		_, present := runs[point.Run]
+	return replica
+}
 
-		return present || !point.Complete || point.Time.Before(newest) || IsFuture(point.Time, now)
+func (p Point) replicable(now time.Time) bool {
+	return p.identified() && p.Complete && !IsFuture(p.Time, now)
+}
+
+// Pending returns the backups to copy, oldest first. Retention may have deleted anything older than
+// the newest complete copy. When times coincide, only the run identifies which backups arrived.
+func (r Replica) Pending(points []Point) []Point {
+	return filter(points, func(point Point) bool {
+		return point.replicable(r.now) && !point.Time.Before(r.newest[point.UUID]) && !r.runs[point.execution()]
 	})
 }
 

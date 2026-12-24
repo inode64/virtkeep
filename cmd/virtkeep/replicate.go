@@ -69,8 +69,9 @@ func (s *settings) replicateTo(
 
 	var failures []error
 
+	replica := catalog.IndexCopies(copied)
 	for _, group := range groups {
-		for _, point := range catalog.Pending(group.points, copied) {
+		for _, point := range replica.Pending(group.points) {
 			logger.InfoContext(ctx, "copying a backup", "domain", point.Machine, "snapshot", point.Snapshot)
 
 			err = secondary.Fetch(ctx, source, point.Snapshot)

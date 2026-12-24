@@ -165,8 +165,9 @@ func (s *settings) pending(ctx context.Context, groups []machineBackups) (map[st
 			return nil, fmt.Errorf("check pending backups for secondary %s: %w", name, err)
 		}
 
+		replica := catalog.IndexCopies(copied)
 		for _, group := range groups {
-			for _, point := range catalog.Pending(group.points, copied) {
+			for _, point := range replica.Pending(group.points) {
 				pending[point.Snapshot] = true
 			}
 		}

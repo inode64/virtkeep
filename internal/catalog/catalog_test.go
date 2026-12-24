@@ -259,6 +259,8 @@ func TestPending(t *testing.T) {
 	sameTime[1].Time = sameTime[0].Time
 	withoutRun := web[1]
 	withoutRun.Run = ""
+	other := database[0]
+	other.Run = web[0].Run
 
 	cases := map[string]struct {
 		points, copied []catalog.Point
@@ -266,6 +268,9 @@ func TestPending(t *testing.T) {
 	}{
 		"empty source":             {nil, web, nil},
 		"nothing copied":           {web, nil, []string{"s1", "s3"}},
+		"missing source run":       {[]catalog.Point{withoutRun}, nil, nil},
+		"same run on another VM":   {web, []catalog.Point{other}, []string{"s1", "s3"}},
+		"shared secondary":         {points, []catalog.Point{web[0], database[0]}, []string{"s3"}},
 		"another machine":          {database, web, []string{"s2"}},
 		"one is missing":           {web, web[:1], []string{"s3"}},
 		"deleted by retention":     {web, web[1:2], nil},
@@ -276,7 +281,7 @@ func TestPending(t *testing.T) {
 	}
 
 	for name, test := range cases {
-		pending := catalog.Pending(test.points, test.copied)
+		pending := catalog.IndexCopies(test.copied).Pending(test.points)
 
 		got := make([]string, 0, len(pending))
 		for _, point := range pending {
@@ -300,7 +305,7 @@ func TestWrongClock(t *testing.T) {
 		t.Errorf("the last backup is %+v, %v", last, err)
 	}
 
-	pending := catalog.Pending(points, wrongClock(t, snapshot("s1", "web", webID, "", 1, 3)))
+	pending := catalog.IndexCopies(wrongClock(t, snapshot("s1", "web", webID, "", 1, 3))).Pending(points)
 	if len(pending) != 1 || pending[0].Snapshot != "s2" {
 		t.Errorf("pending = %+v", pending)
 	}
