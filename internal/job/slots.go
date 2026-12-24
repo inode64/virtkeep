@@ -18,27 +18,13 @@ func NewSlots(total, full int) *Slots {
 }
 
 // enter waits for a turn.
-func (s *Slots) enter(ctx context.Context) error {
-	if s == nil {
-		return nil
-	}
+func (s *Slots) enter(ctx context.Context) error { return take(ctx, s.any) }
 
-	return take(ctx, s.any)
-}
-
-func (s *Slots) leave() {
-	if s != nil {
-		<-s.any
-	}
-}
+func (s *Slots) leave() { <-s.any }
 
 // enterFull is called with a turn, which another machine uses while this one waits for the one of a full backup. When
 // it fails, the caller still has a turn.
 func (s *Slots) enterFull(ctx context.Context) error {
-	if s == nil {
-		return nil
-	}
-
 	s.leave()
 
 	err := take(ctx, s.full)
@@ -48,11 +34,7 @@ func (s *Slots) enterFull(ctx context.Context) error {
 	return err
 }
 
-func (s *Slots) leaveFull() {
-	if s != nil {
-		<-s.full
-	}
-}
+func (s *Slots) leaveFull() { <-s.full }
 
 func take(ctx context.Context, turns chan struct{}) error {
 	select {

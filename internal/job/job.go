@@ -58,7 +58,7 @@ type Backup struct {
 	Hypervisor Hypervisor
 	Repository Repository
 	Logger     *slog.Logger
-	// Slots is shared by all the backups of the program. Without it there is no limit.
+	// Slots is shared by all the backups of the program.
 	Slots   *Slots
 	Staging Staging
 	// Directory holds the lock, the socket, the scratch files and the mount point of each domain.

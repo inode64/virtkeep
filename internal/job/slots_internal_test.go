@@ -103,17 +103,3 @@ func TestSlotsEndWithTheContext(t *testing.T) {
 		t.Errorf("%d and %d turns were not returned", len(slots.any), len(slots.full))
 	}
 }
-
-func TestNoSlots(t *testing.T) {
-	t.Parallel()
-
-	var slots *Slots
-
-	err := errors.Join(slots.enter(t.Context()), slots.enterFull(t.Context()))
-	if err != nil {
-		t.Error(err)
-	}
-
-	slots.leaveFull()
-	slots.leave()
-}
