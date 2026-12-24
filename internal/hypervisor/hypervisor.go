@@ -389,9 +389,7 @@ func (c *Client) describe(ctx context.Context, handle libvirt.Domain, exclude []
 		return domain, fmt.Errorf("get the definition of the domain %q: %w", domain.Name, err)
 	}
 
-	err = domain.parse(c.tpmDirectory, exclude, func(source diskSourceXML) string {
-		return c.volumePath(ctx, source)
-	})
+	err = domain.parse(c.tpmDirectory, exclude, c.volumeResolver(ctx))
 	if err != nil {
 		return domain, fmt.Errorf("domain %q: %w", domain.Name, err)
 	}

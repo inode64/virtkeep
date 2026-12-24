@@ -157,24 +157,66 @@ func TestMachineWithoutCheckpoints(t *testing.T) {
 	}
 }
 
+func (l *lab) useVolume() string {
+	l.t.Helper()
+
+	l.command("virsh", "destroy", l.name, "--graceful")
+
+	pool := l.name + "-pool"
+	l.command("virsh", "pool-create-as", pool, "dir", "--target", l.directory)
+	l.t.Cleanup(func() { l.command("virsh", "pool-destroy", pool) })
+
+	path := filepath.Join(l.directory, "domain.xml")
+	definition := l.command("virsh", "dumpxml", l.name, "--inactive")
+	xml := strings.Replace(definition, "disk type='file'", "disk type='volume'", 1)
+	xml = strings.Replace(xml, "source file='"+l.image("vda")+"'",
+		"source pool='"+pool+"' volume='vda.qcow2'", 1)
+	check(l.t, os.WriteFile(path, []byte(xml), 0o600))
+	l.command("virsh", "define", path)
+	l.command("virsh", "start", l.name)
+
+	return pool + "/vda.qcow2"
+}
+
+func TestOldVolumeList(t *testing.T) {
+	t.Parallel()
+
+	machine := newLab(t)
+	machine.reformat("vda", "qcow2", "-o", "compat=0.10")
+	source := machine.useVolume()
+
+	domain, err := machine.client.Domain(t.Context(), machine.name)
+	check(t, err)
+
+	listed, err := machine.client.Machines(t.Context(), func(string) []string { return nil })
+	check(t, err)
+
+	for _, entry := range listed {
+		if entry.Name != machine.name {
+			continue
+		}
+
+		for _, disk := range entry.Disks {
+			if disk.Source != source {
+				continue
+			}
+
+			if domain.Records(disk.Name) || !disk.Whole {
+				t.Errorf("listed disk = %+v, disks read whole = %v", disk, domain.Whole)
+			}
+
+			return
+		}
+	}
+
+	t.Error("the volume was not listed")
+}
+
 func TestLocalVolume(t *testing.T) {
 	t.Parallel()
 
 	machine := newLab(t)
-	machine.command("virsh", "destroy", machine.name, "--graceful")
-
-	pool := machine.name + "-pool"
-	machine.command("virsh", "pool-create-as", pool, "dir", "--target", machine.directory)
-	t.Cleanup(func() { machine.command("virsh", "pool-destroy", pool) })
-
-	path := filepath.Join(machine.directory, "domain.xml")
-	definition := machine.command("virsh", "dumpxml", machine.name, "--inactive")
-	xml := strings.Replace(definition, "disk type='file'", "disk type='volume'", 1)
-	xml = strings.Replace(xml, "source file='"+machine.image("vda")+"'",
-		"source pool='"+pool+"' volume='vda.qcow2'", 1)
-	check(t, os.WriteFile(path, []byte(xml), 0o600))
-	machine.command("virsh", "define", path)
-	machine.command("virsh", "start", machine.name)
+	machine.useVolume()
 
 	backup := machine.backup()
 	machine.write("vda", 0, block, 1)

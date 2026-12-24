@@ -234,10 +234,7 @@ func (d *Domain) selectDisks(devices []domainDiskXML, exclude []string, resolve 
 
 		d.Disks = append(d.Disks, name)
 
-		if disk.Type == "volume" && resolve != nil {
-			disk.Source.File = resolve(disk.Source)
-		}
-
+		disk = disk.resolved(resolve)
 		if disk.recordable() {
 			d.Images[name] = disk.identity()
 		} else {
@@ -300,6 +297,15 @@ func (d domainDiskXML) obstacle() string {
 	default:
 		return ""
 	}
+}
+
+// The header and the identity must refer to the same image, including a file in a storage pool.
+func (d domainDiskXML) resolved(resolve func(diskSourceXML) string) domainDiskXML {
+	if d.Type == "volume" && d.Driver.Type == "qcow2" && resolve != nil {
+		d.Source.File = resolve(d.Source)
+	}
+
+	return d
 }
 
 // recordable reports whether QEMU can store in the image the record of its modified blocks.

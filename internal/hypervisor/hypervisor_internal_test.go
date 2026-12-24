@@ -361,7 +361,7 @@ func TestParseDisks(t *testing.T) {
 <disk type="volume" device="disk"><driver type="qcow2"/><source pool="p" volume="c"/><target dev="vdc"/></disk>
 <disk type="file" device="cdrom"><target dev="sda"/><readonly/></disk>
 <disk type="block" device="lun"><driver type="raw"/><source dev="/dev/sdz"/><target dev="sdb"/></disk>
-</devices></domain>`, []string{"vdc"})
+</devices></domain>`, []string{"vdc"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

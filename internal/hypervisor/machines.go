@@ -79,7 +79,7 @@ func (c *Client) machine(ctx context.Context, handle libvirt.Domain, exclude []s
 
 	machine := Machine{Name: handle.Name, UUID: uuid.UUID(handle.UUID), Running: active != 0, Disks: nil}
 
-	machine.Disks, err = parseDisks(description, exclude)
+	machine.Disks, err = parseDisks(description, exclude, c.volumeResolver(ctx))
 	if err != nil {
 		return Machine{}, err
 	}
@@ -113,7 +113,7 @@ func (c *Client) DiskSize(ctx context.Context, domain Domain, disk string) (uint
 	return capacity, nil
 }
 
-func parseDisks(description string, exclude []string) ([]Disk, error) {
+func parseDisks(description string, exclude []string, resolve func(diskSourceXML) string) ([]Disk, error) {
 	var definition domainXML
 
 	err := decodeDomain(description, &definition)
@@ -128,7 +128,7 @@ func parseDisks(description string, exclude []string) ([]Disk, error) {
 
 		disks = append(disks, Disk{
 			Name: device.Target.Name, Format: device.Driver.Type, Source: device.Source.String(), Problem: problem,
-			Size: 0, Whole: problem == "" && !device.recordable(),
+			Size: 0, Whole: problem == "" && !device.resolved(resolve).recordable(),
 		})
 	}
 

@@ -43,6 +43,10 @@ func (d domainDiskXML) identity() string {
 	return fmt.Sprintf("%x", sha256.Sum256(chain))
 }
 
+func (c *Client) volumeResolver(ctx context.Context) func(diskSourceXML) string {
+	return func(source diskSourceXML) string { return c.volumePath(ctx, source) }
+}
+
 // An unresolved volume can still be backed up in full. Only file volumes have a usable local identity.
 func (c *Client) volumePath(ctx context.Context, source diskSourceXML) string {
 	if source.Pool == "" || source.Volume == "" || c.ready(ctx) != nil {
