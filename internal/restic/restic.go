@@ -138,8 +138,6 @@ type BackupRequest struct {
 // Summary is the result of a backup.
 type Summary struct {
 	SnapshotID string `json:"snapshot_id"`
-	New        int    `json:"files_new"`
-	Changed    int    `json:"files_changed"`
 	Unmodified int    `json:"files_unmodified"`
 	Total      int    `json:"total_files_processed"`
 }
