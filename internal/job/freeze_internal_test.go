@@ -10,6 +10,7 @@ import (
 
 	"github.com/inode64/virtkeep/internal/hypervisor"
 	"github.com/inode64/virtkeep/internal/manifest"
+	"github.com/inode64/virtkeep/internal/region"
 )
 
 const onlyBegin = "begin "
@@ -210,4 +211,74 @@ func TestStoppedWhileFrozen(t *testing.T) {
 			t.Errorf("gave up after %v and %q", waited, machine.calls)
 		}
 	})
+}
+
+func TestFreezeInterval(t *testing.T) {
+	t.Parallel()
+
+	var (
+		backup Backup
+		base   parent
+	)
+
+	now := time.Unix(100, 0).UTC()
+	backup.FreezeEvery = time.Hour
+	base.manifest.Created = now
+	base.manifest.Consistency = manifest.FilesystemConsistent
+
+	if backup.freezePolicy(FreezeTry, &base, now) != FreezeNever ||
+		backup.freezePolicy(FreezeRequire, &base, now) != FreezeRequire ||
+		backup.freezePolicy(FreezeTry, nil, now) != FreezeTry {
+		t.Fatal("wrong policy for a legacy parent, required freeze or full backup")
+	}
+
+	base.manifest.LastFrozen = now
+	base.manifest.Consistency = manifest.CrashConsistent
+
+	for _, test := range []struct {
+		want    Freeze
+		elapsed time.Duration
+	}{{FreezeTry, -time.Minute}, {FreezeNever, time.Minute}, {FreezeTry, time.Hour}} {
+		if got := backup.freezePolicy(FreezeTry, &base, now.Add(test.elapsed)); got != test.want {
+			t.Errorf("after %v: got %s, want %s", test.elapsed, got, test.want)
+		}
+	}
+}
+
+func TestFrozenTimeSurvivesIntermediateBackups(t *testing.T) {
+	t.Parallel()
+
+	var (
+		base    parent
+		request storeRequest
+	)
+
+	frozen := time.Unix(100, 0).UTC()
+	request.captured = frozen
+	request.consistency = manifest.FilesystemConsistent
+
+	for range 3 {
+		var tree plan
+
+		tree.disks = []manifest.Disk{manifest.NewDisk(testDisk, region.Layout{DiskSize: 10, RegionSize: 10}, nil)}
+
+		err := tree.addMetadata(request, nil, frozen.Add(time.Hour))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		data, err := tree.files[0].Content()
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		base.manifest, err = manifest.Decode(data)
+		if err != nil || !base.manifest.LastFrozen.Equal(frozen) || base.manifest.Consistency != request.consistency {
+			t.Fatalf("stored %+v: %v", base.manifest, err)
+		}
+
+		request.base = &base
+		request.consistency = manifest.CrashConsistent
+		request.captured = request.captured.Add(time.Minute)
+	}
 }

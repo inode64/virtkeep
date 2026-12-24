@@ -214,6 +214,9 @@ efectos tiene en el hipervisor.
 La política `freeze` es general o de cada VM: `never`, `try` (por defecto; si no se puede, la copia es
 `crash-consistent`) o `require` (si no se puede, la copia falla). El manifiesto guarda la consistencia obtenida.
 
+- Con `freeze: try`, `freeze_every: 24h` permite espaciar los intentos desde la última congelación conseguida.
+  Se configura en `backup` o por VM. Cero conserva el intento en cada copia. `require` sigue exigiéndolo siempre.
+  Véase [ADR 9](docs/adr/0009-manifiesto-v2.md).
 - El freeze dura solo lo que tarda `DomainBackupBegin`, nunca la lectura de datos.
 - El thaw se ejecuta siempre, con un contexto propio que no herede la cancelación del job.
 - Si el thaw falla, se repite durante dos minutos. Si sigue fallando, la copia se abandona con un error grave: el

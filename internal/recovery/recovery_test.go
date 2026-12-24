@@ -77,6 +77,7 @@ func repository(t *testing.T, dumpErr error, entries ...entry) fakeRepository {
 	layout := region.Layout{DiskSize: 10, RegionSize: 4}
 
 	data, err := manifest.Manifest{
+		LastFrozen:  time.Time{},
 		WholeRead:   time.Time{},
 		Consistency: manifest.CrashConsistent,
 		Created:     time.Unix(0, 0), Domain: "vm", Checkpoint: "", Version: manifest.Version,

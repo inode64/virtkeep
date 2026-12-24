@@ -132,8 +132,9 @@ func testRepository(t *testing.T, snapshots ...restic.Snapshot) fakeRepository {
 	layout := region.Layout{DiskSize: testSize, RegionSize: testRegion}
 
 	data, err := manifest.Manifest{
-		WholeRead: time.Time{},
-		Created:   time.Unix(0, 0), Domain: "vm", Checkpoint: "", Version: manifest.Version,
+		LastFrozen: time.Time{},
+		WholeRead:  time.Time{},
+		Created:    time.Unix(0, 0), Domain: "vm", Checkpoint: "", Version: manifest.Version,
 		Omitted: nil, Disks: []manifest.Disk{manifest.NewDisk(testDisk, layout, region.Set{3: {}})},
 		Run: uuid.New(), DomainUUID: uuid.New(), Full: true, Consistency: manifest.CrashConsistent,
 	}.Encode()
@@ -155,8 +156,8 @@ func testBackup(checkpoints []string, repository Repository) (*Backup, *fakeHype
 	machine := &fakeHypervisor{Hypervisor: nil, checkpoints: checkpoints, capacity: testSize, mergeErr: nil}
 
 	return &Backup{
-		CompareEvery: 0,
-		Hypervisor:   machine, Repository: repository, Logger: slog.New(slog.DiscardHandler),
+		FreezeEvery: 0, CompareEvery: 0,
+		Hypervisor: machine, Repository: repository, Logger: slog.New(slog.DiscardHandler),
 		Directory: "", Host: "", RegionSize: testRegion, ScratchReserve: 0,
 		Staging: StagingNever, StagingLimit: 0, Timeout: time.Hour, Slots: NewSlots(1, 1),
 	}, machine

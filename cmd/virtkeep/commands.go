@@ -199,6 +199,7 @@ func (s *settings) newBackup(
 		StagingLimit:   uint64(s.Backup.StagingLimit),
 		Timeout:        s.Backup.Timeout,
 		CompareEvery:   s.Backup.CompareEvery,
+		FreezeEvery:    *cmp.Or(machine.FreezeEvery, &s.Backup.FreezeEvery),
 		Slots:          slots,
 	}
 }

@@ -24,6 +24,7 @@ import (
 var errVerification = errors.New("the snapshot does not match the plan")
 
 type storeRequest struct {
+	captured   time.Time
 	space      *workspace
 	base       *parent
 	checkpoint string
@@ -58,7 +59,7 @@ const imageTag = "image-"
 // store reads the exported disks, ends the backup job and verifies the resulting snapshot. When it fails, the result
 // only identifies the snapshot to remove, if there is one.
 func (b *Backup) store(ctx context.Context, request storeRequest) (Result, error) {
-	started := request.base.captureTime(time.Now().UTC())
+	started := request.base.captureTime(request.captured)
 	guarded, release := b.guard(ctx, request.domain, request.space)
 
 	sources, err := openSources(guarded, request)
@@ -405,9 +406,15 @@ func (p *plan) addMetadata(request storeRequest, state []stateFile, created time
 		wholeRead = request.base.manifest.WholeRead
 	}
 
+	lastFrozen := request.base.lastFrozen()
+	if request.consistency == manifest.FilesystemConsistent {
+		lastFrozen = request.captured
+	}
+
 	encoded, err := manifest.Manifest{
-		WholeRead: wholeRead,
-		Version:   manifest.Version, Run: request.run, Domain: request.domain.Name, DomainUUID: request.domain.UUID,
+		LastFrozen: lastFrozen,
+		WholeRead:  wholeRead,
+		Version:    manifest.Version, Run: request.run, Domain: request.domain.Name, DomainUUID: request.domain.UUID,
 		Checkpoint: request.checkpoint, Created: created, Full: request.base == nil, Disks: p.disks,
 		Omitted: request.domain.Omitted, Consistency: request.consistency,
 	}.Encode()

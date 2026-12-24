@@ -192,3 +192,25 @@ func (b *Backup) thaw(ctx context.Context, domain hypervisor.Domain, harmless fu
 		}
 	}
 }
+
+func (p *parent) lastFrozen() time.Time {
+	if p == nil {
+		return time.Time{}
+	}
+
+	if p.manifest.LastFrozen.IsZero() && p.manifest.Consistency == manifest.FilesystemConsistent {
+		// Version 1 recorded only the consistency of this snapshot.
+		return p.manifest.Created
+	}
+
+	return p.manifest.LastFrozen
+}
+
+func (b *Backup) freezePolicy(policy Freeze, base *parent, now time.Time) Freeze {
+	last := base.lastFrozen()
+	if policy == FreezeTry && !last.IsZero() && !last.After(now) && now.Sub(last) < b.FreezeEvery {
+		return FreezeNever
+	}
+
+	return policy
+}

@@ -36,10 +36,13 @@ const (
 )
 
 var (
-	errInvalid     = errors.New("invalid configuration")
-	errNegativeAge = errors.New("the maximum age is negative")
-	errMode        = errors.New("the file can contain passwords and choose commands, so it must not be accessible to " +
-		"other users nor writable by its group; run chmod 640 on it")
+	errInvalid        = errors.New("invalid configuration")
+	errNegativeFreeze = errors.New("the time between freezes is negative")
+	errNegativeAge    = errors.New("the maximum age is negative")
+	errMode           = errors.New(
+		"the file can contain passwords and choose commands, so it must not be accessible to " +
+			"other users nor writable by its group; run chmod 640 on it",
+	)
 )
 
 // Config contains every setting.
@@ -95,6 +98,7 @@ type Backup struct {
 	RegionSize     Size          `yaml:"region_size"`
 	ScratchReserve Size          `yaml:"scratch_reserve"`
 	Timeout        time.Duration `yaml:"timeout"`
+	FreezeEvery    time.Duration `yaml:"freeze_every"`
 	// CompareEvery is how often a backup reads the whole machine and not only its changes. Zero means never.
 	CompareEvery time.Duration `yaml:"compare_every"`
 	// MaxAge is the time after which a machine without a new backup is reported.
@@ -107,8 +111,9 @@ type Backup struct {
 // Machine is a virtual machine to back up.
 type Machine struct {
 	// Retention replaces the whole general one. An empty one keeps every backup.
-	Retention  *retention.Policy `yaml:"retention"`
-	RegionSize *Size             `yaml:"region_size"`
+	Retention   *retention.Policy `yaml:"retention"`
+	FreezeEvery *time.Duration    `yaml:"freeze_every"`
+	RegionSize  *Size             `yaml:"region_size"`
 
 	Name string `yaml:"name"`
 	// Healthchecks is the ping address of the check that receives the result of every backup.
@@ -159,7 +164,7 @@ func (c *Config) Machine(name string) Machine {
 		Healthchecks: "",
 		Freeze:       "",
 		PoweredOff:   "",
-		Retention:    nil, RegionSize: nil,
+		Retention:    nil, RegionSize: nil, FreezeEvery: nil,
 	}
 }
 
@@ -414,6 +419,10 @@ func (b Backup) Validate() error {
 		return fmt.Errorf("%w: at least one backup has to run at the same time", errInvalid)
 	}
 
+	if b.FreezeEvery < 0 {
+		return errNegativeFreeze
+	}
+
 	if b.CompareEvery < 0 {
 		return fmt.Errorf("%w: the time between comparisons is negative", errInvalid)
 	}
@@ -466,6 +475,10 @@ func validateMachines(machines []Machine, excluded []string) error {
 }
 
 func (m Machine) validate() error {
+	if m.FreezeEvery != nil && *m.FreezeEvery < 0 {
+		return errNegativeFreeze
+	}
+
 	if m.RegionSize != nil {
 		err := validateRegionSize(*m.RegionSize)
 		if err != nil {

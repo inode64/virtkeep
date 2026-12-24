@@ -12,6 +12,7 @@ import (
 )
 
 type snapshotDetail struct {
+	LastFrozen  time.Time            `json:"last_frozen,omitzero"`
 	Created     time.Time            `json:"created"`
 	Snapshot    string               `json:"snapshot"`
 	Machine     string               `json:"machine"`
@@ -47,7 +48,8 @@ func (s *settings) inspect(ctx context.Context, snapshot string) (snapshotDetail
 	}
 
 	detail := snapshotDetail{
-		Created: description.Created, Snapshot: point.Snapshot, Machine: description.Domain,
+		LastFrozen: description.LastFrozen,
+		Created:    description.Created, Snapshot: point.Snapshot, Machine: description.Domain,
 		Consistency: description.Consistency, Omitted: description.Omitted,
 		Disks: make([]diskDetail, 0, len(description.Disks)),
 	}
@@ -89,6 +91,13 @@ func inspectCommand(ctx context.Context, arguments []string, stdout, stderr io.W
 	)
 	if err != nil {
 		return err
+	}
+
+	if !detail.LastFrozen.IsZero() {
+		err = write(stdout, "Last successful freeze %s\n", formatTime(detail.LastFrozen))
+		if err != nil {
+			return err
+		}
 	}
 
 	table := newTable(stdout, "DISK", "SIZE", "REGION SIZE", "PRESENT")

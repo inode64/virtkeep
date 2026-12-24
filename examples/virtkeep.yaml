@@ -62,6 +62,8 @@ backup:
   # Whether the QEMU agent of the guest stops the file systems at the instant of the backup, usually for less than a
   # second: "never", "try", or "require", which fails if the guest cannot do it.
   freeze: try
+  # With try, wait this long after a successful freeze. Also allowed per machine. Zero tries every time.
+  # freeze_every: 24h
   # What to do with a machine that is off, because libvirt only backs up the ones that are active: "fail", or "start",
   # which starts it in pause, without running anything, and turns it off after the backup. Meanwhile it uses its memory
   # and its networks, and whoever wants to use it has to resume it instead of starting it.

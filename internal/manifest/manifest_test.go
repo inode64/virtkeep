@@ -15,6 +15,7 @@ func sample() manifest.Manifest {
 	layout := region.Layout{DiskSize: 95, RegionSize: 10}
 
 	return manifest.Manifest{
+		LastFrozen:  time.Time{},
 		WholeRead:   time.Unix(0, 0).UTC(),
 		Consistency: manifest.CrashConsistent,
 		Created:     time.Date(2026, time.January, 2, 3, 4, 5, 6, time.UTC),
@@ -104,8 +105,8 @@ func TestDecodeRejectsInvalidManifests(t *testing.T) {
 	valid := string(data)
 	cases := map[string]string{
 		"empty":            "",
-		"future version":   strings.Replace(valid, `"version":1`, `"version":2`, 1),
-		"unknown member":   strings.Replace(valid, `"version":1`, `"version":1,"other":1`, 1),
+		"future version":   strings.Replace(valid, `"version":2`, `"version":3`, 1),
+		"unknown member":   strings.Replace(valid, `"version":2`, `"version":2,"other":1`, 1),
 		"no region size":   strings.Replace(valid, `"region_size":10`, `"region_size":0`, 1),
 		"huge disk":        strings.Replace(valid, `"size":95`, `"size":18446744073709551615`, 1),
 		"range past end":   strings.Replace(valid, `"last":9`, `"last":10`, 1),
@@ -122,5 +123,16 @@ func TestDecodeRejectsInvalidManifests(t *testing.T) {
 		if err == nil {
 			t.Errorf("%s: accepted", name)
 		}
+	}
+}
+
+func TestLegacyManifest(t *testing.T) {
+	t.Parallel()
+
+	legacy := []byte(`{"version":1,"disks":[{"name":"vda","size":10,"region_size":10}]}`)
+
+	got, err := manifest.Decode(legacy)
+	if err != nil || got.Version != 1 || !got.LastFrozen.IsZero() {
+		t.Errorf("legacy manifest: %+v, %v", got, err)
 	}
 }

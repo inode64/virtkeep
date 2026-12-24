@@ -85,6 +85,8 @@ type Backup struct {
 	Timeout time.Duration
 	// CompareEvery is how often a machine is read whole. Zero means that it is only done on request.
 	CompareEvery time.Duration
+	// FreezeEvery spaces out best-effort freezes. Required freezes still apply to every running guest.
+	FreezeEvery time.Duration
 }
 
 // Request selects what to back up.
@@ -385,7 +387,7 @@ func (b *Backup) attempt(
 		return Result{}, "", err
 	}
 
-	consistency, err := b.begin(ctx, domain, order, request.Freeze)
+	consistency, err := b.begin(ctx, domain, order, b.freezePolicy(request.Freeze, base, time.Now()))
 	if err != nil {
 		return Result{}, "", err
 	}
@@ -399,7 +401,7 @@ func (b *Backup) attempt(
 
 	result, err := b.store(ctx, storeRequest{
 		domain: domain, space: space, base: base, run: request.Run, checkpoint: order.Checkpoint,
-		consistency: consistency,
+		consistency: consistency, captured: started.UTC(),
 	})
 	if err != nil {
 		unmerged := b.rollback(cleanup, domain, order.Checkpoint, result.SnapshotID)

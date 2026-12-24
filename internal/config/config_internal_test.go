@@ -38,7 +38,7 @@ func TestExampleIsValid(t *testing.T) {
 		Directory: "/var/lib/virtkeep", RegionSize: 4 << 20, ScratchReserve: 1 << 30, Timeout: 24 * time.Hour,
 		MaxAge: 26 * time.Hour, Freeze: job.FreezeTry, PoweredOff: job.PoweredOffFail,
 		Staging: job.StagingAuto, StagingLimit: 16 << 30, Parallel: 1, ParallelFull: 1,
-		CompareEvery: 720 * time.Hour,
+		FreezeEvery: 0, CompareEvery: 720 * time.Hour,
 	}
 	if got.Backup != want {
 		t.Errorf("the backup section was read as %+v", got.Backup)
@@ -106,6 +106,7 @@ func TestDecodeRejects(t *testing.T) {
 		"wrong staging":         "backup: {staging: sometimes}",
 		"wrong freeze":          "backup: {freeze: sometimes}",
 		"wrong notifier":        "notifiers: {ops: {type: slack}}",
+		"negative freeze":       "machines: [{name: vm, freeze_every: -1s}]",
 		"negative age":          "machines: [{name: web, max_age: -1h}]",
 		"negative retention":    "retention: {daily: -1}",
 		"wrong own retention":   "machines: [{name: web, retention: {last: -1}}]",

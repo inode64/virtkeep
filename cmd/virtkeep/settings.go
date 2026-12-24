@@ -83,7 +83,7 @@ func defaults() *config.Config {
 		Backup: config.Backup{
 			Directory: state, RegionSize: config.Size(region.DefaultSize), ScratchReserve: defaultReserve,
 			Timeout: defaultTimeout, MaxAge: defaultMaxAge, Freeze: job.FreezeTry,
-			PoweredOff: job.PoweredOffFail, CompareEvery: 0,
+			PoweredOff: job.PoweredOffFail, FreezeEvery: 0, CompareEvery: 0,
 			Staging: job.StagingAuto, StagingLimit: defaultStaging, Parallel: 1, ParallelFull: 1,
 		},
 	}

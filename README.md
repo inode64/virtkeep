@@ -124,6 +124,9 @@ consultarlo al consolidar y podrá borrar copias antes de que lleguen al disco. 
 Con `machines` configurado, `doctor` y `status` avisan por stderr si falta alguna VM local, incluso apagada.
 Usa `exclude_machines: [laboratorio]` para silenciar ese aviso. La selección de copias se mantiene.
 
+**Compatibilidad**. Actualiza también los equipos de restauración y verificación antes de generar copias con
+[manifiesto v2](docs/adr/0009-manifiesto-v2.md). Esta versión sigue leyendo las copias v1.
+
 `inspect` acepta un ID o un prefijo único de al menos ocho caracteres y admite `-secondary`. La consulta MCP
 `inspect_snapshot` devuelve el mismo detalle. Los tamaños JSON se expresan en bytes.
 

@@ -75,5 +75,6 @@ binario.
 | Continuidad de las imágenes con bitmap | [ADR 6](docs/adr/0006-continuidad-de-imagenes.md) |
 | Fecha del incremental tras un retroceso del reloj | [ADR 7](docs/adr/0007-fecha-de-captura.md) |
 | Historial de una VM renombrada | [ADR 8](docs/adr/0008-identidad-de-vm.md) |
+| Metadatos de captura | [ADR 9](docs/adr/0009-manifiesto-v2.md) |
 | `restic mount` como fuente para navegar | Funciona en local; medir en remoto |
 | Montaje de los sistemas de ficheros del invitado | `guestmount`, o el disco como fichero |

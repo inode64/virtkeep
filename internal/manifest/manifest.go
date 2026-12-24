@@ -35,8 +35,8 @@ const (
 	TPMDirectory = "tpm"
 	// TPMPath is the directory of the state of the TPM inside a snapshot.
 	TPMPath = Root + "/" + TPMDirectory
-	// Version is the format that this program writes and reads.
-	Version = 1
+	// Version is the format written by new backups. Version 1 remains readable.
+	Version = 2
 )
 
 var (
@@ -59,7 +59,8 @@ const (
 
 // Manifest is stored in every snapshot.
 type Manifest struct {
-	Created time.Time `json:"created"`
+	Created    time.Time `json:"created"`
+	LastFrozen time.Time `json:"last_frozen,omitzero"`
 	// WholeRead is the last time that all the regions were read, by this backup or by one that it continues.
 	WholeRead   time.Time   `json:"whole_read"`
 	Domain      string      `json:"domain"`
@@ -133,7 +134,7 @@ func Decode(data []byte) (Manifest, error) {
 		return Manifest{}, fmt.Errorf("decode the manifest version: %w", err)
 	}
 
-	if header.Version != Version {
+	if header.Version != 1 && header.Version != Version {
 		return Manifest{}, fmt.Errorf("%w: %d", errVersion, header.Version)
 	}
 
