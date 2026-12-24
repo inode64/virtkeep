@@ -137,7 +137,8 @@ No es más rápido. En un repositorio local tarda más y gasta más CPU, casi to
 
 ```sh
 make tools   # instala en bin/ las versiones fijadas en tools/versions.mk
-make check   # análisis estático, seguridad, compilación y pruebas
+make check   # análisis estático, seguridad, documentos, compilación y pruebas
+make fmt     # corrige el formato; «go fix -tags=integration ./...» aplica lo que propone fix-check
 
 make tools-integration   # instala rest-server en bin/
 make test-integration    # copias reales con un libvirt propio; algo más de un minuto y unos 3 GB de memoria

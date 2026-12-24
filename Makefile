@@ -28,12 +28,12 @@ endef
 
 .PHONY: check tools lint-config lint nilaway vuln retracted modules build test test-stress fmt yaml markdown fuzz
 .PHONY: check-static check-security tools-go tools-python tools-node
-.PHONY: fmt-check deadcode lint-shell lint-workflows secrets secrets-staged secrets-history vuln-binaries publication-check
+.PHONY: fmt-check fix-check deadcode lint-shell lint-workflows secrets secrets-staged secrets-history vuln-binaries publication-check
 .PHONY: privacy-check tools-integration test-integration test-system
 
 check: check-static check-security build test
 
-check-static: lint-config modules fmt-check lint nilaway deadcode lint-production lint-shell lint-workflows yaml markdown
+check-static: lint-config modules fmt-check fix-check lint nilaway deadcode lint-production lint-shell lint-workflows yaml markdown
 
 check-security: publication-check privacy-check vuln retracted vuln-binaries secrets secrets-staged secrets-history
 
@@ -161,12 +161,18 @@ fmt-check:
 		golangci-lint fmt --diff ./... > "$$output"; \
 		cat "$$output"; test ! -s "$$output"
 
+# The analyzers of the installed Go know its newest features before golangci-lint does. The tag adds files to the usual
+# ones and leaves none out.
+fix-check:
+	$(call with_packages,$(GO) fix -diff -tags=integration ./...)
+
 yaml:
 	yamlfmt -lint
 	yamllint --strict . .yamlfmt
 
 markdown:
 	markdownlint --config .markdownlint.yml '**/*.md' --ignore bin --ignore vendor
+	$(PYTHON) -I tools/check-links.py
 
 # Example: make fuzz FUZZ_PACKAGE=./internal/parser FUZZ_TARGET=FuzzParse
 FUZZ_TIME ?= 30s
