@@ -22,7 +22,9 @@ const (
   <os firmware='efi'><nvram type='file'><source file='/old/web_VARS.fd'/></nvram></os>
   <devices>
     <disk type='network' device='disk'>
-      <driver name='qemu' type='qcow2' discard='unmap'/>
+      <driver name='qemu' type='qcow2' discard='unmap' discard_no_unref='on'>
+        <metadata_cache><max_size unit='bytes'>1048576</max_size></metadata_cache>
+      </driver>
       <auth username='u'><secret type='ceph' uuid='x'/></auth>
       <source protocol='rbd' name='old/web'/>
       <backingStore type='file'><source file='/old/base.qcow2'/></backingStore>
@@ -33,6 +35,12 @@ const (
     <disk type='file' device='cdrom'><source file='/old/install.iso'/><target dev='sda'/><readonly/></disk>
     <interface type='bridge'><mac address='` + oldMAC + `'/><source bridge='br0'/></interface>
     <tpm model='tpm-crb'><backend type='emulator'><source type='dir' path='/old/tpm'/></backend></tpm>
+    <hostdev mode='subsystem' type='scsi'><source protocol='iscsi' name='iqn.old/web/1'/></hostdev>
+    <hostdev mode='subsystem' type='usb'><source><vendor id='0x1234'/></source></hostdev>
+    <memory model='nvdimm'><source><path>/old/nvdimm</path></source><target><size unit='KiB'>524288</size></target>
+    </memory>
+    <memory model='dimm'><target><size unit='KiB'>524287</size></target></memory>
+    <pstore backend='acpi-erst'><path>/old/pstore</path><size unit='KiB'>8</size></pstore>
     <vsock model='virtio'><cid auto='no' address='3'/></vsock>
   </devices>
   <qemu:commandline><qemu:arg value='-s'/></qemu:commandline>
@@ -53,8 +61,10 @@ func relocated(t *testing.T, name string) (*etree.Element, string) {
 		t.Fatal(err)
 	}
 
-	if len(missing) != 2 || !strings.Contains(missing[0], "vdb") || !strings.Contains(missing[1], "sda") {
-		t.Errorf("missing = %q", missing)
+	for index, part := range []string{"vdb", "sda", "SCSI", "/old/nvdimm", "failure log"} {
+		if len(missing) != 5 || !strings.Contains(missing[index], part) {
+			t.Errorf("missing = %q, want %s", missing, part)
+		}
 	}
 
 	document := etree.NewDocument()
@@ -73,7 +83,8 @@ func TestRelocate(t *testing.T) {
 	root, text := relocated(t, "")
 
 	// Two machines that write to the same disk destroy it, so not even one reference can remain.
-	if strings.Contains(text, "/old/") || strings.Contains(text, "old/web") || strings.Contains(text, "<auth") {
+	if strings.Contains(text, "/old/") || strings.Contains(text, "old/web") || strings.Contains(text, "<auth") ||
+		strings.Contains(text, "iqn.old") {
 		t.Errorf("the definition refers to the original machine:\n%s", text)
 	}
 
@@ -86,8 +97,9 @@ func TestRelocate(t *testing.T) {
 	}
 
 	for _, want := range []string{
-		`<source file="/new/vda.qcow2"/>`, `type="qcow2" discard="unmap"`, oldMAC, `path="/new/tpm"`,
-		`<qemu:arg value="-s"/>`, `xmlns:qemu=`, `address="3"`,
+		`<source file="/new/vda.qcow2"/>`, `type="qcow2" discard="unmap"`, "<metadata_cache>", oldMAC, `path="/new/tpm"`,
+		`<hostdev mode="subsystem" type="usb">`, `<memory model="dimm">`, `<qemu:arg value="-s"/>`, `xmlns:qemu=`,
+		`address="3"`,
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the definition does not have %s:\n%s", want, text)
@@ -96,6 +108,24 @@ func TestRelocate(t *testing.T) {
 
 	if strings.Contains(text, "43dc0cf8") || root.SelectAttr("id") != nil {
 		t.Errorf("the generation or the number of the running machine did not change:\n%s", text)
+	}
+}
+
+// TestRelocateRaw checks that a disk that is not qcow2 any more loses the options that libvirt only accepts for it.
+func TestRelocateRaw(t *testing.T) {
+	t.Parallel()
+
+	converted := newLayout("")
+	converted.format = FormatRaw
+
+	text, _, err := converted.relocate(original)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if strings.Contains(text, "metadata_cache") || strings.Contains(text, "discard_no_unref") ||
+		!strings.Contains(text, `type="raw" discard="unmap"`) {
+		t.Errorf("libvirt would reject the disk:\n%s", text)
 	}
 }
 
@@ -149,7 +179,7 @@ func TestRelocateWithoutState(t *testing.T) {
 		t.Errorf("the definition refers to files that do not exist or are not its own:\n%s", text)
 	}
 
-	if len(missing) != 4 {
+	if len(missing) != 7 {
 		t.Errorf("missing = %q", missing)
 	}
 }

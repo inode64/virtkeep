@@ -28,6 +28,13 @@ type domainXML struct {
 	Disks    []domainDiskXML `xml:"devices>disk"`
 	TPM      []tpmXML        `xml:"devices>tpm>backend"`
 	Labels   []labelXML      `xml:"seclabel"`
+	Host     []hostDeviceXML `xml:"devices>hostdev"`
+	Memory   []string        `xml:"devices>memory>source>path"`
+	Pstore   []struct{}      `xml:"devices>pstore"`
+}
+
+type hostDeviceXML struct {
+	Type string `xml:"type,attr"`
 }
 
 type nvramXML struct {
@@ -148,6 +155,8 @@ func (d *Domain) parse(tpmDirectory string, exclude []string) error {
 		return err
 	}
 
+	d.omitStorage(definition)
+
 	d.Firmware, err = selectFirmware(definition)
 	if err != nil {
 		return err
@@ -202,6 +211,23 @@ func (d *Domain) selectDisks(devices []domainDiskXML, exclude []string) error {
 	}
 
 	return nil
+}
+
+// omitStorage notes what the machine stores outside its disks, because libvirt cannot back it up.
+func (d *Domain) omitStorage(definition domainXML) {
+	for _, device := range definition.Host {
+		if device.Type == "scsi" || device.Type == "scsi_host" {
+			d.Omitted = append(d.Omitted, "a SCSI device of the host, because it is not a disk of libvirt")
+		}
+	}
+
+	for _, path := range definition.Memory {
+		d.Omitted = append(d.Omitted, "the memory stored in "+path+", because it is not a disk")
+	}
+
+	if len(definition.Pstore) != 0 {
+		d.Omitted = append(d.Omitted, "the failure log of the system, because it is not a disk")
+	}
 }
 
 // omission returns why a disk is left out of the backups, or an error if that would not be right.

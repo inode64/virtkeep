@@ -30,7 +30,9 @@ qcow2.
 - `domain.xml` es la definición adaptada a los ficheros nuevos y `domain.original.xml`, la de la VM original. La
   adaptada no contiene ninguna ruta de los discos, la NVRAM ni el TPM de la original: dos VM que escriben en el mismo
   disco lo destruyen.
-- Lo que la VM tenía y el backup no (discos excluidos, imágenes de CD) se quita de la definición y se avisa.
+- Lo que la VM tenía y el backup no (discos excluidos, imágenes de CD, dispositivos SCSI del host, memoria guardada en un
+  fichero) se quita de la definición y se avisa.
+- Con `-format raw` se quitan también las opciones que libvirt solo admite en qcow2.
 - `-name NOMBRE` da a la VM otro nombre, UUID, direcciones MAC y CID de vsock, para probar la copia junto a la original.
   El `genid` cambia siempre, porque el invitado vuelve a un instante anterior.
 - `-define` da de alta la VM en libvirt sin arrancarla y copia el estado del TPM donde libvirt lo busca. Se niega si ya
@@ -58,6 +60,8 @@ repositorio ──► restic mount ──► <disco>.raw ──► sistema de fi
 3. Montar encima los sistemas de ficheros del invitado con `guestmount --ro`.
 4. Al terminar, desmontar en orden inverso. No importa que alguien siga dentro: se separa del árbol de directorios, y es
    de solo lectura, así que no se pierde nada.
+
+Al cerrar el terminal o perder la conexión también se desmonta todo, salvo que se use `nohup`: entonces la sesión sigue.
 
 Los procesos auxiliares no reciben el Ctrl+C del terminal; si lo recibieran, morirían antes de que se desmontase lo que
 sirven.

@@ -55,6 +55,7 @@ func (l layout) relocate(definition string) (string, []string, error) {
 		return "", nil, err
 	}
 
+	missing = append(missing, removeStorage(root.SelectElement("devices"))...)
 	missing = append(missing, l.moveState(root)...)
 
 	// It tells the system of the machine that it went back in time, so it must be new.
@@ -112,6 +113,30 @@ func (l layout) moveDisks(devices *etree.Element) ([]string, error) {
 	return missing, nil
 }
 
+// removeStorage removes what is stored outside the disks. The backup does not have it.
+func removeStorage(devices *etree.Element) []string {
+	var missing []string
+
+	for _, device := range devices.ChildElements() {
+		kind := device.SelectAttrValue("type", "")
+
+		switch {
+		case device.Tag == "hostdev" && (kind == "scsi" || kind == "scsi_host"):
+			missing = append(missing, "a SCSI device of the host")
+		case device.Tag == "memory" && device.FindElement("source/path") != nil:
+			missing = append(missing, "the memory stored in "+device.FindElement("source/path").Text())
+		case device.Tag == "pstore":
+			missing = append(missing, "the failure log of the system")
+		default:
+			continue
+		}
+
+		devices.RemoveChild(device)
+	}
+
+	return missing
+}
+
 func (l layout) moveDisk(disk *etree.Element, name string) {
 	// The export of QEMU was already decrypted, and the credentials were for the old place.
 	removeAll(disk, "source", "auth", "encryption")
@@ -128,6 +153,12 @@ func (l layout) moveDisk(disk *etree.Element, name string) {
 	}
 
 	driver.CreateAttr("type", l.format)
+
+	if l.format != FormatQCOW2 {
+		// Libvirt rejects them for any other format.
+		driver.RemoveAttr("discard_no_unref")
+		removeAll(driver, "metadata_cache")
+	}
 }
 
 // moveState points the machine to the restored UEFI variables and TPM. Without them, libvirt creates new ones: the

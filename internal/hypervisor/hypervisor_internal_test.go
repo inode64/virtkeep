@@ -95,6 +95,25 @@ func TestParseFirmware(t *testing.T) {
 	}
 }
 
+// TestParseOtherStorage checks that the backup says what it does not have.
+func TestParseOtherStorage(t *testing.T) {
+	t.Parallel()
+
+	for devices, want := range map[string]string{
+		"<hostdev mode='subsystem' type='usb'/>":                           "",
+		"<hostdev mode='subsystem' type='scsi'/>":                          "SCSI",
+		"<memory model='dimm'><target/></memory>":                          "",
+		"<memory model='nvdimm'><source><path>/x</path></source></memory>": "/x",
+		"<pstore backend='acpi-erst'><path>/x</path></pstore>":             "failure log",
+	} {
+		domain, err := parseDomain("", devices, "")
+		if err != nil || (len(domain.Omitted) == 1) != (want != "") ||
+			!strings.Contains(strings.Join(domain.Omitted, ""), want) {
+			t.Errorf("%s: omitted %q, %v, want %q", devices, domain.Omitted, err, want)
+		}
+	}
+}
+
 func TestParseTPM(t *testing.T) {
 	t.Parallel()
 
