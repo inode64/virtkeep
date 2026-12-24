@@ -33,19 +33,33 @@ type parent struct {
 	compare bool
 }
 
-// reconcile returns the usable parent or errNoParent. Any returned checkpoints must survive until a full
-// backup succeeds, so an interruption cannot make a gap in the history look like a usable incremental.
-func (b *Backup) reconcile(ctx context.Context, domain hypervisor.Domain) (*parent, []string, error) {
-	base, checkpoints, err := b.findParent(ctx, domain)
-	if checkpoints == nil || (err != nil && !errors.Is(err, errNoParent)) {
-		return nil, nil, err
+// A full backup still needs the time of the last complete snapshot and any checkpoints it will replace.
+type history struct {
+	latest      time.Time
+	base        *parent
+	checkpoints []string
+}
+
+// reconcile only retires a usable checkpoint after its replacement is verified.
+func (b *Backup) reconcile(ctx context.Context, domain hypervisor.Domain) (history, error) {
+	prior, err := b.findParent(ctx, domain)
+	if err != nil && !errors.Is(err, errNoParent) {
+		return history{}, err
 	}
+
+	base := prior.base
+	if base != nil && base.fullReason != "" {
+		return prior, nil
+	}
+
+	var keep []string
 
 	merge := base != nil
 
-	for index, checkpoint := range slices.Backward(checkpoints) {
+	for index, checkpoint := range slices.Backward(prior.checkpoints) {
 		if base != nil && base.checkpoint == checkpoint {
 			merge = false
+			keep = []string{checkpoint}
 
 			continue
 		}
@@ -56,7 +70,10 @@ func (b *Backup) reconcile(ctx context.Context, domain hypervisor.Domain) (*pare
 			// Only a normal deletion transfers later writes to the selected parent.
 			mergeErr := b.Hypervisor.DeleteCheckpoint(ctx, domain, checkpoint)
 			if mergeErr != nil {
-				return nil, checkpoints[:index+1], fmt.Errorf("%w: merge %s: %w", errNoParent, checkpoint, mergeErr)
+				prior.base = nil
+				prior.checkpoints = prior.checkpoints[:index+1]
+
+				return prior, fmt.Errorf("%w: merge %s: %w", errNoParent, checkpoint, mergeErr)
 			}
 
 			continue
@@ -64,37 +81,49 @@ func (b *Backup) reconcile(ctx context.Context, domain hypervisor.Domain) (*pare
 
 		removeErr := b.Hypervisor.DiscardCheckpoint(ctx, domain, checkpoint)
 		if removeErr != nil {
-			return nil, nil, fmt.Errorf("remove the checkpoint %s: %w", checkpoint, removeErr)
+			return history{}, fmt.Errorf("remove the checkpoint %s: %w", checkpoint, removeErr)
 		}
 	}
 
-	return base, nil, err
+	prior.checkpoints = keep
+
+	return prior, err
 }
 
 // findParent does not clean up checkpoints, so a preview can make the same choice without changing the domain.
-func (b *Backup) findParent(ctx context.Context, domain hypervisor.Domain) (*parent, []string, error) {
+func (b *Backup) findParent(ctx context.Context, domain hypervisor.Domain) (history, error) {
 	snapshots, err := b.snapshots(ctx, domain)
 	if err != nil {
-		return nil, nil, err
+		return history{}, err
 	}
 
-	checkpoints, err := b.Hypervisor.Checkpoints(ctx, domain)
+	var prior history
+
+	prior.checkpoints, err = b.Hypervisor.Checkpoints(ctx, domain)
 	if err != nil {
-		return nil, nil, fmt.Errorf("list the checkpoints: %w", err)
+		return history{}, fmt.Errorf("list the checkpoints: %w", err)
+	}
+
+	now := time.Now()
+	for _, snapshot := range snapshots {
+		if snapshot.Time.After(prior.latest) && !catalog.IsFuture(snapshot.Time, now) &&
+			snapshot.Complete() && snapshot.Tag(catalog.RunTag) != "" {
+			prior.latest = snapshot.Time
+		}
 	}
 
 	reason := fmt.Errorf("%w: no virtkeep checkpoint", errNoParent)
 
-	for _, checkpoint := range slices.Backward(checkpoints) {
-		base, err := b.load(ctx, domain, checkpoint, snapshots)
+	for _, checkpoint := range slices.Backward(prior.checkpoints) {
+		prior.base, err = b.load(ctx, domain, checkpoint, snapshots)
 		if !errors.Is(err, errNoParent) {
-			return base, checkpoints, err
+			return prior, err
 		}
 
 		reason = err
 	}
 
-	return nil, checkpoints, reason
+	return prior, reason
 }
 
 func (b *Backup) snapshots(ctx context.Context, domain hypervisor.Domain) ([]restic.Snapshot, error) {
@@ -106,7 +135,7 @@ func (b *Backup) snapshots(ctx context.Context, domain hypervisor.Domain) ([]res
 	return snapshots, nil
 }
 
-// load returns the backup of a checkpoint, or errNoParent if it is missing, incomplete, damaged or not comparable.
+// load returns the backup of a checkpoint, or errNoParent if it is missing, incomplete or damaged.
 func (b *Backup) load(
 	ctx context.Context, domain hypervisor.Domain, checkpoint string, snapshots []restic.Snapshot,
 ) (*parent, error) {
@@ -137,7 +166,9 @@ func (b *Backup) load(
 	}
 
 	if !b.comparable(domain, description) {
-		return nil, fmt.Errorf("%w: disks or region size changed", errNoParent)
+		base.fullReason = "disks or region size changed"
+
+		return base, nil
 	}
 
 	// Propagating a quarantined date would hide every subsequent backup and prevent replication.

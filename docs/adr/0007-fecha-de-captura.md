@@ -16,6 +16,10 @@ Restic, también cuando se sube directamente. Se toma como límite inferior la m
 la del propio snapshot. Si el reloj no ha pasado ese límite, se usa el siguiente segundo entero.
 La hora de la última lectura completa se sigue midiendo con el reloj real.
 
+También se conserva como límite inferior la fecha del último snapshot completo de la VM que el catálogo
+considera fiable. Este límite sigue vigente aunque cambie el tamaño de región, no haya un checkpoint utilizable
+o falle el intento incremental y se repita la captura como FULL.
+
 El catálogo considera antiguas las fechas que superan en más de una hora el reloj local y la replicación las omite.
 Si el padre supera ese margen se hace un FULL con la hora actual, conservando el checkpoint hasta confirmarlo.
 

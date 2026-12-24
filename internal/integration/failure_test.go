@@ -453,8 +453,22 @@ func TestBrokenParentSurvivesFailedFull(t *testing.T) {
 	t.Parallel()
 
 	machine, backup := prepared(t)
-	before := machine.checkpoints()
 	backup.Hypervisor = brokenParent{Hypervisor: machine.client}
+	checkFailedFull(t, machine, backup)
+}
+
+func TestRegionSizeChangeSurvivesFailedFull(t *testing.T) {
+	t.Parallel()
+
+	machine, backup := prepared(t)
+	backup.RegionSize *= 2
+	checkFailedFull(t, machine, backup)
+}
+
+func checkFailedFull(t *testing.T, machine *lab, backup *job.Backup) {
+	t.Helper()
+
+	before := machine.checkpoints()
 	backup.Repository = failingRepository{
 		Repository: machine.repository,
 		backup: func(context.Context, restic.BackupRequest) (restic.Summary, error) {

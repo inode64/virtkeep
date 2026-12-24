@@ -196,7 +196,7 @@ func TestReconcile(t *testing.T) {
 			snapshots: nil,
 		},
 		{
-			name: "other disks", parent: "", disk: "vdb", checkpoints: []string{older}, remaining: nil,
+			name: "other disks", parent: older, disk: "vdb", checkpoints: []string{older}, remaining: []string{older},
 			snapshots: []restic.Snapshot{testSnapshot("1", complete)},
 		},
 	}
@@ -207,7 +207,8 @@ func TestReconcile(t *testing.T) {
 
 			backup, machine := testBackup(test.checkpoints, testRepository(t, test.snapshots...))
 
-			base, _, err := backup.reconcile(t.Context(), testDomain(test.disk))
+			prior, err := backup.reconcile(t.Context(), testDomain(test.disk))
+			base := prior.base
 
 			got := ""
 			if base != nil {
@@ -233,9 +234,10 @@ func TestReconcileWithoutRecord(t *testing.T) {
 	domain := testDomain(testDisk)
 	domain.Whole = domain.Disks
 
-	_, _, err := backup.reconcile(t.Context(), domain)
-	if !errors.Is(err, errNoParent) || len(machine.checkpoints) != 0 {
-		t.Errorf("error = %v with checkpoints %v, want neither parent nor checkpoints", err, machine.checkpoints)
+	prior, err := backup.reconcile(t.Context(), domain)
+	if err != nil || prior.base == nil || prior.base.fullReason == "" ||
+		!slices.Equal(machine.checkpoints, []string{older}) {
+		t.Errorf("expected a full backup before retiring the checkpoint: %v, %v", err, machine.checkpoints)
 	}
 }
 
@@ -246,7 +248,7 @@ func TestReconcileKeepsCheckpointsWithoutRepository(t *testing.T) {
 	repository.err = errFake
 	backup, machine := testBackup([]string{older}, repository)
 
-	_, _, err := backup.reconcile(t.Context(), testDomain(testDisk))
+	_, err := backup.reconcile(t.Context(), testDomain(testDisk))
 	if !errors.Is(err, errFake) || len(machine.checkpoints) != 1 {
 		t.Errorf("error = %v with checkpoints %v, want both untouched", err, machine.checkpoints)
 	}
@@ -315,7 +317,7 @@ func TestReconcileUnusableParent(t *testing.T) {
 
 			backup, machine := testBackup([]string{older}, repository)
 
-			_, _, err := backup.reconcile(t.Context(), testDomain(testDisk))
+			_, err := backup.reconcile(t.Context(), testDomain(testDisk))
 			if errors.Is(err, errNoParent) == test.kept || (len(machine.checkpoints) == 1) != test.kept {
 				t.Errorf("error = %v with checkpoints %v", err, machine.checkpoints)
 			}
@@ -483,7 +485,9 @@ func TestParentWithoutMatchingImage(t *testing.T) {
 		domain := testDomain(testDisk)
 		domain.Images[testDisk] = identity
 
-		base, _, err := backup.reconcile(t.Context(), domain)
+		prior, err := backup.reconcile(t.Context(), domain)
+
+		base := prior.base
 		if err != nil || base == nil || base.fullReason != "cannot confirm image identity for "+testDisk ||
 			!slices.Equal(machine.checkpoints, []string{older}) {
 			t.Errorf("image %q: parent %+v, %v, checkpoints %v", identity, base, err, machine.checkpoints)
@@ -544,7 +548,9 @@ func TestCaptureTime(t *testing.T) {
 		snapshot.Time = now.Add(offset)
 		backup, _ := testBackup([]string{older}, testRepository(t, snapshot))
 
-		base, _, err := backup.reconcile(t.Context(), testDomain(testDisk))
+		prior, err := backup.reconcile(t.Context(), testDomain(testDisk))
+
+		base := prior.base
 		if err != nil || base == nil {
 			t.Fatalf("parent: %v", err)
 		}
@@ -553,9 +559,17 @@ func TestCaptureTime(t *testing.T) {
 			t.Errorf("offset %v: reason %q", offset, base.fullReason)
 		}
 
-		got := base.captureTime(now)
-		if !got.After(snapshot.Time) || (offset < 0 && !got.Equal(now)) {
-			t.Errorf("after %v: got %v at %v", snapshot.Time, got, now)
+		if base.fullReason != "" {
+			prior.base = nil
+		}
+
+		want := now
+		if offset >= 0 && offset <= time.Hour {
+			want = snapshot.Time.Truncate(time.Second).Add(time.Second)
+		}
+
+		if got := prior.captureTime(now); !got.Equal(want) {
+			t.Errorf("after %v: got %v, want %v", snapshot.Time, got, want)
 		}
 	}
 }
@@ -567,7 +581,9 @@ func TestReconcileRequiresMerge(t *testing.T) {
 	backup, machine := testBackup([]string{older, newer}, repository)
 	machine.mergeErr = errFake
 
-	base, pending, err := backup.reconcile(t.Context(), testDomain(testDisk))
+	prior, err := backup.reconcile(t.Context(), testDomain(testDisk))
+
+	base, pending := prior.base, prior.checkpoints
 	if base != nil || !errors.Is(err, errNoParent) || !errors.Is(err, errFake) {
 		t.Errorf("parent = %+v, error = %v, want a full backup", base, err)
 	}

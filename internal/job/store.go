@@ -24,9 +24,10 @@ import (
 var errVerification = errors.New("the snapshot does not match the plan")
 
 type storeRequest struct {
+	history
+
 	captured   time.Time
 	space      *workspace
-	base       *parent
 	checkpoint string
 	// consistency is the one obtained, not the one requested.
 	consistency manifest.Consistency
@@ -59,7 +60,7 @@ const imageTag = "image-"
 // store reads the exported disks, ends the backup job and verifies the resulting snapshot. When it fails, the result
 // only identifies the snapshot to remove, if there is one.
 func (b *Backup) store(ctx context.Context, request storeRequest) (Result, error) {
-	started := request.base.captureTime(request.captured)
+	started := request.captureTime(request.captured)
 	guarded, release := b.guard(ctx, request.domain, request.space)
 
 	sources, err := openSources(guarded, request)
@@ -112,10 +113,15 @@ func explain(ctx context.Context, err error) error {
 	return errors.Join(context.Cause(ctx), err)
 }
 
-// captureTime keeps both the snapshot and the changed files newer than the parent. Restic accepts whole seconds.
-func (p *parent) captureTime(now time.Time) time.Time {
-	if p != nil && !now.After(p.latest) {
-		return p.latest.UTC().Truncate(time.Second).Add(time.Second)
+// Full and incremental snapshots must sort after the latest trusted point, even when there is no usable parent.
+func (h history) captureTime(now time.Time) time.Time {
+	latest := h.latest
+	if h.base != nil && h.base.latest.After(latest) {
+		latest = h.base.latest
+	}
+
+	if !now.After(latest) {
+		return latest.UTC().Truncate(time.Second).Add(time.Second)
 	}
 
 	return now

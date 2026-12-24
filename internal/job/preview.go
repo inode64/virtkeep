@@ -16,10 +16,12 @@ type Forecast struct {
 
 // Preview inspects a domain without starting a backup, taking the workspace lock or changing checkpoints.
 func (b *Backup) Preview(ctx context.Context, domain hypervisor.Domain, compare bool) (Forecast, error) {
-	base, _, err := b.findParent(ctx, domain)
+	prior, err := b.findParent(ctx, domain)
 	if err != nil && !errors.Is(err, errNoParent) {
 		return Forecast{}, err
 	}
+
+	base := prior.base
 
 	switch {
 	case !domain.Checkpointed():

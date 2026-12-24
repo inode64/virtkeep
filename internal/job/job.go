@@ -172,29 +172,25 @@ func (b *Backup) advance(
 		return Result{}, err
 	}
 
-	base, pending, err := b.reconcile(ctx, domain)
+	prior, err := b.reconcile(ctx, domain)
 	if err != nil && !errors.Is(err, errNoParent) {
 		return Result{}, err
 	}
 
-	if len(pending) != 0 {
+	base := prior.base
+
+	switch {
+	case base == nil && len(prior.checkpoints) != 0:
 		b.Logger.WarnContext(ctx, "cannot merge a checkpoint, making a full backup", "error", err)
-
-		return b.replace(ctx, request, domain, space, pending...)
-	}
-
-	if base != nil && base.fullReason != "" {
+	case base != nil && base.fullReason != "":
 		b.Logger.InfoContext(ctx, "making a full backup", "reason", base.fullReason)
-
-		return b.replace(ctx, request, domain, space, base.checkpoint)
-	}
-
-	if base != nil {
+		prior.base = nil
+	case base != nil:
 		base.compare = request.Compare || b.isDue(base.manifest.WholeRead)
 	}
 
-	result, unmerged, err := b.wait(ctx, request, domain, space, base)
-	if base == nil || !needsFull(err) {
+	result, unmerged, err := b.wait(ctx, request, domain, space, prior)
+	if prior.base == nil || !needsFull(err) {
 		return result, err
 	}
 
@@ -206,38 +202,21 @@ func (b *Backup) advance(
 
 	b.Logger = logger.With("run", request.Run)
 
-	previous := []string{base.checkpoint}
+	prior.base = nil
 	if unmerged != "" {
-		previous = append(previous, unmerged)
+		prior.checkpoints = append(prior.checkpoints, unmerged)
 	}
 
-	return b.replace(ctx, request, domain, space, previous...)
-}
+	result, _, err = b.wait(ctx, request, domain, space, prior)
 
-// replace keeps the previous checkpoints until the full backup is confirmed.
-func (b *Backup) replace(
-	ctx context.Context, request Request, domain hypervisor.Domain, space *workspace, previous ...string,
-) (Result, error) {
-	result, _, err := b.wait(ctx, request, domain, space, nil)
-	if err != nil {
-		return result, err
-	}
-
-	cleanup := context.WithoutCancel(ctx)
-	for _, checkpoint := range slices.Backward(previous) {
-		err = b.Hypervisor.DiscardCheckpoint(cleanup, domain, checkpoint)
-		if err != nil {
-			b.Logger.WarnContext(ctx, "the previous checkpoint remains until the next run", "error", err)
-		}
-	}
-
-	return result, nil
+	return result, err
 }
 
 // wait returns any checkpoint left by an unsuccessful attempt so a replacement can retire it.
 func (b *Backup) wait(
-	ctx context.Context, request Request, domain hypervisor.Domain, space *workspace, base *parent,
+	ctx context.Context, request Request, domain hypervisor.Domain, space *workspace, prior history,
 ) (Result, string, error) {
+	base := prior.base
 	if base == nil || base.compare || len(domain.Whole) != 0 {
 		err := b.waitFull(ctx, domain)
 		if err != nil {
@@ -253,7 +232,7 @@ func (b *Backup) wait(
 	ctx, cancel := context.WithTimeoutCause(ctx, b.Timeout, errTimeout)
 	defer cancel()
 
-	return b.attempt(ctx, request, domain, space, base)
+	return b.attempt(ctx, request, domain, space, prior)
 }
 
 // waitFull waits until the machine can be read whole. That can take hours, so a machine that is only on for its backup
@@ -360,8 +339,10 @@ func (b *Backup) refresh(
 
 // attempt makes one backup. If it fails, the changes recorded by the previous checkpoint are preserved.
 func (b *Backup) attempt(
-	ctx context.Context, request Request, domain hypervisor.Domain, space *workspace, base *parent,
+	ctx context.Context, request Request, domain hypervisor.Domain, space *workspace, prior history,
 ) (Result, string, error) {
+	base := prior.base
+
 	domain, err := b.refresh(ctx, request, domain, base)
 	if err != nil {
 		return Result{}, "", err
@@ -400,7 +381,7 @@ func (b *Backup) attempt(
 	b.Logger.InfoContext(ctx, "reading the machine", "full", base == nil, "consistency", consistency)
 
 	result, err := b.store(ctx, storeRequest{
-		domain: domain, space: space, base: base, run: request.Run, checkpoint: order.Checkpoint,
+		domain: domain, space: space, history: prior, run: request.Run, checkpoint: order.Checkpoint,
 		consistency: consistency, captured: started.UTC(),
 	})
 	if err != nil {
@@ -409,9 +390,7 @@ func (b *Backup) attempt(
 		return Result{}, unmerged, err
 	}
 
-	if base != nil {
-		b.confirm(cleanup, domain, base.checkpoint)
-	}
+	b.confirm(cleanup, domain, prior)
 
 	b.Logger.InfoContext(ctx, "the backup is stored", "snapshot", result.SnapshotID, "files", result.Files,
 		"read", result.Read, "duration", time.Since(started).Round(time.Millisecond))
@@ -419,11 +398,18 @@ func (b *Backup) attempt(
 	return result, "", b.compare(ctx, base, result)
 }
 
-// confirm deletes the previous checkpoint. A failure is not fatal: the next run finds both checkpoints and finishes.
-func (b *Backup) confirm(ctx context.Context, domain hypervisor.Domain, previous string) {
-	err := b.Hypervisor.DeleteCheckpoint(ctx, domain, previous)
-	if err != nil {
-		b.Logger.WarnContext(ctx, "the previous checkpoint remains until the next run", "error", err)
+// A full backup no longer needs the previous bitmaps. Retire the newest first, including a failed attempt.
+func (b *Backup) confirm(ctx context.Context, domain hypervisor.Domain, prior history) {
+	remove := b.Hypervisor.DeleteCheckpoint
+	if prior.base == nil {
+		remove = b.Hypervisor.DiscardCheckpoint
+	}
+
+	for _, checkpoint := range slices.Backward(prior.checkpoints) {
+		err := remove(ctx, domain, checkpoint)
+		if err != nil {
+			b.Logger.WarnContext(ctx, "the previous checkpoint remains until the next run", "error", err)
+		}
 	}
 }
 

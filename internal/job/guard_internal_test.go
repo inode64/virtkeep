@@ -119,7 +119,7 @@ func TestRefreshedOwner(t *testing.T) {
 		current.Owner = owner
 		backup.Hypervisor = refreshedMachine{Hypervisor: nil, domain: current}
 
-		_, _, err = backup.attempt(t.Context(), request, domain, space, nil)
+		_, _, err = backup.attempt(t.Context(), request, domain, space, history{})
 		if !errors.Is(err, errFake) {
 			t.Fatalf("attempt: %v", err)
 		}

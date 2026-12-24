@@ -185,6 +185,10 @@ pasó, sin guardar nada más. Al empezar, con la VM bloqueada:
 | C1 → C2 | Falta, está incompleto o ha perdido datos | Fusionar C2 con C1. Si falla, FULL antes de borrarlos |
 | Cualquiera | El repositorio no responde | No tocar nada y terminar con error |
 
+Si el snapshot está completo pero el tamaño de región, los discos o su identidad impiden continuar, se conserva
+el checkpoint hasta verificar el FULL. También se respeta la
+[fecha del último punto fiable](docs/adr/0007-fecha-de-captura.md).
+
 El más reciente se decide por la fecha de creación. libvirt los da en orden, pero lo pierde si falla al borrar uno.
 
 Este es también el camino normal: no hay un modo de recuperación aparte.
