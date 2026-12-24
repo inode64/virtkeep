@@ -185,7 +185,7 @@ func TestReport(t *testing.T) {
 	t.Parallel()
 
 	received := make(chan string, 2)
-	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, request *http.Request) {
+	server := httptest.NewTestServer(t, http.HandlerFunc(func(_ http.ResponseWriter, request *http.Request) {
 		body, err := io.ReadAll(request.Body)
 		if err != nil {
 			t.Error(err)
@@ -193,7 +193,7 @@ func TestReport(t *testing.T) {
 
 		received <- request.URL.Path + " " + string(body)
 	}))
-	t.Cleanup(server.Close)
+	server.Start()
 
 	path := configure(t, "backup: {parallel: 2}\nmachines: [{name: web, healthchecks: '"+server.URL+
 		"/ping/web'}, {name: db, healthchecks: '"+server.URL+"/ping/db'}]")
@@ -225,7 +225,7 @@ func TestWarnings(t *testing.T) {
 	t.Parallel()
 
 	received := make(chan notify.Message, 1)
-	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, request *http.Request) {
+	server := httptest.NewTestServer(t, http.HandlerFunc(func(_ http.ResponseWriter, request *http.Request) {
 		var message notify.Message
 
 		err := json.UnmarshalRead(request.Body, &message)
@@ -235,7 +235,7 @@ func TestWarnings(t *testing.T) {
 
 		received <- message
 	}))
-	t.Cleanup(server.Close)
+	server.Start()
 
 	path := configure(t, "machines: [{name: web}]\nnotifiers: {hook: {type: webhook, webhook: '"+server.URL+"'}}")
 

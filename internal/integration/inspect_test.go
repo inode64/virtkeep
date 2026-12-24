@@ -111,7 +111,7 @@ func TestBackupStatus(t *testing.T) {
 	machine.requireStatus(binary, path, catalog.StateNever)
 
 	pings := make(chan string, 2)
-	checks := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, request *http.Request) {
+	checks := httptest.NewTestServer(t, http.HandlerFunc(func(_ http.ResponseWriter, request *http.Request) {
 		body, err := io.ReadAll(request.Body)
 		if err != nil {
 			t.Error(err)
@@ -119,7 +119,7 @@ func TestBackupStatus(t *testing.T) {
 
 		pings <- request.URL.Path + " " + string(body)
 	}))
-	t.Cleanup(checks.Close)
+	checks.Start()
 
 	first := machine.loggedBackup(binary, machine.listMachines(machine.name+", healthchecks: '"+checks.URL+"/key'"))
 
