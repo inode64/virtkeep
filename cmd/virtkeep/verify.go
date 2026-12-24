@@ -21,8 +21,7 @@ type verification struct {
 	restore  bool
 }
 
-// verifyCommand looks for problems before somebody needs a backup. It only uses the repository, so any computer that
-// has access to it can do it.
+// verifyCommand looks for problems before somebody needs a backup.
 func verifyCommand(ctx context.Context, arguments []string, stdout, stderr io.Writer) error {
 	values := newSettings(config.Verify, stderr)
 	values.addSecondary()
@@ -97,11 +96,9 @@ func (s *settings) verify(
 	table := newTable(stdout, "MACHINE", "SNAPSHOT", "TIME", "RESTORED", "DURATION")
 
 	for _, group := range groups {
-		machine := newest(group).Machine
-
-		err = s.verifyMachine(ctx, repository, group, selection, table)
+		err = s.verifyMachine(ctx, repository, group.points, selection, table)
 		if err != nil {
-			failure = errors.Join(failure, fmt.Errorf("%s: %w", machine, err))
+			failure = errors.Join(failure, fmt.Errorf("%s: %w", group.name, err))
 		}
 	}
 
@@ -110,7 +107,7 @@ func (s *settings) verify(
 
 func (s *settings) verificationGroups(
 	ctx context.Context, repository catalog.Repository, snapshot string,
-) ([][]catalog.Point, error) {
+) ([]machineBackups, error) {
 	if snapshot == "" {
 		return s.selected(ctx, repository)
 	}
@@ -125,16 +122,16 @@ func (s *settings) verificationGroups(
 		return nil, err
 	}
 
-	return [][]catalog.Point{{point}}, nil
+	return []machineBackups{{name: point.Machine, points: []catalog.Point{point}}}, nil
 }
 
 // absent returns the configured machines that have no backups.
-func (s *settings) absent(groups [][]catalog.Point) []string {
+func (s *settings) absent(groups []machineBackups) []string {
 	var absent []string
 
 	for _, machine := range s.Machines {
-		if !slices.ContainsFunc(groups, func(group []catalog.Point) bool {
-			return newest(group).Machine == machine.Name
+		if !slices.ContainsFunc(groups, func(group machineBackups) bool {
+			return group.name == machine.Name
 		}) {
 			absent = append(absent, machine.Name)
 		}

@@ -239,3 +239,56 @@ func (l *lab) requireAssistant(binary, path, machine string) {
 		l.t.Errorf("the assistant received %s", content)
 	}
 }
+
+func TestRenamedMachine(t *testing.T) {
+	t.Parallel()
+
+	binary := buildCommand(t)
+	machine := newLab(t)
+	path := machine.listMachines(machine.name)
+	first := strings.Fields(machine.command(binary, "backup", configFlag, path))[1]
+	second := strings.Fields(machine.command(binary, "backup", configFlag, path))[1]
+
+	// libvirt only renames inactive domains without checkpoints.
+	machine.command("virsh", "checkpoint-delete", machine.name, machine.checkpoints()[0])
+	machine.command("virsh", "destroy", machine.name, "--graceful")
+	renamed := machine.name + "-renamed"
+	machine.command("virsh", "domrename", machine.name, renamed)
+	machine.name = renamed
+	path = machine.listMachines(renamed + ", retention: {last: 1}")
+
+	got := machine.requireStatus(binary, path, catalog.StateRecent)[0]
+	if got.Machine != renamed || got.Snapshot != second || got.Complete != 2 {
+		t.Errorf("status after renaming = %+v", got)
+	}
+
+	if verified := machine.command(binary, "verify", configFlag, path); !strings.Contains(verified, second) {
+		t.Errorf("verified:\n%s", verified)
+	}
+
+	deleted := machine.command(binary, "consolidate", configFlag, path, "-dry-run")
+	if !strings.Contains(deleted, first) || strings.Contains(deleted, second) {
+		t.Errorf("would delete:\n%s", deleted)
+	}
+
+	secondary := filepath.Join(machine.directory, "secondary")
+	machine.command("restic", "init", "-q", "--repo", secondary)
+	check(
+		t,
+		os.WriteFile(path, fmt.Appendf(readFile(t, path), "secondaries: {copy: {repository: %s}}\n", secondary), 0o600),
+	)
+
+	copied := machine.command(binary, "replicate", configFlag, path)
+	if !strings.Contains(copied, first) || !strings.Contains(copied, second) {
+		t.Errorf("copied:\n%s", copied)
+	}
+
+	machine.command("virsh", "start", renamed)
+	third := strings.Fields(machine.command(binary, "backup", configFlag, path))[1]
+	check(t, os.WriteFile(path, append(readFile(t, path), "libvirt: {socket: /nonexistent}\n"...), 0o600))
+
+	offline := machine.requireStatus(binary, path, catalog.StateRecent)[0]
+	if offline.UUID != got.UUID || offline.Machine != renamed || offline.Complete != 3 || offline.Snapshot != third {
+		t.Errorf("status without libvirt = %+v", offline)
+	}
+}

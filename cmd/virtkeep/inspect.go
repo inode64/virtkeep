@@ -221,11 +221,9 @@ func (s *settings) status(ctx context.Context) ([]catalog.Status, error) {
 		return nil, err
 	}
 
-	expected := make([]catalog.Expected, 0, len(s.Machines))
-	for _, machine := range s.Machines {
-		expected = append(expected, catalog.Expected{
-			Name: machine.Name, Host: host, MaxAge: cmp.Or(machine.MaxAge, s.Backup.MaxAge),
-		})
+	expected, err := s.expected(ctx, points, host)
+	if err != nil {
+		return nil, err
 	}
 
 	return catalog.Check(points, expected, time.Now()), nil

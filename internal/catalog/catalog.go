@@ -183,6 +183,7 @@ const (
 // Expected is a machine that should have backups.
 type Expected struct {
 	Name string
+	UUID string
 	// Host is the one that makes the backups: another one that uses the same repository can have a machine with the
 	// same name. It is empty when it does not matter.
 	Host   string
@@ -237,7 +238,7 @@ func Pending(points, copied []Point) []Point {
 	})
 }
 
-// Machines groups the points by machine. In each group the last point is the newest one, which has the current name.
+// Machines groups the points by machine. The last point in each group has the most recently stored name.
 func Machines(points []Point) [][]Point {
 	var identifiers []string
 
@@ -264,13 +265,33 @@ func Machines(points []Point) [][]Point {
 	return groups
 }
 
+// Resolve finds the UUID behind a name in the history of one host. A reused name is unsafe for retention.
+func Resolve(points []Point, name, host string) (string, error) {
+	var identifier string
+
+	for _, point := range points {
+		if point.UUID == "" || point.Run == "" || (host != "" && point.Host != host) || !point.Matches(name) {
+			continue
+		}
+
+		if identifier != "" && point.UUID != identifier {
+			return "", fmt.Errorf("%w: %s and %s used the name %s", errAmbiguous, identifier, point.UUID, name)
+		}
+
+		identifier = point.UUID
+	}
+
+	return identifier, nil
+}
+
 // Everything expects a backup of each machine that has ever had one.
 func Everything(points []Point, maxAge time.Duration) []Expected {
 	groups := Machines(points)
 	machines := make([]Expected, 0, len(groups))
 
 	for _, group := range groups {
-		machines = append(machines, Expected{Name: group[0].UUID, Host: "", MaxAge: maxAge})
+		last := group[len(group)-1]
+		machines = append(machines, Expected{Name: last.Machine, UUID: last.UUID, Host: "", MaxAge: maxAge})
 	}
 
 	return machines
@@ -296,11 +317,12 @@ func summarize(points []Point, machine Expected, now time.Time) Status {
 	}
 
 	for _, point := range points {
-		if !point.Matches(machine.Name) || (machine.Host != "" && point.Host != machine.Host) {
+		if point.UUID == "" || point.Run == "" || point.UUID != machine.UUID ||
+			(machine.Host != "" && point.Host != machine.Host) {
 			continue
 		}
 
-		status.Machine, status.UUID = point.Machine, point.UUID
+		status.UUID = point.UUID
 
 		if !point.Complete {
 			status.Incomplete++

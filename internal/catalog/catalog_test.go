@@ -109,7 +109,12 @@ func TestCheck(t *testing.T) {
 
 	points := samplePoints(t)
 	expect := func(name, host string, limit time.Duration) catalog.Expected {
-		return catalog.Expected{Name: name, Host: host, MaxAge: limit}
+		identifier, err := catalog.Resolve(points, name, host)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return catalog.Expected{Name: name, UUID: identifier, Host: host, MaxAge: limit}
 	}
 
 	cases := map[string]struct {
@@ -133,6 +138,36 @@ func TestCheck(t *testing.T) {
 				t.Errorf("status = %+v, want %s with %q", got, test.state, test.snapshot)
 			}
 		})
+	}
+}
+
+func TestRenamedHistory(t *testing.T) {
+	t.Parallel()
+
+	points := samplePoints(t)
+	twin := points[0]
+	twin.Host, twin.UUID = "h2", databaseID
+	points = append(points, twin)
+
+	for _, name := range []string{"web", renamed} {
+		identifier, err := catalog.Resolve(points, name, host)
+		if err != nil || identifier != webID {
+			t.Fatalf("resolve %q = %s, %v", name, identifier, err)
+		}
+
+		expected := catalog.Expected{Name: name, UUID: identifier, Host: host, MaxAge: 2 * time.Hour}
+
+		got := catalog.Check(points, []catalog.Expected{expected}, at(5))[0]
+		if got.Machine != name || got.Snapshot != "s3" || got.Complete != 2 || got.Incomplete != 1 {
+			t.Errorf("history of %q = %+v", name, got)
+		}
+	}
+
+	twin.Host = host
+
+	_, err := catalog.Resolve(append(points, twin), "web", host)
+	if err == nil {
+		t.Error("a reused local name selected two machines")
 	}
 }
 

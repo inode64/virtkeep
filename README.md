@@ -124,6 +124,10 @@ la consulta `list_machines` de MCP. Las VM de la configuración son las del prop
 en otra máquina se usa un fichero sin `machines`, y `consolidate`, `replicate`, `verify` y `status` se aplican a todas
 las del repositorio.
 
+Si cambias el nombre de una VM, actualízalo también en `machines`. Estas cuatro órdenes consultan su UUID en
+libvirt y tienen en cuenta las copias anteriores, incluso si la VM está apagada. Sin acceso a libvirt, necesitan
+que el nombre ya aparezca en alguna copia de este hipervisor y que identifique un único UUID.
+
 ### Avisos
 
 - `healthchecks`, en cada VM: la dirección de un check que recibe el resultado de cada copia. `consolidate`,

@@ -167,7 +167,7 @@ Con un repositorio de solo añadir, el hipervisor puede crear snapshots pero no 
 ## 8. Replicación
 
 `virtkeep replicate` copia a los repositorios de `secondaries` lo que les falte, con `restic copy`. Se programa aparte de
-las copias y solo usa los repositorios:
+las copias y puede ejecutarse sin acceso al hipervisor.
 
 - Solo se copian snapshots completos, de uno en uno y empezando por el más antiguo de cada VM.
 - Cada secundario marca el avance de una VM con su última copia completa que tenga etiqueta `run`. Una copia
@@ -206,8 +206,7 @@ Límites de `restic copy`:
 
 ## 9. Consolidación y mantenimiento
 
-Cada snapshot ya es un FULL sintético, así que consolidar no reconstruye nada: solo borra puntos. `virtkeep consolidate`
-solo usa el repositorio y hace, en este orden:
+Cada snapshot ya es un FULL sintético. `virtkeep consolidate` borra puntos del repositorio en este orden.
 
 1. Quitar los bloqueos de procesos que ya no existen (`restic unlock`).
 2. Elegir qué sobra. La retención se calcula en virtkeep y no con `restic forget --keep-*`, porque Restic no distingue
@@ -236,6 +235,9 @@ Reglas:
 - Con VM en la configuración, solo se tocan esas, y solo si su última copia la hizo este hipervisor. Si no hay ninguna,
   por ejemplo porque el nombre del equipo es otro, es un fallo. Sin VM en la configuración, por ejemplo en una máquina de
   mantenimiento, se aplica a todas.
+- La política se elige con el nombre configurado y se aplica al historial del UUID, incluidos los puntos con nombres
+  anteriores. Si libvirt no proporciona el UUID, se busca el nombre entre las copias de este hipervisor. Si pertenece
+  a varios UUID o dos nombres configurados eligen la misma VM, la orden falla antes de borrar.
 - Con nombres en la orden, se aplica a esas VM sean de quien sean. Si dos tienen el mismo nombre hay que usar su UUID.
 - Con `retention: {}` en una VM no se borra nada de ella. Sin ningún valor es un error, no la retención general.
 - Una copia con fecha futura, de cuando el reloj estaba mal, cuenta como la más antigua: así no oculta a las siguientes
@@ -247,7 +249,7 @@ Reglas:
 
 ### Comprobaciones
 
-`virtkeep verify` se programa aparte, por ejemplo una vez por semana. También trabaja solo con el repositorio:
+`virtkeep verify` se programa aparte, por ejemplo una vez por semana. Selecciona las VM como al consolidar.
 
 1. `restic check` comprueba su estructura. Con `-read 5%` lee además esa parte de los datos, elegida al azar; con
    `-read 1/7`, `2/7`… cada día una distinta, para leerlo todo en una semana.

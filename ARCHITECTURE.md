@@ -91,7 +91,9 @@ Ejecuta `restic` con argumentos separados, salida JSON, cancelación y códigos 
 
 Deduce del repositorio qué copias hay y de cuándo es la última de cada VM. Las VM se reconocen por su UUID, que está en
 la etiqueta `vm`; el nombre que tenían al copiarlas está en `name`. Si varios hipervisores comparten repositorio, una VM
-configurada solo cuenta las copias hechas desde su propio hipervisor: otra puede llamarse igual.
+configurada solo cuenta en `status` las copias hechas desde su propio hipervisor, porque otra puede llamarse igual.
+Para asociar las VM de la configuración con su historial, la CLI consulta el UUID en libvirt o lo deduce de los
+nombres guardados en el repositorio ([ADR 8](docs/adr/0008-identidad-de-vm.md)).
 
 ### Asistentes de IA (`virtkeep mcp`)
 

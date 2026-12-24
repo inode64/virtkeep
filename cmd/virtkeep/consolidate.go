@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -21,8 +22,7 @@ var (
 	errSameName    = errors.New("use the UUID instead of the name")
 )
 
-// consolidateCommand deletes the backups that the retention does not keep. It only uses the repository, so any computer
-// that has access to it can do it.
+// consolidateCommand deletes the backups that the retention does not keep.
 func consolidateCommand(ctx context.Context, arguments []string, stdout, stderr io.Writer) error {
 	values := newSettings(config.Consolidate, stderr)
 	values.addSecondary()
@@ -113,40 +113,40 @@ func (s *settings) excess(
 	var excess []catalog.Point
 
 	for _, group := range groups {
-		current := newest(group)
+		current := group.latest()
 
 		policy := s.Retention
-		if own := s.Machine(current.Machine).Retention; own != nil {
+		if own := s.Machine(group.name).Retention; own != nil {
 			policy = *own
 
 			if policy.IsZero() {
-				logger.InfoContext(ctx, "keeping every backup", "domain", current.Machine, "uuid", current.UUID)
+				logger.InfoContext(ctx, "keeping every backup", "domain", group.name, "uuid", current.UUID)
 
 				continue
 			}
 		}
 
 		if policy.IsZero() {
-			return nil, fmt.Errorf("%w: %s", errNoRetention, current.Machine)
+			return nil, fmt.Errorf("%w: %s", errNoRetention, group.name)
 		}
 
 		//nolint:gosmopolitan // The days of the retention are the ones of the administrator.
-		unwanted := policy.Excess(group, time.Local)
+		unwanted := policy.Excess(group.points, time.Local)
 		candidates := len(unwanted)
 		unwanted = slices.DeleteFunc(unwanted, func(point catalog.Point) bool {
 			return pending[point.Snapshot]
 		})
 		excess = append(excess, unwanted...)
 
-		logger.InfoContext(ctx, "applying the retention", "domain", current.Machine, "uuid", current.UUID,
-			"kept", len(group)-len(unwanted), "deleted", len(unwanted), "pending", candidates-len(unwanted))
+		logger.InfoContext(ctx, "applying the retention", "domain", group.name, "uuid", current.UUID,
+			"kept", len(group.points)-len(unwanted), "deleted", len(unwanted), "pending", candidates-len(unwanted))
 	}
 
 	return excess, nil
 }
 
 // pending protects the same points that replicate would copy. A secondary can have a shorter retention.
-func (s *settings) pending(ctx context.Context, groups [][]catalog.Point) (map[string]bool, error) {
+func (s *settings) pending(ctx context.Context, groups []machineBackups) (map[string]bool, error) {
 	pending := make(map[string]bool)
 	if s.secondary != "" {
 		return pending, nil
@@ -161,7 +161,7 @@ func (s *settings) pending(ctx context.Context, groups [][]catalog.Point) (map[s
 		}
 
 		for _, group := range groups {
-			for _, point := range catalog.Pending(group, copied) {
+			for _, point := range catalog.Pending(group.points, copied) {
 				pending[point.Snapshot] = true
 			}
 		}
@@ -172,7 +172,7 @@ func (s *settings) pending(ctx context.Context, groups [][]catalog.Point) (map[s
 
 // selected returns the backups of each machine in the arguments, of each configured machine of this host or, without
 // any of them, of all the machines.
-func (s *settings) selected(ctx context.Context, repository catalog.Repository) ([][]catalog.Point, error) {
+func (s *settings) selected(ctx context.Context, repository catalog.Repository) ([]machineBackups, error) {
 	points, err := catalog.Points(ctx, repository)
 	if err != nil {
 		return nil, fmt.Errorf("find the backups: %w", err)
@@ -183,9 +183,15 @@ func (s *settings) selected(ctx context.Context, repository catalog.Repository) 
 		return nil, err
 	}
 
-	groups := slices.DeleteFunc(catalog.Machines(points), func(group []catalog.Point) bool {
-		return !s.includes(newest(group), host)
-	})
+	expected, err := s.expected(ctx, points, host)
+	if err != nil {
+		return nil, err
+	}
+
+	groups, err := selectMachines(catalog.Machines(points), expected, host, s.flags.Args())
+	if err != nil {
+		return nil, err
+	}
 
 	if len(groups) == 0 && s.flags.NArg() == 0 && len(s.Machines) != 0 {
 		// If it did nothing without a complaint, a computer with another name would seem to work.
@@ -200,17 +206,59 @@ func (s *settings) selected(ctx context.Context, repository catalog.Repository) 
 	return groups, nil
 }
 
+// selectMachines uses local names for configured domains. Explicit arguments can also select other hosts.
+func selectMachines(
+	histories [][]catalog.Point, expected []catalog.Expected, host string, arguments []string,
+) ([]machineBackups, error) {
+	names := make(map[string]string, len(expected))
+	for _, machine := range expected {
+		if machine.UUID == "" {
+			continue
+		}
+
+		if other := names[machine.UUID]; other != "" {
+			return nil, fmt.Errorf("%w: %s and %s both refer to %s", errSameName, other, machine.Name, machine.UUID)
+		}
+
+		names[machine.UUID] = machine.Name
+	}
+
+	var groups []machineBackups
+
+	for _, history := range histories {
+		last := history[len(history)-1]
+
+		var local string
+		if last.Host == host {
+			local = names[last.UUID]
+		}
+
+		group := machineBackups{name: cmp.Or(local, last.Machine), points: history}
+		if len(arguments) != 0 {
+			if !slices.ContainsFunc(arguments, group.matches) {
+				continue
+			}
+		} else if len(expected) != 0 && local == "" {
+			continue
+		}
+
+		groups = append(groups, group)
+	}
+
+	return groups, nil
+}
+
 // requireNames demands one machine for each name. Several hosts can use the same repository and have different
 // machines with the same name.
-func requireNames(groups [][]catalog.Point, names []string) error {
+func requireNames(groups []machineBackups, names []string) error {
 	var absent []string
 
 	for _, name := range names {
 		var found []string
 
 		for _, group := range groups {
-			if newest(group).Matches(name) {
-				found = append(found, newest(group).UUID)
+			if group.matches(name) {
+				found = append(found, group.latest().UUID)
 			}
 		}
 
@@ -230,19 +278,16 @@ func requireNames(groups [][]catalog.Point, names []string) error {
 	return nil
 }
 
-// newest returns the last backup of a machine, which has its current name.
-func newest(group []catalog.Point) catalog.Point { return group[len(group)-1] }
+// machineBackups keeps the name used for the policy separate from the names recorded in the snapshots.
+type machineBackups struct {
+	name   string
+	points []catalog.Point
+}
 
-func (s *settings) includes(last catalog.Point, host string) bool {
-	switch {
-	case s.flags.NArg() != 0:
-		return slices.ContainsFunc(s.flags.Args(), last.Matches)
-	case len(s.Machines) != 0:
-		// Another host can use the same repository with another retention.
-		return s.Configured(last.Machine) && last.Host == host
-	default:
-		return true
-	}
+func (m machineBackups) latest() catalog.Point { return m.points[len(m.points)-1] }
+
+func (m machineBackups) matches(name string) bool {
+	return name == m.name || m.latest().Matches(name)
 }
 
 func writePoints(output io.Writer, points []catalog.Point) error {

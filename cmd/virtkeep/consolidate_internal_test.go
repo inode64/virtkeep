@@ -19,7 +19,7 @@ func maintenance(t *testing.T, command, configuration string, arguments ...strin
 	}
 
 	list := `[
-{"id":"s1","time":"2026-01-01T00:00:00Z","hostname":"HOST","tags":["virtkeep","vm=u1","name=web","run=r1","files=2"],
+{"id":"s1","time":"2026-01-01T00:00:00Z","hostname":"HOST","tags":["virtkeep","vm=u1","name=site","run=r1","files=2"],
  "summary":{"total_files_processed":2}},
 {"id":"s2","time":"2026-01-02T00:00:00Z","hostname":"HOST","tags":["virtkeep","vm=u1","name=web","run=r2","files=2"],
  "summary":{"total_files_processed":2}},
@@ -41,7 +41,7 @@ func maintenance(t *testing.T, command, configuration string, arguments ...strin
 	var stdout, stderr bytes.Buffer
 
 	code := run(t.Context(), append([]string{
-		command, configOption, configure(t, configuration), resticOption, program,
+		command, configOption, configure(t, "libvirt: {socket: /nonexistent}\n"+configuration), resticOption, program,
 	}, arguments...), &stdout, &stderr)
 
 	calls, err := os.ReadFile(program + ".calls") //nolint:gosec // The path is inside the test directory.
@@ -128,6 +128,14 @@ func TestSelection(t *testing.T) {
 		"a machine that keeps everything": {
 			configuration: keepOne + "\nmachines: [{name: web, retention: {last: 0}}]", arguments: nil, code: 0,
 			calls: "unlock\n" + list + "prune\n", output: "keeping every backup",
+		},
+		"retention under an earlier name": {
+			configuration: "machines: [{name: site, retention: {last: 1}}]", arguments: nil, code: 0,
+			calls: "unlock\n" + list + "forget s3 s1\nprune\n", output: "domain=site",
+		},
+		"two configured names for one machine": {
+			configuration: keepOne + "\nmachines: [{name: site}, {name: web}]", arguments: nil, code: exitFailure,
+			calls: "unlock\n" + list, output: "both refer to u1",
 		},
 		"two machines with the same name": {
 			configuration: keepOne, arguments: []string{"mail"}, code: exitFailure,

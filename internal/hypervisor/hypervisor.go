@@ -136,6 +136,16 @@ func (c *Client) Versions(ctx context.Context) (string, string, error) {
 	return formatVersion(library), formatVersion(emulator), nil
 }
 
+// UUID identifies a domain even while it is off, without reading its definition or opening its disks.
+func (c *Client) UUID(ctx context.Context, name string) (string, error) {
+	handle, err := c.find(ctx, name)
+	if err != nil {
+		return "", err
+	}
+
+	return uuid.UUID(handle.UUID).String(), nil
+}
+
 // Domain returns a running domain. The excluded disks are not backed up.
 func (c *Client) Domain(ctx context.Context, name string, exclude ...string) (Domain, error) {
 	handle, err := c.find(ctx, name)

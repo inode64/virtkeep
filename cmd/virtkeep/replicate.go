@@ -14,8 +14,7 @@ import (
 
 var errNoSecondaries = errors.New("the configuration has no secondary repositories")
 
-// replicateCommand copies the backups that the secondary repositories do not have. It only uses the repositories, so
-// any computer that has access to them can do it.
+// replicateCommand copies the backups that the secondary repositories do not have.
 func replicateCommand(ctx context.Context, arguments []string, stdout, stderr io.Writer) error {
 	values := newSettings(config.Replicate, stderr)
 
@@ -57,7 +56,7 @@ func (s *settings) replicate(ctx context.Context, logger *slog.Logger, stdout io
 }
 
 func (s *settings) replicateTo(
-	ctx context.Context, name string, source *restic.Repository, groups [][]catalog.Point, logger *slog.Logger,
+	ctx context.Context, name string, source *restic.Repository, groups []machineBackups, logger *slog.Logger,
 	table *table,
 ) error {
 	values, _ := s.Secondary(name)
@@ -71,7 +70,7 @@ func (s *settings) replicateTo(
 	var failures []error
 
 	for _, group := range groups {
-		for _, point := range catalog.Pending(group, copied) {
+		for _, point := range catalog.Pending(group.points, copied) {
 			logger.InfoContext(ctx, "copying a backup", "domain", point.Machine, "snapshot", point.Snapshot)
 
 			err = secondary.Fetch(ctx, source, point.Snapshot)
