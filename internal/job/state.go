@@ -9,6 +9,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"github.com/inode64/virtkeep/internal/hypervisor"
 	"github.com/inode64/virtkeep/internal/manifest"
@@ -111,16 +112,39 @@ func readRegular(root *os.Root, name string) ([]byte, error) {
 		return nil, fmt.Errorf("%w: %s, %v, %d bytes", errStateFile, name, information.Mode(), information.Size())
 	}
 
-	file, err := root.Open(name)
+	file, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, fmt.Errorf("open the file: %w", err)
 	}
 
-	data, err := io.ReadAll(io.LimitReader(file, maxStateFile))
+	opened, err := file.Stat()
+	if err != nil {
+		return nil, errors.Join(fmt.Errorf("inspect the open file: %w", err), file.Close())
+	}
+
+	if !opened.Mode().IsRegular() || !os.SameFile(information, opened) || opened.Size() > maxStateFile {
+		return nil, errors.Join(fmt.Errorf("%w: %s changed before opening", errStateFile, name), file.Close())
+	}
+
+	data, err := readStateData(file, maxStateFile)
 
 	err = errors.Join(err, file.Close())
 	if err != nil {
 		return nil, fmt.Errorf("read the file: %w", err)
+	}
+
+	return data, nil
+}
+
+func readStateData(file io.Reader, limit int64) ([]byte, error) {
+	// State can grow after Stat. An extra byte distinguishes an exact fit from a truncated read.
+	data, err := io.ReadAll(io.LimitReader(file, limit+1))
+	if err != nil {
+		return nil, fmt.Errorf("read the state: %w", err)
+	}
+
+	if int64(len(data)) > limit {
+		return nil, fmt.Errorf("%w: state exceeds %d bytes", errStateFile, limit)
 	}
 
 	return data, nil

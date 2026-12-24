@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -74,5 +75,21 @@ func TestReadStateDoesNotLeaveTheDirectory(t *testing.T) {
 	_, err = readState(domain)
 	if !errors.Is(err, errStateFile) {
 		t.Errorf("error = %v, want errStateFile", err)
+	}
+}
+
+func TestStateFileGrows(t *testing.T) {
+	t.Parallel()
+
+	const data = "1234"
+
+	got, err := readStateData(strings.NewReader(data), int64(len(data)))
+	if err != nil || string(got) != data {
+		t.Errorf("exact limit: %q, %v", got, err)
+	}
+
+	got, err = readStateData(strings.NewReader(data+"5"), int64(len(data)))
+	if !errors.Is(err, errStateFile) || got != nil {
+		t.Errorf("growth beyond the limit returned %d bytes, %v", len(got), err)
 	}
 }
