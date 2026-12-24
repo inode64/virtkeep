@@ -376,3 +376,31 @@ func TestTrial(t *testing.T) {
 		t.Errorf("the trials left %v, %v", left, err)
 	}
 }
+
+func TestExplicitTPMSource(t *testing.T) {
+	t.Parallel()
+
+	for kind, path := range map[string]string{"dir": "/state", "file": "/state/x"} {
+		tpm := "<tpm><backend type='emulator'><source type='" + kind + "' path='" + path + "'/></backend></tpm>"
+		definition := strings.Replace(smallDomain, "</devices>", tpm+"</devices>", 1)
+		source := repository(t, nil, entry{region.Path("vda", 0), firstRegion}, entry{region.Path("vda", 2), "yz"},
+			entry{manifest.DomainPath, definition}, entry{"meta/tpm/x", "tpm-data"})
+		directory := filepath.Join(t.TempDir(), "machine")
+
+		restored, err := recovery.Machine(t.Context(), source, rawMachine(directory))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for name, want := range map[string]fs.FileMode{restored.TPM: 0o711, filepath.Join(restored.TPM, "x"): 0o600} {
+			info, statErr := os.Stat(name)
+			if statErr != nil {
+				t.Fatal(statErr)
+			}
+
+			if info.Mode().Perm() != want {
+				t.Errorf("source %s: %s has mode %o, want %o", kind, name, info.Mode().Perm(), want)
+			}
+		}
+	}
+}

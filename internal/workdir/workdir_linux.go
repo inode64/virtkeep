@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"syscall"
 )
 
@@ -19,15 +20,41 @@ var errBlockSize = errors.New("unknown block size")
 // Create creates the directory that all the machines share. An existing one belongs to the administrator, so its
 // permissions are not changed.
 func Create(path string) error {
-	_, err := os.Stat(path)
-	if err == nil {
-		return nil
+	err := checkDirectory(path)
+	if !errors.Is(err, os.ErrNotExist) || path == filepath.Dir(path) {
+		return err
 	}
 
-	//nolint:gosec // QEMU has to go through it, and the directories inside are private.
-	err = errors.Join(os.MkdirAll(path, mode), os.Chmod(path, mode))
+	err = Create(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+
+	err = os.Mkdir(path, mode) //nolint:gosec // QEMU needs to traverse the shared directory.
+	if errors.Is(err, os.ErrExist) {
+		// Another backup created the directory. Only the creator sets permissions.
+		return checkDirectory(path)
+	}
+
+	if err == nil {
+		err = os.Chmod(path, mode) //nolint:gosec // The umask can remove traversal permission at every level.
+	}
+
 	if err != nil {
 		return fmt.Errorf("create the working directory: %w", err)
+	}
+
+	return nil
+}
+
+func checkDirectory(path string) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return fmt.Errorf("prepare the working directory: %w", err)
+	}
+
+	if !info.IsDir() {
+		return fmt.Errorf("%s: %w", path, syscall.ENOTDIR)
 	}
 
 	return nil

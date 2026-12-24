@@ -473,6 +473,16 @@ func writeState(content io.Reader, root *os.Root, name string, size int64) error
 		return fmt.Errorf("create the directory: %w", err)
 	}
 
+	if strings.HasPrefix(name, manifest.TPMDirectory+"/") {
+		// For an explicit source libvirt gives swtpm the files, but it must also reach them.
+		for directory := path.Dir(name); directory != "."; directory = path.Dir(directory) {
+			err = root.Chmod(directory, passMode)
+			if err != nil {
+				return fmt.Errorf("let swtpm traverse %s: %w", directory, err)
+			}
+		}
+	}
+
 	output, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return fmt.Errorf("create the file: %w", err)
