@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"time"
 
@@ -136,17 +137,8 @@ func move(file *regionfs.File, target *os.File, offset int64) (int, error) {
 		return 0, fmt.Errorf("write the staging file: %w", err)
 	}
 
-	length := len(data)
-	file.Content = func() ([]byte, error) {
-		buffer := make([]byte, length)
+	file.Content = nil
+	file.Staged = io.NewSectionReader(target, offset, int64(len(data)))
 
-		_, err := target.ReadAt(buffer, offset)
-		if err != nil {
-			return nil, fmt.Errorf("read the staging file: %w", err)
-		}
-
-		return buffer, nil
-	}
-
-	return length, nil
+	return len(data), nil
 }

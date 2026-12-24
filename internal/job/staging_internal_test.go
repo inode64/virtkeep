@@ -55,7 +55,7 @@ func TestStages(t *testing.T) {
 
 // content returns a file that counts how many times the machine is read.
 func content(name, data string, reads *int) regionfs.File {
-	file := regionfs.File{Name: name, Size: uint64(len(data)), Content: nil, ModTime: time.Unix(0, 0)}
+	file := regionfs.File{Name: name, Size: uint64(len(data)), Content: nil, Staged: nil, ModTime: time.Unix(0, 0)}
 	if reads != nil {
 		file.Content = func() ([]byte, error) {
 			*reads++
@@ -87,14 +87,16 @@ func TestStage(t *testing.T) {
 	for index, want := range map[int]string{0: "first", 2: "second!"} {
 		// Restic can read a file more than once.
 		for range 2 {
-			got, readErr := tree.files[index].Content()
+			got := make([]byte, len(want))
+
+			_, readErr := tree.files[index].Staged.ReadAt(got, 0)
 			if readErr != nil || string(got) != want {
 				t.Errorf("file %d = %q, %v, want %q", index, got, readErr, want)
 			}
 		}
 	}
 
-	if tree.files[1].Content != nil || reads != 2 {
+	if tree.files[1].Content != nil || tree.files[1].Staged != nil || reads != 2 {
 		t.Errorf("the machine was read %d times, or an unchanged file became readable", reads)
 	}
 

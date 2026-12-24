@@ -270,7 +270,7 @@ func (p *plan) addDisk(
 	for index := range layout.Count() {
 		modified, reusable := stored[index]
 		file := regionfs.File{
-			Name: region.Path(name, index), Size: layout.Length(index), ModTime: modified, Content: nil,
+			Name: region.Path(name, index), Size: layout.Length(index), ModTime: modified, Content: nil, Staged: nil,
 		}
 
 		clean := reusable && !dirty.Has(index)
@@ -371,7 +371,7 @@ func (p *plan) addMetadata(request storeRequest, state []stateFile, created time
 		p.read++
 		p.files = append(p.files, regionfs.File{
 			Name: content.name, Size: uint64(len(content.data)), ModTime: created,
-			Content: func() ([]byte, error) { return content.data, nil },
+			Staged: nil, Content: func() ([]byte, error) { return content.data, nil },
 		})
 	}
 

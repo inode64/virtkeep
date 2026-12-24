@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"sync"
 	"syscall"
@@ -32,9 +33,9 @@ var ErrUnchanged = errors.New("unchanged region read: Restic did not use the par
 type File struct {
 	// ModTime tells Restic whether the file changed since the parent snapshot.
 	ModTime time.Time
-	// Content returns the whole file. It is nil for unchanged files, which are never readable: returning zeros
-	// would silently corrupt the backup if Restic ignored the parent snapshot.
+	// Unchanged files have neither source. Reading one must fail even if Restic ignores the parent.
 	Content func() ([]byte, error)
+	Staged  *io.SectionReader
 	// Name is the slash-separated path inside the tree.
 	Name string
 	Size uint64
@@ -156,25 +157,14 @@ func attributes(mode uint32) fs.StableAttr {
 	return fs.StableAttr{Mode: mode, Ino: 0, Gen: 0}
 }
 
-func (t *Tree) load(file File) ([]byte, error) {
-	if file.Content == nil {
-		return nil, t.fail(file.Name, ErrUnchanged)
-	}
-
-	content, err := file.Content()
-	if err != nil {
-		return nil, t.fail(file.Name, err)
-	}
-
+func (t *Tree) record(name string) {
 	t.mutex.Lock()
 	defer t.mutex.Unlock()
 
-	t.read[file.Name] = struct{}{}
-
-	return content, nil
+	t.read[name] = struct{}{}
 }
 
-func (t *Tree) fail(name string, cause error) error {
+func (t *Tree) fail(name string, cause error) syscall.Errno {
 	err := fmt.Errorf("%s: %w", name, cause)
 
 	t.mutex.Lock()
@@ -184,7 +174,7 @@ func (t *Tree) fail(name string, cause error) error {
 		t.err = err
 	}
 
-	return err
+	return syscall.EIO
 }
 
 type directory struct {
@@ -214,10 +204,20 @@ func (n *node) Getattr(_ context.Context, _ fs.FileHandle, out *fuse.AttrOut) sy
 
 //nolint:ireturn // The signature belongs to the fs.NodeOpener interface.
 func (n *node) Open(context.Context, uint32) (fs.FileHandle, uint32, syscall.Errno) {
-	content, err := n.tree.load(n.file)
-	if err != nil {
-		return nil, 0, syscall.EIO
+	if n.file.Staged != nil {
+		return &stagedHandle{node: n}, fuse.FOPEN_DIRECT_IO, fs.OK
 	}
+
+	if n.file.Content == nil {
+		return nil, 0, n.tree.fail(n.file.Name, ErrUnchanged)
+	}
+
+	content, err := n.file.Content()
+	if err != nil {
+		return nil, 0, n.tree.fail(n.file.Name, err)
+	}
+
+	n.tree.record(n.file.Name)
 
 	return &handle{content: content}, fuse.FOPEN_DIRECT_IO, fs.OK
 }
@@ -232,4 +232,32 @@ func (h *handle) Read(_ context.Context, buffer []byte, offset int64) (fuse.Read
 	start := min(max(offset, 0), size)
 
 	return fuse.ReadResultData(h.content[start:min(start+int64(len(buffer)), size)]), fs.OK
+}
+
+type stagedHandle struct {
+	node *node
+}
+
+//nolint:ireturn // The signature belongs to the fs.FileReader interface.
+func (h *stagedHandle) Read(_ context.Context, buffer []byte, offset int64) (fuse.ReadResult, syscall.Errno) {
+	file := h.node.file
+
+	if offset < 0 {
+		return nil, syscall.EINVAL
+	}
+
+	if offset >= file.Staged.Size() {
+		return fuse.ReadResultData(nil), fs.OK
+	}
+
+	part := buffer[:min(int64(len(buffer)), file.Staged.Size()-offset)]
+
+	_, err := file.Staged.ReadAt(part, offset)
+	if err != nil {
+		return nil, h.node.tree.fail(file.Name, err)
+	}
+
+	h.node.tree.record(file.Name)
+
+	return fuse.ReadResultData(part), fs.OK
 }

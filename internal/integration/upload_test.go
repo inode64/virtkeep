@@ -91,9 +91,9 @@ func mountRegion(t *testing.T, directory string) *regionfs.Tree {
 	mounted, err := regionfs.Mount(t.Context(), directory, []regionfs.File{
 		{
 			ModTime: time.Now(),
-			Content: func() ([]byte, error) { return []byte{1}, nil },
-			Name:    region.Path("vda", 0),
-			Size:    1,
+			Staged:  nil, Content: func() ([]byte, error) { return []byte{1}, nil },
+			Name: region.Path("vda", 0),
+			Size: 1,
 		},
 	})
 	check(t, err)
