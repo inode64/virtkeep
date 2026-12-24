@@ -1,0 +1,175 @@
+package main
+
+import (
+	"cmp"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strconv"
+	"time"
+
+	"github.com/inode64/virtkeep/internal/config"
+	"github.com/inode64/virtkeep/internal/region"
+	"github.com/inode64/virtkeep/internal/restic"
+)
+
+const (
+	defaultTimeout             = 24 * time.Hour
+	defaultReserve config.Size = 1 << 30
+)
+
+// settings joins the default values, the configuration file and the options of a command.
+type settings struct {
+	*config.Config
+
+	flags *flag.FlagSet
+	// file is the configuration file that was read, if there is one.
+	file string
+}
+
+func newSettings(command string, stderr io.Writer) *settings {
+	flags := flag.NewFlagSet(command, flag.ContinueOnError)
+	flags.SetOutput(stderr)
+
+	values := &settings{flags: flags, file: "", Config: defaults()}
+	flags.StringVar(&values.file, "config", "",
+		"configuration `file` (default "+defaultFile()+", if it exists)")
+	flags.StringVar(&values.Restic.Command, "restic", values.Restic.Command, "restic `command`")
+
+	return values
+}
+
+func defaults() *config.Config {
+	runtime, uri, state, tpm := "/run", "qemu:///system", "/var/lib/virtkeep", "/var/lib/libvirt/swtpm"
+
+	if os.Geteuid() != 0 {
+		runtime = cmp.Or(os.Getenv("XDG_RUNTIME_DIR"), "/run/user/"+strconv.Itoa(os.Getuid()))
+		uri = "qemu:///session"
+		state = filepath.Join(runtime, "virtkeep")
+		tpm = filepath.Join(userDirectory(), "libvirt", "qemu", "swtpm")
+	}
+
+	return &config.Config{
+		Restic: config.Restic{
+			Environment: nil, Command: "restic", Repository: "", PasswordFile: "", PasswordCommand: "",
+		},
+		Libvirt: config.Libvirt{
+			URI: uri, Socket: filepath.Join(runtime, "libvirt", "virtqemud-sock"), TPMDirectory: tpm,
+		},
+		Machines: nil,
+		Backup: config.Backup{
+			Directory: state, RegionSize: config.Size(region.DefaultSize), ScratchReserve: defaultReserve,
+			Timeout: defaultTimeout,
+		},
+	}
+}
+
+func defaultFile() string {
+	directory := "/etc"
+	if os.Geteuid() != 0 {
+		directory = userDirectory()
+	}
+
+	return filepath.Join(directory, "virtkeep", "virtkeep.yaml")
+}
+
+// userDirectory returns the directory that the session daemon of libvirt also uses for its configuration.
+func userDirectory() string {
+	directory, err := os.UserConfigDir()
+	if err != nil {
+		return ""
+	}
+
+	return directory
+}
+
+func (s *settings) addLibvirt() {
+	s.flags.StringVar(&s.Libvirt.Socket, "socket", s.Libvirt.Socket, "`socket` of the libvirt daemon")
+	s.flags.StringVar(&s.Libvirt.URI, "connect", s.Libvirt.URI, "libvirt connection `URI`")
+	s.flags.StringVar(&s.Libvirt.TPMDirectory, "tpm-directory", s.Libvirt.TPMDirectory,
+		"`directory` where libvirt keeps the state of the emulated TPMs")
+}
+
+func (s *settings) addBackup() {
+	s.flags.StringVar(&s.Backup.Directory, "directory", s.Backup.Directory,
+		"working `directory`, with room for the scratch files")
+	s.flags.TextVar(&s.Backup.RegionSize, "region-size", s.Backup.RegionSize, "`size` of each stored region")
+	s.flags.TextVar(&s.Backup.ScratchReserve, "scratch-reserve", s.Backup.ScratchReserve,
+		"abandon the backup when the working directory has less free space than this `size`")
+	s.flags.DurationVar(&s.Backup.Timeout, "timeout", s.Backup.Timeout,
+		"abandon the backup of a machine after this `time`")
+}
+
+// parse reads the options twice: the first time they say which file to read, and the second one they replace what the
+// file sets.
+func (s *settings) parse(arguments []string) error {
+	err := s.parseOptions(arguments)
+	if err != nil {
+		return err
+	}
+
+	err = s.load()
+	if err != nil {
+		return err
+	}
+
+	err = s.parseOptions(arguments)
+	if err != nil {
+		return err
+	}
+
+	err = s.Backup.Validate()
+	if err != nil {
+		return fmt.Errorf("%w: %w", errUsage, err)
+	}
+
+	return nil
+}
+
+func (s *settings) parseOptions(arguments []string) error {
+	err := s.flags.Parse(arguments)
+	if errors.Is(err, flag.ErrHelp) {
+		return flag.ErrHelp
+	}
+
+	if err != nil {
+		return fmt.Errorf("%w: %w", errUsage, err)
+	}
+
+	return nil
+}
+
+// load reads the configuration file. Only the default one can be missing.
+func (s *settings) load() error {
+	optional := s.file == ""
+	path := cmp.Or(s.file, defaultFile())
+
+	err := s.Load(path)
+	if optional && errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+
+	if err != nil {
+		return fmt.Errorf("load the configuration: %w", err)
+	}
+
+	s.file = path
+
+	return nil
+}
+
+func (s *settings) needArguments(count int) error {
+	if s.flags.NArg() != count {
+		return fmt.Errorf("%w: %s needs %d arguments", errUsage, s.flags.Name(), count)
+	}
+
+	return nil
+}
+
+func (s *settings) repository() *restic.Repository {
+	return restic.New(s.Restic.Command, s.Restic.Environ(os.Environ()))
+}

@@ -8,7 +8,7 @@ Las pruebas de integración pasan con estas dos combinaciones, comprobadas el 20
 | --- | --- | --- |
 | libvirt | 7.6.0 | 12.6.0 |
 | QEMU | 6.1.0 | 10.2.3 |
-| Restic | 0.17.0 | 0.20.0 |
+| Restic | 0.17.1 | 0.20.0 |
 | fusermount3 | 3.10.5 | 3.18.3 |
 | rest-server | 0.15.0 | 0.15.0 |
 
@@ -27,15 +27,15 @@ discos con cadena de backing files y otras arquitecturas.
 | --- | --- | --- |
 | libvirt | 7.6.0 | Primera versión con copias incrementales mediante `virDomainBackupBegin` |
 | QEMU | 6.1 | La que exige libvirt 7.6.0 para esa función |
-| Restic | 0.17.0 | Resumen dentro del snapshot; la sintaxis `<snapshot>:<carpeta>` es de la 0.16.0 |
+| Restic | 0.17.1 | La 0.17.0 falla a veces con `circuit breaker open` si otro proceso usa el mismo repositorio |
 
 ## Discos
 
 | Tipo | Estado |
 | --- | --- |
 | qcow2 | Admitido |
-| raw, LVM y otros formatos | La copia se rechaza con un error; no se omite el disco en silencio |
-| CD-ROM, disquete y discos de solo lectura | No se copian |
+| raw, LVM y otros formatos | La copia se rechaza con un error, salvo que la configuración excluya el disco |
+| CD-ROM, disquete, discos de solo lectura y excluidos | No se copian; consta en el manifiesto |
 
 ## Comportamiento comprobado de libvirt y QEMU
 

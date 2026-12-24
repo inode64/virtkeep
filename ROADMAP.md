@@ -15,18 +15,21 @@ donde QEMU corre con otro usuario. Comprueban con discos reales:
 - Repositorio remoto con REST server, directo y con una copia local intermedia (`restic copy`).
 - Las versiones mínimas de [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md).
 
-El código es el mínimo para eso: `version`, `doctor`, `backup` y `restore`, sin fichero de configuración y con lectura
-bajo demanda. **No usarlo todavía con VM de producción.**
+El código es el mínimo para eso, con lectura bajo demanda. **No usarlo todavía con VM de producción.**
 
 De `spikes/` quedan la prueba de escala y la navegación por archivos; se eliminan cuando sus fases tengan pruebas.
 
 ## Fase 1 — FULL utilizable
 
-- `virtkeep version`, `doctor`, `list`, `backup`, `snapshots`, `status` y `restore`.
-- Configuración en un único formato, logs y bloqueo por VM.
-- Captura, árbol de regiones, invocación de Restic y verificación.
+Hecho: la copia en un repositorio local o remoto con `version`, `doctor`, `backup` y `restore`, el bloqueo por VM y el
+fichero de configuración, con la lista de VM y los discos excluidos. Falta:
+
+- `virtkeep list`, `snapshots` y `status`.
+- El UUID de ejecución en todos los logs.
 - Generar el XML de la VM restaurada con las rutas nuevas.
-- Repositorio primario local o remoto.
+- Integracion Healthchecks
+- Notificaciones de errores y avisos de copias atrasadas, por los canales que se definan en el fichero de configuración.
+- MCP
 
 **Salida:** criterios 1, 7 y 9.
 
@@ -51,7 +54,6 @@ De `spikes/` quedan la prueba de escala y la navegación por archivos; se elimin
 ## Fase 4 — Operación
 
 - VM apagadas.
-- Discos raw y LVM.
 - Contraste periódico, `check` programado y `virtkeep verify --restore`.
 - Repositorios secundarios.
 - Avisos de copias atrasadas.

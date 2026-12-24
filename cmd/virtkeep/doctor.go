@@ -1,0 +1,140 @@
+package main
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/inode64/virtkeep/internal/config"
+)
+
+// Restic insists for a long time before it says that a remote repository does not answer.
+const repositoryLimit = 30 * time.Second
+
+type check struct {
+	run  func(ctx context.Context) (string, error)
+	name string
+}
+
+func doctorCommand(ctx context.Context, arguments []string, stdout, stderr io.Writer) error {
+	values := newSettings("doctor", stderr)
+	values.addLibvirt()
+
+	err := values.parse(arguments)
+	if err != nil {
+		return err
+	}
+
+	err = values.needArguments(0)
+	if err != nil {
+		return err
+	}
+
+	checks := []check{
+		{name: "config", run: func(context.Context) (string, error) {
+			return cmp.Or(values.file, "no file, using the default values and the environment"), nil
+		}},
+		{name: "libvirt", run: values.checkLibvirt},
+		{name: "restic", run: values.checkRestic},
+		{name: "repository", run: values.checkRepository},
+		{name: "fuse", run: checkFUSE},
+	}
+	for _, machine := range values.Machines {
+		checks = append(checks, check{name: "machine " + machine.Name, run: func(ctx context.Context) (string, error) {
+			return values.checkMachine(ctx, machine)
+		}})
+	}
+
+	var failures []error
+
+	for _, item := range checks {
+		detail, checkErr := item.run(ctx)
+		state := "ok"
+
+		if checkErr != nil {
+			state, detail = "FAIL", checkErr.Error()
+			failures = append(failures, fmt.Errorf("%s: %w", item.name, checkErr))
+		}
+
+		failures = append(failures, write(stdout, "%-4s %s: %s\n", state, item.name, detail))
+	}
+
+	return errors.Join(failures...)
+}
+
+func (s *settings) checkLibvirt(ctx context.Context) (string, error) {
+	client, err := s.connect()
+	if err != nil {
+		return "", err
+	}
+
+	library, emulator, err := client.Versions(ctx)
+
+	err = errors.Join(err, client.Close())
+	if err != nil {
+		return "", fmt.Errorf("get the versions: %w", err)
+	}
+
+	return fmt.Sprintf("libvirt %s, QEMU %s", library, emulator), nil
+}
+
+func (s *settings) checkRestic(ctx context.Context) (string, error) {
+	version, err := s.repository().Version(ctx)
+	if err != nil {
+		return "", fmt.Errorf("run the command: %w", err)
+	}
+
+	return version, nil
+}
+
+func (s *settings) checkRepository(ctx context.Context) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, repositoryLimit)
+	defer cancel()
+
+	err := s.repository().Check(ctx)
+	if err != nil {
+		return "", fmt.Errorf("open it: %w", err)
+	}
+
+	return "it exists and the password is right", nil
+}
+
+// checkMachine proves that the machine can be backed up as it is configured.
+func (s *settings) checkMachine(ctx context.Context, machine config.Machine) (string, error) {
+	client, err := s.connect()
+	if err != nil {
+		return "", err
+	}
+
+	domain, err := client.Domain(ctx, machine.Name, machine.Exclude...)
+
+	err = errors.Join(err, client.Close())
+	if err != nil {
+		return "", fmt.Errorf("inspect it: %w", err)
+	}
+
+	parts := append([]string{"disks " + strings.Join(domain.Disks, ", ")}, domain.Omitted...)
+
+	return strings.Join(parts, "; without "), nil
+}
+
+func checkFUSE(context.Context) (string, error) {
+	const device = "/dev/fuse"
+
+	file, err := os.OpenFile(device, os.O_RDWR, 0)
+	if err != nil {
+		return "", fmt.Errorf("open the device: %w", err)
+	}
+
+	err = file.Close()
+	if err != nil {
+		return "", fmt.Errorf("close the device: %w", err)
+	}
+
+	return device, nil
+}

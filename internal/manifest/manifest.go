@@ -41,6 +41,8 @@ type Manifest struct {
 	Domain     string    `json:"domain"`
 	Checkpoint string    `json:"checkpoint"`
 	Disks      []Disk    `json:"disks"`
+	// Omitted describes the parts of the machine that the snapshot does not contain.
+	Omitted    []string  `json:"omitted"`
 	Version    int       `json:"version"`
 	Run        uuid.UUID `json:"run"`
 	DomainUUID uuid.UUID `json:"domain_uuid"`

@@ -1,0 +1,199 @@
+package config
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestExampleIsValid(t *testing.T) {
+	t.Parallel()
+
+	data, err := os.ReadFile("../../examples/virtkeep.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var got Config
+
+	err = got.decode(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = got.Backup.Validate()
+	if err != nil {
+		t.Error(err)
+	}
+
+	database := got.Machine("database")
+	if got.Backup.Timeout != 24*time.Hour || got.Backup.ScratchReserve != 1<<30 || got.Backup.RegionSize != 4<<20 ||
+		len(got.Machines) != 2 || !slices.Equal(database.Exclude, []string{"vdb"}) {
+		t.Errorf("the example was read as %+v", got)
+	}
+}
+
+func TestDecodeKeepsWhatIsNotSet(t *testing.T) {
+	t.Parallel()
+
+	var got Config
+
+	got.Backup.Directory, got.Backup.Timeout = "/default", time.Hour
+
+	err := got.decode([]byte("backup: {timeout: 2h}\nlibvirt:\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got.Backup.Directory != "/default" || got.Backup.Timeout != 2*time.Hour {
+		t.Errorf("backup = %+v", got.Backup)
+	}
+
+	if other := got.Machine("other"); other.Name != "other" || other.Exclude != nil {
+		t.Errorf("a machine that is not configured has the settings %+v", other)
+	}
+}
+
+func TestDecodeRejects(t *testing.T) {
+	t.Parallel()
+
+	//nolint:gosec // None of them is a real password.
+	cases := map[string]string{
+		"empty file":            "# nothing\n",
+		"unknown key":           "backup: {time_out: 1h}",
+		"repeated key":          "backup: {timeout: 1h, timeout: 2h}",
+		"two documents":         "backup: {}\n---\nbackup: {}",
+		"time without unit":     "backup: {timeout: 5}",
+		"unknown unit":          "backup: {region_size: 4MB}",
+		"negative size":         "backup: {region_size: -1}",
+		"relative directory":    "backup: {directory: work}",
+		"relative repository":   "restic: {repository: copies}",
+		"relative password":     "restic: {password_file: password}",
+		"two passwords":         "restic: {password_file: /p, password_command: pass}",
+		"password in variables": "restic: {environment: {RESTIC_PASSWORD: x}}",
+		"wrong variable":        "restic: {environment: {A=B: x}}",
+		"unnamed machine":       "machines: [{exclude: [vdb]}]",
+		"repeated machine":      "machines: [{name: web}, {name: web}]",
+		"machine without key":   "machines: [web]",
+	}
+
+	for name, data := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got Config
+
+			err := got.decode([]byte(data))
+			if !errors.Is(err, errInvalid) {
+				t.Errorf("error = %v, want errInvalid", err)
+			}
+		})
+	}
+}
+
+func TestErrorsDoNotShowCredentials(t *testing.T) {
+	t.Parallel()
+
+	const value = "must-not-be-shown"
+
+	for _, data := range []string{
+		`restic: {environment: {"KEY=` + value + `": ""}}`,
+		"restic: {environment: {KEY: [" + value + "]}}",
+		"restic: {environment: [KEY=" + value + "]}",
+		"restic: {environment: {RESTIC_PASSWORD: " + value + "}}",
+		"restic: {environment: {KEY: '" + value + "}}",
+	} {
+		var got Config
+
+		err := got.decode([]byte(data))
+		if err == nil || strings.Contains(err.Error(), value) {
+			t.Errorf("%s gave %v", data, err)
+		}
+	}
+}
+
+func TestLoadChecksWhoHasAccess(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		want error
+		mode os.FileMode
+	}{{nil, 0o600}, {nil, 0o640}, {errMode, 0o644}, {errMode, 0o660}, {errMode, 0o602}}
+
+	for _, test := range cases {
+		path := filepath.Join(t.TempDir(), "virtkeep.yaml")
+
+		err := errors.Join(os.WriteFile(path, []byte("backup: {}"), 0o600), os.Chmod(path, test.mode))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var got Config
+
+		err = got.Load(path)
+		if !errors.Is(err, test.want) {
+			t.Errorf("mode %04o gave %v, want %v", test.mode, err, test.want)
+		}
+	}
+}
+
+func TestEnviron(t *testing.T) {
+	t.Parallel()
+
+	base := []string{
+		"PATH=/bin", "RESTIC_REPOSITORY_FILE=/old", "RESTIC_PASSWORD=old", "RESTIC_REST_USERNAME=old",
+	}
+
+	var nothing Restic
+
+	if got := nothing.Environ(base); !slices.Equal(got, base) {
+		t.Errorf("without settings the environment changed to %q", got)
+	}
+
+	configured := Restic{
+		Environment: map[string]string{"RESTIC_CACHE_DIR": "/cache"},
+		Command:     "", Repository: "/new", PasswordFile: "", PasswordCommand: "pass show x",
+	}
+	want := []string{
+		"PATH=/bin", "RESTIC_REST_USERNAME=old", "RESTIC_REPOSITORY=/new", "RESTIC_PASSWORD_COMMAND=pass show x",
+		"RESTIC_CACHE_DIR=/cache",
+	}
+
+	if got := configured.Environ(base); !slices.Equal(got, want) {
+		t.Errorf("environment = %q, want %q", got, want)
+	}
+}
+
+func TestSize(t *testing.T) {
+	t.Parallel()
+
+	for text, want := range map[string]Size{
+		"0": 0, "1000": 1000, "1048576": 1 << 20, "4MiB": 4 << 20, "64 KiB": 64 << 10, "1536MiB": 1536 << 20,
+		"2TiB": 2 << 40,
+	} {
+		var got, again Size
+
+		err := got.UnmarshalText([]byte(text))
+		if err != nil || got != want {
+			t.Errorf("%q = %d, %v, want %d", text, got, err, want)
+		}
+
+		err = again.UnmarshalText([]byte(got.String()))
+		if err != nil || again != want {
+			t.Errorf("%q was written as %q, which is %d, %v", text, got, again, err)
+		}
+	}
+
+	for _, text := range []string{"", "MiB", "4MB", "4mib", "1.5GiB", "-1", "0x10", "17179869184GiB"} {
+		var got Size
+
+		err := got.UnmarshalText([]byte(text))
+		if !errors.Is(err, errSize) {
+			t.Errorf("%q gave %d, %v, want errSize", text, got, err)
+		}
+	}
+}

@@ -34,6 +34,30 @@ virtkeep se instala en cada hipervisor y habla con libvirt y QEMU por sockets Un
 distancia. El repositorio puede estar en un disco local o en cualquier destino remoto de Restic: REST server, S3, SFTP,
 etc.
 
+## Configuración
+
+virtkeep lee `/etc/virtkeep/virtkeep.yaml`, u otro fichero con `-config`. [`examples/virtkeep.yaml`](examples/virtkeep.yaml)
+explica todas las claves. Solo hacen falta el repositorio, su contraseña y las VM:
+
+```yaml
+restic:
+  repository: rest:https://backup.example.org/web01/
+  password_file: /etc/virtkeep/password
+machines:
+  - name: web
+  - name: database
+    exclude: [vdb]
+```
+
+```sh
+virtkeep doctor         # comprueba la configuración, el repositorio y cada VM
+virtkeep backup         # copia todas las VM de la lista; pensado para cron o un timer
+virtkeep backup web     # copia solo esa
+```
+
+El repositorio tiene que existir (`restic init`). El fichero puede contener credenciales y elige órdenes que se ejecutan
+como root, así que virtkeep lo rechaza si otros usuarios pueden leerlo o su grupo escribirlo.
+
 ## Dependencias
 
 | En ejecución | Uso |
@@ -49,6 +73,7 @@ El binario se compila con `CGO_ENABLED=0`. No necesita Python, `libvirt.so` ni `
 | [`digitalocean/go-libvirt`](https://github.com/digitalocean/go-libvirt) | API de libvirt, sin CGO |
 | [`digitalocean/go-nbd`](https://github.com/digitalocean/go-nbd) | Cliente NBD con dirty bitmaps, sin CGO |
 | [`hanwen/go-fuse`](https://github.com/hanwen/go-fuse) | Árbol de regiones que lee Restic |
+| [`yaml/go-yaml`](https://github.com/yaml/go-yaml) | Fichero de configuración |
 
 ## Por qué no virtnbdbackup
 

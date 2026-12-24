@@ -3,30 +3,25 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"log/slog"
 	"os"
 	"runtime/debug"
-	"time"
+	"strings"
 
+	"github.com/inode64/virtkeep/internal/config"
 	"github.com/inode64/virtkeep/internal/hypervisor"
 	"github.com/inode64/virtkeep/internal/job"
 	"github.com/inode64/virtkeep/internal/recovery"
-	"github.com/inode64/virtkeep/internal/region"
-	"github.com/inode64/virtkeep/internal/restic"
 )
 
-const (
-	backupArguments  = 1
-	restoreArguments = 2
+const restoreArguments = 2
 
-	defaultTimeout        = 24 * time.Hour
-	defaultReserve uint64 = 1 << 30
+var (
+	errTimeout  = errors.New("the backup took longer than the configured limit")
+	errMachines = errors.New("these machines were not backed up")
 )
-
-var errTimeout = errors.New("the backup took longer than the configured limit")
 
 func versionCommand(stdout io.Writer) error {
 	version := "unknown"
@@ -38,80 +33,124 @@ func versionCommand(stdout io.Writer) error {
 }
 
 func backupCommand(ctx context.Context, arguments []string, stdout, stderr io.Writer) error {
-	var common options
+	values := newSettings("backup", stderr)
+	values.addLibvirt()
+	values.addBackup()
 
-	flags := flag.NewFlagSet("backup", flag.ContinueOnError)
-	common.register(flags)
-
-	regionSize := flags.Uint64("region-size", region.DefaultSize, "bytes of each stored region")
-	timeout := flags.Duration("timeout", defaultTimeout, "abandon the backup after this time")
-	reserve := flags.Uint64("scratch-reserve", defaultReserve,
-		"abandon the backup when the working directory has less free bytes than this")
-
-	err := parse(flags, arguments, stderr, backupArguments)
+	err := values.parse(arguments)
 	if err != nil {
 		return err
 	}
 
-	if *regionSize == 0 || *timeout <= 0 {
-		return fmt.Errorf("%w: region-size and timeout must be positive", errUsage)
+	machines := values.Machines
+	if values.flags.NArg() != 0 {
+		machines = nil
+		for _, name := range values.flags.Args() {
+			machines = append(machines, values.Machine(name))
+		}
 	}
 
+	if len(machines) == 0 {
+		return fmt.Errorf("%w: name a machine, or list them in the configuration file", errUsage)
+	}
+
+	logger := slog.New(slog.NewTextHandler(stderr, nil))
+
+	var failed []string
+
+	// One machine that fails must not leave the others without a backup.
+	for _, machine := range machines {
+		result, runErr := backupMachine(ctx, values, machine, logger)
+		if runErr != nil {
+			logger.ErrorContext(ctx, "the backup failed", "domain", machine.Name, "error", runErr)
+			failed = append(failed, machine.Name)
+
+			continue
+		}
+
+		kind := "incremental"
+		if result.Full {
+			kind = "full"
+		}
+
+		err = errors.Join(err, write(stdout, "%s %s %s read=%d files=%d\n",
+			machine.Name, result.SnapshotID, kind, result.Read, result.Files))
+	}
+
+	if len(failed) != 0 {
+		err = errors.Join(err, fmt.Errorf("%w: %s", errMachines, strings.Join(failed, ", ")))
+	}
+
+	return err
+}
+
+// backupMachine uses its own connection, so that a restart of libvirt only affects one machine.
+func backupMachine(
+	ctx context.Context, values *settings, machine config.Machine, logger *slog.Logger,
+) (job.Result, error) {
 	host, err := os.Hostname()
 	if err != nil {
-		return fmt.Errorf("get the host name: %w", err)
+		return job.Result{}, fmt.Errorf("get the host name: %w", err)
 	}
 
-	client, err := hypervisor.Connect(common.socket, common.uri, common.tpm)
+	client, err := values.connect()
 	if err != nil {
-		return fmt.Errorf("backup: %w", err)
+		return job.Result{}, err
 	}
 
 	backup := job.Backup{
-		Hypervisor: client,
-		Repository: restic.New(common.restic, os.Environ()),
-		Logger:     slog.New(slog.NewTextHandler(stderr, nil)),
-		Directory:  common.directory,
-		Host:       host,
-		RegionSize: *regionSize, ScratchReserve: *reserve,
+		Hypervisor:     client,
+		Repository:     values.repository(),
+		Logger:         logger,
+		Directory:      values.Backup.Directory,
+		Host:           host,
+		RegionSize:     uint64(values.Backup.RegionSize),
+		ScratchReserve: uint64(values.Backup.ScratchReserve),
 	}
 
 	// Restic insists for a long time when a remote repository disappears.
-	ctx, cancel := context.WithTimeoutCause(ctx, *timeout, errTimeout)
+	ctx, cancel := context.WithTimeoutCause(ctx, values.Backup.Timeout, errTimeout)
 	defer cancel()
 
-	result, err := backup.Run(ctx, flags.Arg(0))
+	result, err := backup.Run(ctx, machine.Name, machine.Exclude...)
 
 	err = errors.Join(err, client.Close())
 	if err != nil {
-		return fmt.Errorf("backup of %s: %w", flags.Arg(0), err)
+		return job.Result{}, fmt.Errorf("back up the machine: %w", err)
 	}
 
-	kind := "incremental"
-	if result.Full {
-		kind = "full"
+	return result, nil
+}
+
+func (s *settings) connect() (*hypervisor.Client, error) {
+	client, err := hypervisor.Connect(s.Libvirt.Socket, s.Libvirt.URI, s.Libvirt.TPMDirectory)
+	if err != nil {
+		return nil, fmt.Errorf("connect to libvirt: %w", err)
 	}
 
-	return write(stdout, "%s %s read=%d files=%d\n", result.SnapshotID, kind, result.Read, result.Files)
+	return client, nil
 }
 
 func restoreCommand(ctx context.Context, arguments []string, stdout, stderr io.Writer) error {
-	flags := flag.NewFlagSet("restore", flag.ContinueOnError)
-	command := flags.String("restic", "restic", "restic command")
-	disk := flags.String("disk", "", "restore only this disk, to a new raw image")
+	values := newSettings("restore", stderr)
+	disk := values.flags.String("disk", "", "restore only the disk with this `name`, to a new raw image")
 
-	err := parse(flags, arguments, stderr, restoreArguments)
+	err := values.parse(arguments)
 	if err != nil {
 		return err
 	}
 
-	snapshot, destination := flags.Arg(0), flags.Arg(1)
-	repository := restic.New(*command, os.Environ())
+	err = values.needArguments(restoreArguments)
+	if err != nil {
+		return err
+	}
+
+	snapshot, destination := values.flags.Arg(0), values.flags.Arg(1)
 
 	if *disk == "" {
-		err = recovery.Machine(ctx, repository, snapshot, destination)
+		err = recovery.Machine(ctx, values.repository(), snapshot, destination)
 	} else {
-		err = recovery.Disk(ctx, repository, snapshot, *disk, destination)
+		err = recovery.Disk(ctx, values.repository(), snapshot, *disk, destination)
 	}
 
 	if err != nil {
@@ -119,82 +158,6 @@ func restoreCommand(ctx context.Context, arguments []string, stdout, stderr io.W
 	}
 
 	return write(stdout, "%s\n", destination)
-}
-
-func doctorCommand(ctx context.Context, arguments []string, stdout, stderr io.Writer) error {
-	var common options
-
-	flags := flag.NewFlagSet("doctor", flag.ContinueOnError)
-	common.register(flags)
-
-	err := parse(flags, arguments, stderr, 0)
-	if err != nil {
-		return err
-	}
-
-	checks := []struct {
-		check func() (string, error)
-		name  string
-	}{
-		{name: "libvirt", check: func() (string, error) { return checkLibvirt(ctx, common) }},
-		{name: "restic", check: func() (string, error) {
-			version, resticErr := restic.New(common.restic, os.Environ()).Version(ctx)
-			if resticErr != nil {
-				return "", fmt.Errorf("run restic: %w", resticErr)
-			}
-
-			return version, nil
-		}},
-		{name: "fuse", check: checkFUSE},
-	}
-
-	var failures []error
-
-	for _, item := range checks {
-		detail, checkErr := item.check()
-		state := "ok"
-
-		if checkErr != nil {
-			state, detail = "FAIL", checkErr.Error()
-			failures = append(failures, fmt.Errorf("%s: %w", item.name, checkErr))
-		}
-
-		failures = append(failures, write(stdout, "%-8s %-4s %s\n", item.name, state, detail))
-	}
-
-	return errors.Join(failures...)
-}
-
-func checkLibvirt(ctx context.Context, common options) (string, error) {
-	client, err := hypervisor.Connect(common.socket, common.uri, common.tpm)
-	if err != nil {
-		return "", fmt.Errorf("connect: %w", err)
-	}
-
-	library, emulator, err := client.Versions(ctx)
-
-	err = errors.Join(err, client.Close())
-	if err != nil {
-		return "", fmt.Errorf("get the versions: %w", err)
-	}
-
-	return fmt.Sprintf("libvirt %s, QEMU %s", library, emulator), nil
-}
-
-func checkFUSE() (string, error) {
-	const device = "/dev/fuse"
-
-	file, err := os.OpenFile(device, os.O_RDWR, 0)
-	if err != nil {
-		return "", fmt.Errorf("open the device: %w", err)
-	}
-
-	err = file.Close()
-	if err != nil {
-		return "", fmt.Errorf("close the device: %w", err)
-	}
-
-	return device, nil
 }
 
 func write(output io.Writer, format string, values ...any) error {

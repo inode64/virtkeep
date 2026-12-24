@@ -108,7 +108,7 @@ func (b *Backup) upload(ctx context.Context, request storeRequest, tree plan) (r
 
 	summary, err := b.Repository.Backup(ctx, upload)
 
-	err = errors.Join(err, mounted.Err(), mounted.Close())
+	err = errors.Join(err, mounted.Err(), mounted.Close(ctx))
 	if err != nil {
 		return summary, fmt.Errorf("store the snapshot: %w", err)
 	}
@@ -225,6 +225,7 @@ func (p *plan) addMetadata(request storeRequest, state []stateFile, created time
 	encoded, err := manifest.Manifest{
 		Version: manifest.Version, Run: request.run, Domain: request.domain.Name, DomainUUID: request.domain.UUID,
 		Checkpoint: request.checkpoint, Created: created, Full: request.base == nil, Disks: p.disks,
+		Omitted: request.domain.Omitted,
 	}.Encode()
 	if err != nil {
 		return fmt.Errorf("describe the snapshot: %w", err)

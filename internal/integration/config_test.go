@@ -1,0 +1,143 @@
+//go:build integration
+
+package integration_test
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/inode64/virtkeep/internal/manifest"
+	"github.com/inode64/virtkeep/internal/restic"
+)
+
+// configuredLab runs the program with a file that selects another repository than the environment.
+type configuredLab struct {
+	*lab
+
+	binary     string
+	file       string
+	password   string
+	repository string
+}
+
+func newConfiguredLab(t *testing.T) *configuredLab {
+	t.Helper()
+
+	machine := newLab(t)
+	configured := &configuredLab{
+		lab: machine, binary: buildCommand(t),
+		file:       filepath.Join(machine.directory, "virtkeep.yaml"),
+		password:   filepath.Join(machine.directory, "password"),
+		repository: filepath.Join(machine.directory, "configured"),
+	}
+
+	check(t, os.WriteFile(configured.password, []byte("another"), 0o600))
+	machine.command("restic", "init", "-q", "--repo", configured.repository, "--password-file", configured.password)
+
+	return configured
+}
+
+// configure lists the machine after another one that does not exist.
+func (l *configuredLab) configure(exclude ...string) {
+	l.t.Helper()
+	check(l.t, os.WriteFile(l.file, fmt.Appendf(nil, `
+restic: {repository: %s, password_file: %s}
+backup: {directory: %s, region_size: 1MiB, scratch_reserve: 0}
+machines:
+  - {name: missing}
+  - {name: %s, exclude: [%s]}
+`, l.repository, l.password, filepath.Join(l.directory, "work"), l.name, strings.Join(exclude, ", ")), 0o600))
+}
+
+// backUp checks that only the missing machine fails, and returns the snapshot of the other one.
+func (l *configuredLab) backUp(kind string) string {
+	l.t.Helper()
+
+	output, err := l.process(l.binary, "backup", "-config", l.file).Output()
+	if err == nil {
+		l.t.Error("a machine that does not exist was not reported")
+	}
+
+	fields := strings.Fields(string(output))
+	if len(fields) != 5 || fields[0] != l.name || fields[2] != kind {
+		l.t.Fatalf("backup printed %q, want a backup of kind %s", output, kind)
+	}
+
+	return fields[1]
+}
+
+// TestConfigurationFile runs the program as a scheduler would: without names, and although one of the machines cannot
+// be backed up. A raw disk can only be left out.
+func TestConfigurationFile(t *testing.T) {
+	t.Parallel()
+
+	const rawDisk = "vdc"
+
+	machine := newConfiguredLab(t)
+	machine.write("vdb", 5*regionSize, block, 9)
+
+	image := filepath.Join(machine.directory, "raw.img")
+	machine.command("qemu-img", "create", "-q", "-f", "raw", image, "16M")
+	machine.command("virsh", "attach-disk", machine.name, image, rawDisk, "--live",
+		"--driver", "qemu", "--subdriver", "raw", "--targetbus", "virtio")
+	machine.configure(rawDisk)
+
+	report, err := machine.process(machine.binary, "doctor", "-config", machine.file).Output()
+	if err == nil || !strings.Contains(string(report), "ok   machine "+machine.name+": disks vda, vdb; without") {
+		t.Errorf("doctor: %v\n%s", err, report)
+	}
+
+	first := machine.backUp(kindFull)
+	machine.backUp(kindIncremental)
+
+	machine.configure(rawDisk, "vda")
+
+	narrow := machine.backUp(kindFull)
+
+	repository := restic.New("restic", append(slices.Clone(machine.environment),
+		"RESTIC_REPOSITORY="+machine.repository, "RESTIC_PASSWORD=another"))
+	requireDisks(t, repository, first, "vda", "vdb")
+	requireDisks(t, repository, narrow, "vdb")
+
+	restored := filepath.Join(t.TempDir(), "vdb.raw")
+	machine.command(machine.binary, "restore", "-config", machine.file, "-disk", "vdb", first, restored)
+
+	if fileDigest(t, restored) != machine.digests()["vdb"] {
+		t.Error("the restored disk differs")
+	}
+
+	stray, err := machine.lab.repository.Snapshots(t.Context(), "virtkeep")
+	check(t, err)
+
+	if len(stray) != 0 {
+		t.Errorf("the repository of the environment received %d snapshots", len(stray))
+	}
+}
+
+// requireDisks checks the disks of a snapshot, and that its manifest says that something was left out.
+func requireDisks(t *testing.T, repository *restic.Repository, snapshotID string, want ...string) {
+	t.Helper()
+
+	directory := t.TempDir()
+	path := filepath.Join(directory, "manifest")
+	file, err := os.Create(path) //nolint:gosec // The path is inside the test directory.
+	check(t, err)
+	check(t, repository.Dump(t.Context(), snapshotID, "/"+manifest.Path, file))
+	check(t, file.Close())
+
+	description, err := manifest.Decode(readFile(t, path))
+	check(t, err)
+
+	names := make([]string, 0, len(description.Disks))
+	for _, disk := range description.Disks {
+		names = append(names, disk.Name)
+	}
+
+	if !slices.Equal(names, want) || len(description.Omitted) == 0 {
+		t.Errorf("the snapshot has %v without %v, want %v", names, description.Omitted, want)
+	}
+}

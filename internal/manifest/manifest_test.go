@@ -15,9 +15,17 @@ func sample() manifest.Manifest {
 	layout := region.Layout{DiskSize: 95, RegionSize: 10}
 
 	return manifest.Manifest{
-		Created: time.Date(2026, time.January, 2, 3, 4, 5, 6, time.UTC), Domain: "vm", Checkpoint: "virtkeep-x",
-		Disks:   []manifest.Disk{manifest.NewDisk("vda", layout, region.Set{1: {}, 2: {}, 7: {}})},
-		Version: manifest.Version, Run: uuid.New(), DomainUUID: uuid.New(), Full: true,
+		Created:    time.Date(2026, time.January, 2, 3, 4, 5, 6, time.UTC),
+		Domain:     "vm",
+		Checkpoint: "virtkeep-x",
+		Omitted: []string{
+			"a disk",
+		},
+		Disks:      []manifest.Disk{manifest.NewDisk("vda", layout, region.Set{1: {}, 2: {}, 7: {}})},
+		Version:    manifest.Version,
+		Run:        uuid.New(),
+		DomainUUID: uuid.New(),
+		Full:       true,
 	}
 }
 

@@ -30,6 +30,10 @@ for directory in /run /var/log /var/cache /var/lib /etc/libvirt; do
 	[ -d "$directory" ] || mkdir -p "$directory"
 	mount -t tmpfs -o mode=755 tmpfs "$directory"
 done
+# The configuration of the host can name its real repository.
+if [ -d /etc/virtkeep ]; then
+	mount -t tmpfs -o mode=755 tmpfs /etc/virtkeep
+fi
 umount -R -l /sys/fs/cgroup 2>/dev/null || true
 
 # libvirt creates and deletes device nodes, and the devices of the host are the same ones in every namespace.

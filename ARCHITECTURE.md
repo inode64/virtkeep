@@ -41,6 +41,15 @@ de las VM configuradas y termina. Si más adelante hay un modo servicio, será u
 | `replicate` | Copiar a los repositorios secundarios lo que les falte |
 | `verify`, `doctor` | Comprobar copias y entorno |
 
+### Configuración (`internal/config`)
+
+Un fichero YAML. Las opciones de la línea de órdenes ganan al fichero, y el fichero al entorno:
+
+- Las claves desconocidas o repetidas son un error, igual que las rutas relativas: dependerían de quién lance virtkeep.
+- El repositorio del fichero sustituye a cualquier variable de Restic. Una variable olvidada mandaría la copia a otro
+  repositorio, donde falta el snapshot padre, y rompería la serie de incrementales.
+- Con varias VM, el fallo de una no impide copiar las demás. El código de salida es distinto de cero si falta alguna.
+
 ### Hipervisor (`internal/hypervisor`)
 
 Adaptador sobre `digitalocean/go-libvirt`, que habla el protocolo RPC de libvirt sin `libvirt.so`. Se encarga de:

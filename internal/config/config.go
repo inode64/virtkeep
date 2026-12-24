@@ -1,0 +1,242 @@
+// Package config reads the configuration file.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"go.yaml.in/yaml/v4"
+)
+
+const (
+	repositoryVariable = "RESTIC_REPOSITORY"
+	passwordVariable   = "RESTIC_PASSWORD"
+
+	// The group can read the file, but not change it, and nobody else has access.
+	forbiddenMode fs.FileMode = 0o027
+
+	// A smaller region would create too many files for restic.
+	minRegionSize Size = 64 << 10
+)
+
+var (
+	errInvalid = errors.New("invalid configuration")
+	errMode    = errors.New("the file can contain passwords and choose commands, so it must not be accessible to " +
+		"other users nor writable by its group; run chmod 640 on it")
+)
+
+// Config contains every setting.
+type Config struct {
+	Restic   Restic    `yaml:"restic"`
+	Libvirt  Libvirt   `yaml:"libvirt"`
+	Machines []Machine `yaml:"machines"`
+	Backup   Backup    `yaml:"backup"`
+}
+
+// Restic selects the repository. What is not set comes from the environment.
+type Restic struct {
+	// Environment holds other variables of restic, such as the credentials of a remote repository.
+	Environment     map[string]string `yaml:"environment"`
+	Command         string            `yaml:"command"`
+	Repository      string            `yaml:"repository"`
+	PasswordFile    string            `yaml:"password_file"`
+	PasswordCommand string            `yaml:"password_command"`
+}
+
+// Libvirt selects the daemon.
+type Libvirt struct {
+	URI          string `yaml:"uri"`
+	Socket       string `yaml:"socket"`
+	TPMDirectory string `yaml:"tpm_directory"`
+}
+
+// Backup contains the limits of every backup.
+type Backup struct {
+	// Directory holds the scratch files, among others.
+	Directory      string        `yaml:"directory"`
+	RegionSize     Size          `yaml:"region_size"`
+	ScratchReserve Size          `yaml:"scratch_reserve"`
+	Timeout        time.Duration `yaml:"timeout"`
+}
+
+// Machine is a virtual machine to back up.
+type Machine struct {
+	Name string `yaml:"name"`
+	// Exclude names the disks that are not backed up, by their target, such as vdb.
+	Exclude []string `yaml:"exclude"`
+}
+
+// Load replaces the settings that the file contains.
+func (c *Config) Load(path string) error {
+	file, err := os.Open(path) //nolint:gosec // The administrator chooses the file.
+	if err != nil {
+		return fmt.Errorf("open the configuration: %w", err)
+	}
+
+	data, err := read(file)
+
+	err = errors.Join(err, file.Close())
+	if err != nil {
+		return fmt.Errorf("read %s: %w", path, err)
+	}
+
+	err = c.decode(data)
+	if err != nil {
+		return fmt.Errorf("read %s: %w", path, err)
+	}
+
+	return nil
+}
+
+// Machine returns the settings of a machine. One that is not configured has none.
+func (c *Config) Machine(name string) Machine {
+	for _, machine := range c.Machines {
+		if machine.Name == name {
+			return machine
+		}
+	}
+
+	return Machine{Name: name, Exclude: nil}
+}
+
+func read(file *os.File) ([]byte, error) {
+	information, err := file.Stat()
+	if err != nil {
+		return nil, fmt.Errorf("inspect the file: %w", err)
+	}
+
+	if information.Mode()&forbiddenMode != 0 {
+		return nil, fmt.Errorf("%w: its mode is %04o", errMode, information.Mode().Perm())
+	}
+
+	data, err := io.ReadAll(file)
+	if err != nil {
+		return nil, fmt.Errorf("read the file: %w", err)
+	}
+
+	return data, nil
+}
+
+func (c *Config) decode(data []byte) error {
+	err := yaml.Load(data, c, yaml.WithKnownFields())
+	if err != nil {
+		return fmt.Errorf("%w: %w", errInvalid, err)
+	}
+
+	return errors.Join(c.validatePaths(), c.Restic.validate(), validateMachines(c.Machines))
+}
+
+// validatePaths rejects relative paths, because the working directory depends on who starts the program.
+func (c *Config) validatePaths() error {
+	paths := []struct{ key, value string }{
+		{"restic.password_file", c.Restic.PasswordFile},
+		{"libvirt.socket", c.Libvirt.Socket},
+		{"libvirt.tpm_directory", c.Libvirt.TPMDirectory},
+		{"backup.directory", c.Backup.Directory},
+	}
+
+	// Remote repositories have a prefix, such as rest: or sftp:.
+	if !strings.Contains(c.Restic.Repository, ":") {
+		paths = append(paths, struct{ key, value string }{"restic.repository", c.Restic.Repository})
+	}
+
+	var failures []error
+
+	for _, path := range paths {
+		if path.value != "" && !filepath.IsAbs(path.value) {
+			failures = append(failures, fmt.Errorf("%w: %s must be an absolute path", errInvalid, path.key))
+		}
+	}
+
+	return errors.Join(failures...)
+}
+
+// Environ adds the settings to the environment of restic. They win over the variables that already exist, because a
+// backup that goes to another repository by mistake breaks the series of incremental ones.
+func (r Restic) Environ(base []string) []string {
+	environment := slices.Clone(base)
+
+	if r.Repository != "" {
+		environment = replace(environment, repositoryVariable, repositoryVariable+"="+r.Repository)
+	}
+
+	if r.PasswordFile != "" {
+		environment = replace(environment, passwordVariable, passwordVariable+"_FILE="+r.PasswordFile)
+	}
+
+	if r.PasswordCommand != "" {
+		environment = replace(environment, passwordVariable, passwordVariable+"_COMMAND="+r.PasswordCommand)
+	}
+
+	for name, value := range r.Environment {
+		environment = append(environment, name+"="+value)
+	}
+
+	return environment
+}
+
+func (r Restic) validate() error {
+	if r.PasswordFile != "" && r.PasswordCommand != "" {
+		return fmt.Errorf("%w: restic.password_file and restic.password_command are exclusive", errInvalid)
+	}
+
+	for name := range r.Environment {
+		if name == "" || strings.Contains(name, "=") {
+			// The name is not shown: in this mistake it contains the value, which can be a password.
+			return fmt.Errorf("%w: restic.environment must be written as NAME: value, without =", errInvalid)
+		}
+
+		if strings.HasPrefix(name, repositoryVariable) || strings.HasPrefix(name, passwordVariable) {
+			return fmt.Errorf("%w: restic.environment cannot set %s, which has its own setting", errInvalid, name)
+		}
+	}
+
+	return nil
+}
+
+// Validate checks the values that the command line can also set.
+func (b Backup) Validate() error {
+	if b.RegionSize < minRegionSize {
+		return fmt.Errorf("%w: the region size must be at least %s", errInvalid, minRegionSize)
+	}
+
+	if b.Timeout <= 0 {
+		return fmt.Errorf("%w: the timeout must be positive", errInvalid)
+	}
+
+	return nil
+}
+
+func validateMachines(machines []Machine) error {
+	seen := make(map[string]struct{}, len(machines))
+
+	for _, machine := range machines {
+		if machine.Name == "" {
+			return fmt.Errorf("%w: a machine has no name", errInvalid)
+		}
+
+		if _, found := seen[machine.Name]; found {
+			return fmt.Errorf("%w: the machine %s appears twice", errInvalid, machine.Name)
+		}
+
+		seen[machine.Name] = struct{}{}
+	}
+
+	return nil
+}
+
+// replace removes all the variables that start with the prefix: restic refuses two ways of setting the same thing.
+func replace(environment []string, prefix, variable string) []string {
+	environment = slices.DeleteFunc(environment, func(existing string) bool {
+		return strings.HasPrefix(existing, prefix)
+	})
+
+	return append(environment, variable)
+}

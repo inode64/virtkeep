@@ -49,6 +49,8 @@
 - Pruebas unitarias en cada paquete, con interfaces pequeñas y datos deterministas.
 - Pruebas de integración etiquetadas para lo que requiera libvirt, QEMU, FUSE o Restic reales.
 - Una prueba que no se pueda ejecutar en el entorno se declara como no ejecutada; no se simula.
+- Las pruebas que llaman a `backup` o `doctor` pasan siempre `-config` con un fichero propio, o aíslan la ruta por
+  defecto: el del equipo puede describir VM y repositorios reales.
 - `panic` solo para invariantes imposibles.
 
 ## Seguridad

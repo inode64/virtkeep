@@ -2,37 +2,101 @@ package main
 
 import (
 	"bytes"
+	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
-const backupName = "backup"
+const (
+	backupName   = "backup"
+	doctorName   = "doctor"
+	configOption = "-config"
+	socketOption = "-socket"
+	missingFile  = "/nonexistent"
+)
+
+// configure writes a configuration file. Every test needs its own one: the default file can describe real machines.
+func configure(t *testing.T, content string) string {
+	t.Helper()
+
+	path := filepath.Join(t.TempDir(), "virtkeep.yaml")
+
+	err := os.WriteFile(path, []byte(content), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return path
+}
+
+type runCase struct {
+	name      string
+	stdout    string
+	stderr    string
+	arguments []string
+	code      int
+}
 
 func TestRun(t *testing.T) {
 	t.Parallel()
 
-	cases := []struct {
-		name      string
-		stdout    string
-		stderr    string
-		arguments []string
-		code      int
-	}{
+	empty := configure(t, "backup: {}")
+
+	testRuns(t, []runCase{
 		{name: "version", stdout: "virtkeep ", stderr: "", arguments: []string{"version"}, code: 0},
 		{name: "help", stdout: "Usage:", stderr: "", arguments: []string{"help"}, code: 0},
-		{name: "command help", stdout: "", stderr: "-region-size", arguments: []string{backupName, "-h"}, code: 0},
+		{name: "command help", stdout: "", stderr: "(default 4MiB)", arguments: []string{backupName, "-h"}, code: 0},
 		{name: "no command", stdout: "", stderr: "Usage:", arguments: nil, code: exitUsage},
 		{name: "unknown", stdout: "", stderr: `"other"`, arguments: []string{"other"}, code: exitUsage},
-		{name: "no domain", stdout: "", stderr: "1 arguments", arguments: []string{backupName}, code: exitUsage},
 		{
-			name: "bad region", stdout: "", stderr: "positive",
-			arguments: []string{backupName, "-region-size", "0", "vm"}, code: exitUsage,
+			name: "no machines", stdout: "", stderr: "name a machine",
+			arguments: []string{backupName, configOption, empty}, code: exitUsage,
 		},
 		{
-			name: "no daemon", stdout: "FAIL", stderr: "libvirt",
-			arguments: []string{"doctor", "-socket", "/nonexistent"}, code: exitFailure,
+			name: "bad region", stdout: "", stderr: "at least 64KiB",
+			arguments: []string{backupName, configOption, empty, "-region-size", "4", "vm"}, code: exitUsage,
 		},
-	}
+		{
+			name: "no file", stdout: "", stderr: missingFile,
+			arguments: []string{backupName, configOption, missingFile, "vm"}, code: exitFailure,
+		},
+		{
+			name: "restore needs two names", stdout: "", stderr: "2 arguments",
+			arguments: []string{"restore", configOption, empty, "x"}, code: exitUsage,
+		},
+	})
+}
+
+func TestRunMachines(t *testing.T) {
+	t.Parallel()
+
+	machines := configure(t, "machines: [{name: web}, {name: database}]")
+
+	testRuns(t, []runCase{
+		{
+			name: "every machine is tried", stdout: "", stderr: "not backed up: web, database",
+			arguments: []string{backupName, configOption, machines, socketOption, missingFile}, code: exitFailure,
+		},
+		{
+			name: "only the named machine", stdout: "", stderr: "not backed up: database\n",
+			arguments: []string{backupName, configOption, machines, socketOption, missingFile, "database"},
+			code:      exitFailure,
+		},
+		{
+			name: "doctor checks the machines", stdout: "FAIL machine web", stderr: "libvirt",
+			arguments: []string{
+				doctorName, configOption, machines, socketOption, missingFile, "-restic", missingFile,
+			},
+			code: exitFailure,
+		},
+	})
+}
+
+func testRuns(t *testing.T, cases []runCase) {
+	t.Helper()
 
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
@@ -48,5 +112,29 @@ func TestRun(t *testing.T) {
 				t.Errorf("stdout:\n%s\nstderr:\n%s", &stdout, &stderr)
 			}
 		})
+	}
+}
+
+// TestPrecedence checks that the options win over the file, and the file over the default values.
+func TestPrecedence(t *testing.T) {
+	t.Parallel()
+
+	values := newSettings(backupName, io.Discard)
+	values.addBackup()
+
+	path := configure(t, "backup: {region_size: 1MiB, timeout: 2h}")
+
+	err := values.parse([]string{"-timeout", "3h", configOption, path, "vm"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := values.Backup
+	if got.RegionSize != 1<<20 || got.Timeout != 3*time.Hour || got.ScratchReserve != defaultReserve {
+		t.Errorf("settings = %+v", got)
+	}
+
+	if values.file != path || values.flags.NArg() != 1 {
+		t.Errorf("file = %q, arguments = %q", values.file, values.flags.Args())
 	}
 }

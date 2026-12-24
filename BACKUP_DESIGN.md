@@ -98,7 +98,7 @@ En ambos casos:
 - El servidor NBD no ofrece el contexto del bitmap.
 - Ha cambiado el tamaño de un disco, su identidad o su cadena de backing files de un modo no validado.
 - La VM se ha restaurado o recreado.
-- Ha cambiado el tamaño de región.
+- Ha cambiado el tamaño de región o la lista de discos excluidos.
 - Lo pide el usuario o la política de contraste.
 
 Un FULL relee el disco, pero Restic deduplica lo que ya estaba guardado: cuesta lectura y CPU, no tanto espacio.

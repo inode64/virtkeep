@@ -73,8 +73,8 @@ func repository(t *testing.T, dumpErr error, entries ...entry) fakeRepository {
 
 	data, err := manifest.Manifest{
 		Created: time.Unix(0, 0), Domain: "vm", Checkpoint: "", Version: manifest.Version,
-		Disks: []manifest.Disk{manifest.NewDisk("vda", layout, region.Set{0: {}, 2: {}})},
-		Run:   uuid.New(), DomainUUID: uuid.New(), Full: true,
+		Omitted: nil, Disks: []manifest.Disk{manifest.NewDisk("vda", layout, region.Set{0: {}, 2: {}})},
+		Run: uuid.New(), DomainUUID: uuid.New(), Full: true,
 	}.Encode()
 	if err != nil {
 		t.Fatal(err)

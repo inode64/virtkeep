@@ -28,7 +28,7 @@ var (
 
 // Hypervisor controls the domain. The implementation is in the hypervisor package.
 type Hypervisor interface {
-	Domain(ctx context.Context, name string) (hypervisor.Domain, error)
+	Domain(ctx context.Context, name string, exclude ...string) (hypervisor.Domain, error)
 	ActiveBackup(ctx context.Context, domain hypervisor.Domain) (string, error)
 	BeginBackup(ctx context.Context, domain hypervisor.Domain, request hypervisor.BackupRequest) error
 	EndBackup(ctx context.Context, domain hypervisor.Domain) error
@@ -70,9 +70,9 @@ type Result struct {
 	Full  bool
 }
 
-// Run makes a full or an incremental backup, whichever can be proved correct.
-func (b *Backup) Run(ctx context.Context, name string) (Result, error) {
-	domain, err := b.Hypervisor.Domain(ctx, name)
+// Run makes a full or an incremental backup, whichever can be proved correct. The excluded disks are left out.
+func (b *Backup) Run(ctx context.Context, name string, exclude ...string) (Result, error) {
+	domain, err := b.Hypervisor.Domain(ctx, name, exclude...)
 	if err != nil {
 		return Result{}, fmt.Errorf("inspect the domain: %w", err)
 	}
@@ -83,8 +83,8 @@ func (b *Backup) Run(ctx context.Context, name string) (Result, error) {
 	}
 	defer space.close(ctx, b.Logger)
 
-	for _, omitted := range domain.Omitted {
-		b.Logger.WarnContext(ctx, "part of the domain is not backed up", "domain", name, "part", omitted)
+	if len(domain.Omitted) != 0 {
+		b.Logger.InfoContext(ctx, "some parts are not backed up", "domain", name, "parts", domain.Omitted)
 	}
 
 	err = b.endInterrupted(ctx, domain, space)

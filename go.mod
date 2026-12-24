@@ -6,6 +6,7 @@ require (
 	github.com/digitalocean/go-libvirt v0.0.0-20261013170128-efbbdf578ac8
 	github.com/digitalocean/go-nbd v0.4.0
 	github.com/hanwen/go-fuse/v2 v2.12.1
+	go.yaml.in/yaml/v4 v4.0.0
 )
 
 require (

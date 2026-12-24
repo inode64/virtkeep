@@ -39,6 +39,10 @@ const (
 	stopLimit  = 5 * time.Second
 	pollPeriod = 20 * time.Millisecond
 
+	// What the program prints.
+	kindFull        = "full"
+	kindIncremental = "incremental"
+
 	// The namespace that tools/test-system.sh prepares contains this file.
 	systemMarker = "/etc/libvirt/virtkeep-lab"
 

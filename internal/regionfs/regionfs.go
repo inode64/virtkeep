@@ -39,10 +39,11 @@ type File struct {
 
 // Tree is a mounted tree.
 type Tree struct {
-	err    error
-	server *fuse.Server
-	read   map[string]struct{}
-	mutex  sync.Mutex
+	err       error
+	server    *fuse.Server
+	read      map[string]struct{}
+	directory string
+	mutex     sync.Mutex
 }
 
 // Mount serves the files in an existing directory. The caller must own the directory: whatever is mounted there is
@@ -54,6 +55,7 @@ func Mount(ctx context.Context, directory string, files []File) (*Tree, error) {
 	}
 
 	tree := new(Tree)
+	tree.directory = directory
 	tree.read = make(map[string]struct{})
 	root := new(fs.Inode)
 
@@ -90,11 +92,17 @@ func (t *Tree) Err() error {
 	return t.err
 }
 
-// Close unmounts the tree.
-func (t *Tree) Close() error {
+// Close removes the tree. Nobody needs it any more when restic has ended, so if another program is still looking at it,
+// such as an indexer, the tree disappears at once and the kernel frees it when that program finishes.
+func (t *Tree) Close(ctx context.Context) error {
 	err := t.server.Unmount()
-	if err != nil {
-		return fmt.Errorf("unmount the region tree: %w", err)
+	if err == nil {
+		return nil
+	}
+
+	detachErr := detach(context.WithoutCancel(ctx), t.directory)
+	if detachErr != nil {
+		return fmt.Errorf("unmount the region tree: %w", errors.Join(err, detachErr))
 	}
 
 	return nil

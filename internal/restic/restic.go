@@ -105,6 +105,13 @@ func (r *Repository) Version(ctx context.Context) (string, error) {
 	return strings.TrimSpace(string(output)), err
 }
 
+// Check opens the repository, which proves that it exists and that the password is right.
+func (r *Repository) Check(ctx context.Context) error {
+	_, err := r.output(ctx, "cat", "config")
+
+	return err
+}
+
 // Backup stores the Root directory. With ErrIncomplete the summary still identifies the unusable snapshot.
 func (r *Repository) Backup(ctx context.Context, request BackupRequest) (Summary, error) {
 	arguments := []string{"backup", "--json", "--no-scan", "--ignore-inode", "--host", request.Host}

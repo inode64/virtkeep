@@ -28,16 +28,8 @@ func TestUploadDuringGarbageCollection(t *testing.T) {
 	tree := filepath.Join(directory, restic.Root)
 	check(t, os.Mkdir(tree, 0o700))
 
-	mounted, err := regionfs.Mount(t.Context(), tree, []regionfs.File{
-		{
-			ModTime: time.Now(),
-			Content: func() ([]byte, error) { return []byte{1}, nil },
-			Name:    region.Path("vda", 0),
-			Size:    1,
-		},
-	})
-	check(t, err)
-	t.Cleanup(func() { check(t, mounted.Close()) })
+	mounted := mountRegion(t, tree)
+	t.Cleanup(func() { check(t, mounted.Close(t.Context())) })
 
 	stop := make(chan struct{})
 
@@ -57,7 +49,7 @@ func TestUploadDuringGarbageCollection(t *testing.T) {
 	// The command only has to start in the right directory, so a trivial one stands in for restic.
 	repository := restic.New("true", os.Environ())
 	for range attempts {
-		_, err = repository.Backup(t.Context(), restic.BackupRequest{
+		_, err := repository.Backup(t.Context(), restic.BackupRequest{
 			Directory: directory, Host: "lab", Parent: "", Tags: nil,
 		})
 
@@ -66,4 +58,44 @@ func TestUploadDuringGarbageCollection(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+}
+
+// TestTreeInUse closes the tree while another program is looking at it, as an indexer or a monitor could do. The
+// snapshot is already stored by then, so that must not spoil the backup.
+func TestTreeInUse(t *testing.T) {
+	t.Parallel()
+
+	tree := t.TempDir()
+	mounted := mountRegion(t, tree)
+
+	visitor, err := os.Open(tree) //nolint:gosec // It is the directory of the test.
+	check(t, err)
+
+	err = mounted.Close(t.Context())
+	if err != nil {
+		t.Errorf("the tree could not be removed: %v", err)
+	}
+
+	entries, err := os.ReadDir(tree)
+	if err != nil || len(entries) != 0 {
+		t.Errorf("the tree is still there: %v, %v", entries, err)
+	}
+
+	check(t, visitor.Close())
+}
+
+func mountRegion(t *testing.T, directory string) *regionfs.Tree {
+	t.Helper()
+
+	mounted, err := regionfs.Mount(t.Context(), directory, []regionfs.File{
+		{
+			ModTime: time.Now(),
+			Content: func() ([]byte, error) { return []byte{1}, nil },
+			Name:    region.Path("vda", 0),
+			Size:    1,
+		},
+	})
+	check(t, err)
+
+	return mounted
 }

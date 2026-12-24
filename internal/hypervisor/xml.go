@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -105,7 +106,7 @@ type checkpointDiskXML struct {
 }
 
 // parse fills the parts of the domain that come from its live definition.
-func (d *Domain) parse(tpmDirectory string) error {
+func (d *Domain) parse(tpmDirectory string, exclude []string) error {
 	var definition domainXML
 
 	err := xml.Unmarshal([]byte(d.XML), &definition)
@@ -113,7 +114,7 @@ func (d *Domain) parse(tpmDirectory string) error {
 		return fmt.Errorf("decode the domain definition: %w", err)
 	}
 
-	d.Disks, err = selectDisks(definition.Disks)
+	err = d.selectDisks(definition.Disks, exclude)
 	if err != nil {
 		return err
 	}
@@ -148,28 +149,29 @@ func (d *Domain) parse(tpmDirectory string) error {
 	return nil
 }
 
-// selectDisks returns the disks to back up. A writable disk that cannot be backed up is an error, because skipping it
-// would produce an incomplete copy that looks complete.
-func selectDisks(devices []domainDiskXML) ([]string, error) {
-	var disks []string
-
+// selectDisks finds the disks to back up. A writable disk that cannot be backed up is an error unless it is excluded,
+// because skipping it would produce an incomplete copy that looks complete.
+func (d *Domain) selectDisks(devices []domainDiskXML, exclude []string) error {
 	for _, disk := range devices {
-		if (disk.Device != "" && disk.Device != "disk") || disk.ReadOnly != nil {
-			continue
-		}
+		name := disk.Target.Name
 
-		if disk.Driver.Type != "qcow2" {
-			return nil, fmt.Errorf("%w: %s is %q", errUnsupported, disk.Target.Name, disk.Driver.Type)
+		switch {
+		case (disk.Device != "" && disk.Device != "disk") || disk.ReadOnly != nil:
+			d.Omitted = append(d.Omitted, "the disk "+name+", because the machine cannot write to it")
+		case slices.Contains(exclude, name):
+			d.Omitted = append(d.Omitted, "the disk "+name+", because the configuration excludes it")
+		case disk.Driver.Type != "qcow2":
+			return fmt.Errorf("%w: %s is %q", errUnsupported, name, disk.Driver.Type)
+		default:
+			d.Disks = append(d.Disks, name)
 		}
-
-		disks = append(disks, disk.Target.Name)
 	}
 
-	if len(disks) == 0 {
-		return nil, errNoDisks
+	if len(d.Disks) == 0 {
+		return errNoDisks
 	}
 
-	return disks, nil
+	return nil
 }
 
 func selectFirmware(definition domainXML) (string, error) {

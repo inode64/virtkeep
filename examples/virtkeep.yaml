@@ -1,0 +1,43 @@
+# Configuration of virtkeep. Install it as /etc/virtkeep/virtkeep.yaml with mode 0600 or 0640: it can contain
+# credentials, and it chooses commands that run as root.
+#
+# The options of the command line win over this file, and this file wins over the environment. Omitted settings take
+# their defaults, which are the ones shown here unless the comment says otherwise.
+
+restic:
+  # Any repository of restic. Without it, restic uses RESTIC_REPOSITORY. A local path must be absolute.
+  repository: rest:https://backup.example.org/web01/
+  # Only one of these two. Without them, restic uses its own environment variables. Neither has a default.
+  password_file: /etc/virtkeep/password
+  # password_command: pass show virtkeep
+  # Other variables of restic, such as the credentials of the repository. Empty by default.
+  environment:
+    RESTIC_CACHE_DIR: /var/cache/virtkeep
+    # RESTIC_REST_USERNAME: web01
+    # RESTIC_REST_PASSWORD: secret
+  command: restic
+
+libvirt:
+  uri: qemu:///system
+  # With the single daemon it is /run/libvirt/libvirt-sock.
+  socket: /run/libvirt/virtqemud-sock
+  tpm_directory: /var/lib/libvirt/swtpm
+
+backup:
+  # QEMU keeps here the old content of the blocks that the machines overwrite during a backup.
+  directory: /var/lib/virtkeep
+  # A backup is abandoned before its file system has less free space than this: if it filled up, the writes of the
+  # machine would fail.
+  scratch_reserve: 1GiB
+  # Time limit for each machine.
+  timeout: 24h
+  # Changing it makes the next backup of every machine a full one.
+  region_size: 4MiB
+
+# The machines that "virtkeep backup" copies when it is not given any name, in this order. Empty by default.
+machines:
+  - name: web
+  - name: database
+    # Disks that are not backed up, by their target name in the definition of the machine. Changing the list makes the
+    # next backup a full one.
+    exclude: [vdb]

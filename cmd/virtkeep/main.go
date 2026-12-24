@@ -10,7 +10,6 @@ import (
 	"log"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"syscall"
 )
 
@@ -21,12 +20,13 @@ const (
 	usage = `Usage: virtkeep COMMAND [OPTIONS]
 
 Commands:
-  backup DOMAIN                    make a full or an incremental backup
+  backup [MACHINE...]              make a full or an incremental backup of each machine
   restore SNAPSHOT DESTINATION     write a machine to a new directory, or one disk to a new image
-  doctor                           check libvirt, FUSE and restic
+  doctor                           check the configuration, the programs and the machines
   version                          show the version
 
-Restic takes the repository and the password from its own environment variables,
+Without names, backup copies the machines of the configuration file. What that file
+does not say about the repository comes from the environment variables of restic,
 such as RESTIC_REPOSITORY and RESTIC_PASSWORD_FILE.
 Run "virtkeep COMMAND -h" to see the options of a command.
 `
@@ -93,58 +93,4 @@ func printUsage(output io.Writer, cause error) error {
 	}
 
 	return cause
-}
-
-// options are shared by the commands that need libvirt or restic.
-type options struct {
-	socket    string
-	uri       string
-	directory string
-	tpm       string
-	restic    string
-}
-
-func (o *options) register(flags *flag.FlagSet) {
-	runtime, uri, state, tpm := "/run", "qemu:///system", "/var/lib/virtkeep", "/var/lib/libvirt/swtpm"
-	if os.Geteuid() != 0 {
-		runtime, uri = os.Getenv("XDG_RUNTIME_DIR"), "qemu:///session"
-		state = filepath.Join(runtime, "virtkeep")
-		tpm = filepath.Join(configuration(), "libvirt", "qemu", "swtpm")
-	}
-
-	socket := filepath.Join(runtime, "libvirt", "virtqemud-sock")
-	flags.StringVar(&o.socket, "socket", socket, "socket of the libvirt daemon")
-	flags.StringVar(&o.uri, "connect", uri, "libvirt connection URI")
-	flags.StringVar(&o.directory, "directory", state, "working directory, with room for the scratch files")
-	flags.StringVar(&o.tpm, "tpm-directory", tpm, "where libvirt keeps the state of the emulated TPMs")
-	flags.StringVar(&o.restic, "restic", "restic", "restic command")
-}
-
-// configuration returns the same directory that the libvirt session daemon uses.
-func configuration() string {
-	directory, err := os.UserConfigDir()
-	if err != nil {
-		return ""
-	}
-
-	return directory
-}
-
-func parse(flags *flag.FlagSet, arguments []string, stderr io.Writer, positional int) error {
-	flags.SetOutput(stderr)
-
-	err := flags.Parse(arguments)
-	if errors.Is(err, flag.ErrHelp) {
-		return flag.ErrHelp
-	}
-
-	if err != nil {
-		return fmt.Errorf("%w: %w", errUsage, err)
-	}
-
-	if flags.NArg() != positional {
-		return fmt.Errorf("%w: %s needs %d arguments", errUsage, flags.Name(), positional)
-	}
-
-	return nil
 }

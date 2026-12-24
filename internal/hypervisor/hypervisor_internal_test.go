@@ -21,21 +21,28 @@ func TestSelectDisks(t *testing.T) {
 		data   = `<disk type="block"><driver type="qcow2"/><target dev="vdb"/></disk>`
 		cdrom  = `<disk type="file" device="cdrom"><driver type="raw"/><target dev="sda"/><readonly/></disk>`
 		shared = `<disk type="file" device="disk"><driver type="raw"/><target dev="vdc"/><readonly/></disk>`
-		raw    = `<disk type="file" device="disk"><driver type="raw"/><target dev="vdd"/></disk>`
+		raw    = `<disk type="file" device="disk"><driver type="raw"/><target dev="vde"/></disk>`
+		// The test excludes this one.
+		excluded = `<disk type="file" device="disk"><driver type="raw"/><target dev="vdd"/></disk>`
 	)
 
-	parse := func(disks ...string) ([]string, error) {
+	parse := func(disks ...string) (Domain, error) {
 		var domain Domain
 
 		domain.XML = "<domain><devices>" + strings.Join(disks, "") + "</devices></domain>"
-		err := domain.parse("")
+		err := domain.parse("", []string{"vdd"})
 
-		return domain.Disks, err
+		return domain, err
 	}
 
 	got, err := parse(system, cdrom, shared, data)
-	if want := []string{testDisk, "vdb"}; err != nil || !slices.Equal(got, want) {
-		t.Errorf("disks = %v, %v, want %v", got, err, want)
+	if want := []string{testDisk, "vdb"}; err != nil || !slices.Equal(got.Disks, want) || len(got.Omitted) != 2 {
+		t.Errorf("disks = %v, without %v, %v, want %v without two", got.Disks, got.Omitted, err, want)
+	}
+
+	got, err = parse(system, excluded)
+	if want := []string{testDisk}; err != nil || !slices.Equal(got.Disks, want) || len(got.Omitted) != 1 {
+		t.Errorf("disks = %v, without %v, %v, want %v without one", got.Disks, got.Omitted, err, want)
 	}
 
 	_, err = parse(system, raw)
@@ -56,7 +63,7 @@ func parseDomain(system, devices, labels string) (Domain, error) {
 
 	domain.UUID = uuid.Max()
 	domain.XML = "<domain><os>" + system + "</os><devices>" + disk + devices + "</devices>" + labels + "</domain>"
-	err := domain.parse("/swtpm")
+	err := domain.parse("/swtpm", nil)
 
 	return domain, err
 }

@@ -57,17 +57,17 @@ func TestCommandLine(t *testing.T) {
 	machine.write("vdb", 5*regionSize, block, 9)
 
 	report := machine.command(binary, "doctor")
-	if strings.Count(report, " ok ") != 3 {
+	if strings.Count("\n"+report, "\nok ") != 5 {
 		t.Errorf("doctor reported:\n%s", report)
 	}
 
 	output := strings.Fields(machine.command(binary, machine.backupArguments()...))
-	if len(output) != 4 || output[1] != "full" {
+	if len(output) != 5 || output[2] != kindFull {
 		t.Fatalf("backup printed %q", output)
 	}
 
 	restored := filepath.Join(t.TempDir(), "vdb.raw")
-	machine.command(binary, "restore", "-disk", "vdb", output[0], restored)
+	machine.command(binary, "restore", "-disk", "vdb", output[1], restored)
 
 	if fileDigest(t, restored) != machine.digests()["vdb"] {
 		t.Error("the restored disk differs")
@@ -108,11 +108,11 @@ func TestKilledProcess(t *testing.T) {
 			}
 
 			output := strings.Fields(machine.command(binary, arguments...))
-			if len(output) != 4 || output[1] != "incremental" {
+			if len(output) != 5 || output[2] != kindIncremental {
 				t.Fatalf("backup printed %q, want an incremental", output)
 			}
 
-			machine.verify(t, output[0], machine.digests())
+			machine.verify(t, output[1], machine.digests())
 
 			if got := machine.checkpoints(); len(got) != 1 {
 				t.Errorf("checkpoints = %v, want one", got)

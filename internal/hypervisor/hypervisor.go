@@ -60,7 +60,7 @@ type Domain struct {
 	Owner *Owner
 	// Disks are the targets of the disks to back up.
 	Disks []string
-	// Omitted describes the parts of the machine that cannot be backed up.
+	// Omitted describes the parts of the machine that are not backed up.
 	Omitted []string
 
 	handle libvirt.Domain
@@ -122,8 +122,8 @@ func (c *Client) Versions(ctx context.Context) (string, string, error) {
 	return formatVersion(library), formatVersion(emulator), nil
 }
 
-// Domain returns a running domain.
-func (c *Client) Domain(ctx context.Context, name string) (Domain, error) {
+// Domain returns a running domain. The excluded disks are not backed up.
+func (c *Client) Domain(ctx context.Context, name string, exclude ...string) (Domain, error) {
 	err := c.ready(ctx)
 	if err != nil {
 		return Domain{}, err
@@ -153,7 +153,7 @@ func (c *Client) Domain(ctx context.Context, name string) (Domain, error) {
 		handle: handle, UUID: uuid.UUID(handle.UUID),
 	}
 
-	err = domain.parse(c.tpmDirectory)
+	err = domain.parse(c.tpmDirectory, exclude)
 	if err != nil {
 		return Domain{}, fmt.Errorf("domain %q: %w", name, err)
 	}

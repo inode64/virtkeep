@@ -65,7 +65,7 @@ cd <directorio de trabajo de la VM> && restic backup vm --json --no-scan --ignor
 - `--no-scan` y caché de atributos larga en FUSE: sin ellas, recorrer los metadatos cuesta varias veces más.
 - Contraseña con `RESTIC_PASSWORD_FILE` o `RESTIC_PASSWORD_COMMAND`. No registrar el entorno ni las URL con
   credenciales.
-- `RESTIC_CACHE_DIR` configurable: por defecto acaba en el directorio personal de root.
+- `RESTIC_CACHE_DIR` configurable en `restic.environment`: por defecto acaba en el directorio personal de root.
 
 | Código de Restic | Significado | Acción |
 | --- | --- | --- |
