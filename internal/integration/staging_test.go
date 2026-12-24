@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/inode64/virtkeep/internal/job"
 	"github.com/inode64/virtkeep/internal/restic"
@@ -16,6 +17,8 @@ import (
 // TestStagedChanges checks that a slow repository does not hold the machine: when the upload begins, the job has ended.
 func TestStagedChanges(t *testing.T) {
 	t.Parallel()
+
+	const slowUpload = 5 * time.Second
 
 	machine, backup := prepared(t)
 	backup.Staging = job.StagingAlways
@@ -41,6 +44,7 @@ func TestStagedChanges(t *testing.T) {
 
 			// It must not reach the snapshot that is being uploaded.
 			write()
+			time.Sleep(slowUpload)
 
 			return machine.repository.Backup(ctx, request)
 		},
@@ -52,6 +56,7 @@ func TestStagedChanges(t *testing.T) {
 	}
 
 	fail = false
+	started := time.Now()
 	result := machine.run(&staged)
 
 	if result.Full || result.Read != 1+metadataFiles {
@@ -59,6 +64,8 @@ func TestStagedChanges(t *testing.T) {
 	}
 
 	machine.verify(t, result.SnapshotID, expected)
+
+	machine.requireBefore(result, started.Add(slowUpload))
 	requireIncremental(machine, backup, 1)
 
 	entries, err := os.ReadDir(backup.Directory + "/" + domain.UUID.String())
@@ -68,5 +75,17 @@ func TestStagedChanges(t *testing.T) {
 		if strings.HasPrefix(entry.Name(), "staging") {
 			t.Errorf("%s was left behind", entry.Name())
 		}
+	}
+}
+
+// requireBefore checks that the time of a snapshot is the one of its content, however long the upload takes.
+func (l *lab) requireBefore(result job.Result, limit time.Time) {
+	l.t.Helper()
+
+	snapshots, err := l.repository.Snapshots(l.t.Context(), "run="+result.Run.String())
+	check(l.t, err)
+
+	if len(snapshots) != 1 || snapshots[0].Time.After(limit) {
+		l.t.Errorf("the snapshot is later than %v: %+v", limit, snapshots)
 	}
 }

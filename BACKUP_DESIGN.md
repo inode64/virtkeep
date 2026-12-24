@@ -84,6 +84,7 @@ Con `always` la copia falla si no hay espacio, y con `never` siempre se lee bajo
 - El fichero de staging se borra nada más abrirlo: desaparece con el proceso aunque lo maten, y no hay nada que limpiar.
 - El job de libvirt se cierra al terminar de leer, y solo si su socket es el de virtkeep. Otro programa puede iniciar el
   suyo en ese instante, por ejemplo una migración, y `DomainAbortJob` lo cancelaría.
+- La hora del snapshot es la del principio de la captura, no la de la subida.
 - El checkpoint nuevo sigue sin confirmar hasta que el snapshot está verificado: si la subida falla, sus cambios se
   fusionan con el anterior, como siempre.
 

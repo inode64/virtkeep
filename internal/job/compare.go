@@ -22,7 +22,7 @@ func (b *Backup) compare(ctx context.Context, base *parent, result Result) error
 		return fmt.Errorf("the backup is stored, but it was not compared with the previous one: %w", err)
 	}
 
-	var unrecorded []string
+	unrecorded := result.appeared
 
 	for _, name := range changed {
 		name = strings.TrimPrefix(name, "/")

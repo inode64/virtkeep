@@ -67,7 +67,7 @@ func parseDomain(system, devices, labels string) (Domain, error) {
 	var domain Domain
 
 	domain.UUID = uuid.Max()
-	domain.XML = "<domain><os>" + system + "</os><devices>" + disk + devices + "</devices>" + labels + "</domain>"
+	domain.XML = "<domain id='1'><os>" + system + "</os><devices>" + disk + devices + "</devices>" + labels + "</domain>"
 	err := domain.parse("/swtpm", nil)
 
 	return domain, err
@@ -128,6 +128,16 @@ func TestParseOwner(t *testing.T) {
 	_, err = parseDomain("", "", "<seclabel model='dac'><label>nobody-here:x</label></seclabel>")
 	if !errors.Is(err, errOwner) {
 		t.Errorf("an unknown user gave %v, want errOwner", err)
+	}
+
+	// This is what libvirt says of a machine that is off, if its definition was taken when it was running.
+	domain.Owner = nil
+	domain.XML = `<domain><devices><disk><driver type="qcow2"/><target dev="vda"/></disk></devices>
+<seclabel type='dynamic' model='dac' relabel='yes'/></domain>`
+
+	err = domain.parse("", nil)
+	if err != nil || domain.Owner != nil {
+		t.Errorf("owner = %v, %v, want none", domain.Owner, err)
 	}
 }
 

@@ -36,7 +36,7 @@ func TestCompare(t *testing.T) {
 	base.regions = map[string]map[uint64]time.Time{testDisk: {0: time.Unix(1, 0), 1: time.Unix(1, 0)}}
 	base.manifest.Disks = []manifest.Disk{manifest.NewDisk(testDisk, layout, region.Set{0: {}, 1: {}})}
 
-	tree := plan{files: nil, disks: nil, clean: make(map[string]struct{}), read: 0}
+	tree := plan{files: nil, disks: nil, clean: make(map[string]struct{}), appeared: nil, read: 0}
 	source := fakeDisk{size: layout.DiskSize, content: capture.Map{
 		// Nobody wrote to the second region, although now it seems to be empty.
 		Data: []region.Extent{{Offset: 0, Length: 1}}, Dirty: []region.Extent{{Offset: 0, Length: 1}},

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"slices"
 	"strconv"
 	"time"
 	"uuid"
@@ -42,8 +43,10 @@ type disk interface {
 type plan struct {
 	// clean are the regions that are read although nobody has written to them since the parent.
 	clean map[string]struct{}
-	files []regionfs.File
-	disks []manifest.Disk
+	// appeared are the regions with content that the parent does not have, although nobody has written to them.
+	appeared []string
+	files    []regionfs.File
+	disks    []manifest.Disk
 	// read is the number of files with content.
 	read int
 }
@@ -51,6 +54,7 @@ type plan struct {
 // store reads the exported disks, ends the backup job and verifies the resulting snapshot. When it fails, the result
 // only identifies the snapshot to remove, if there is one.
 func (b *Backup) store(ctx context.Context, request storeRequest) (Result, error) {
+	started := time.Now()
 	guarded, release := b.guard(ctx, request.domain, request.space)
 
 	sources, err := openSources(guarded, request)
@@ -70,7 +74,7 @@ func (b *Backup) store(ctx context.Context, request storeRequest) (Result, error
 	}
 
 	if err == nil && staged == nil {
-		result, err = b.upload(guarded, request, tree)
+		result, err = b.upload(guarded, request, tree, time.Time{})
 	}
 
 	err = explain(guarded, err)
@@ -84,7 +88,7 @@ func (b *Backup) store(ctx context.Context, request storeRequest) (Result, error
 	}
 
 	if err == nil {
-		result, err = b.upload(ctx, request, tree)
+		result, err = b.upload(ctx, request, tree, started)
 	}
 
 	return result, errors.Join(explain(ctx, err), staged.Close())
@@ -101,7 +105,7 @@ func explain(ctx context.Context, err error) error {
 
 // plan decides which regions are read and which ones are reused.
 func (b *Backup) plan(ctx context.Context, request storeRequest, sources []*capture.Source) (plan, error) {
-	tree := plan{files: nil, disks: nil, clean: make(map[string]struct{}), read: 0}
+	tree := plan{files: nil, disks: nil, clean: make(map[string]struct{}), appeared: nil, read: 0}
 
 	created := time.Now().UTC()
 	if request.base != nil && !created.After(request.base.latest) {
@@ -142,7 +146,10 @@ func (p *plan) size() uint64 {
 	return size
 }
 
-func (b *Backup) upload(ctx context.Context, request storeRequest, tree plan) (Result, error) {
+// upload stores the tree. The instant is only needed when the content is not the one of the moment.
+func (b *Backup) upload(
+	ctx context.Context, request storeRequest, tree plan, instant time.Time,
+) (Result, error) {
 	mounted, err := regionfs.Mount(ctx, request.space.tree(), tree.files)
 	if err != nil {
 		return Result{}, fmt.Errorf("present the disks to restic: %w", err)
@@ -152,6 +159,7 @@ func (b *Backup) upload(ctx context.Context, request storeRequest, tree plan) (R
 		Directory: request.space.path,
 		Host:      b.Host,
 		Parent:    "",
+		Time:      instant,
 		Tags: []string{
 			catalog.ProductTag,
 			catalog.DomainTag + "=" + request.domain.UUID.String(),
@@ -168,7 +176,7 @@ func (b *Backup) upload(ctx context.Context, request storeRequest, tree plan) (R
 
 	result := Result{
 		Run: request.run, SnapshotID: summary.SnapshotID, Full: request.base == nil,
-		Files: len(tree.files), Read: tree.read, clean: tree.clean,
+		Files: len(tree.files), Read: tree.read, clean: tree.clean, appeared: tree.appeared,
 	}
 
 	err = errors.Join(err, mounted.Err(), mounted.Close(ctx))
@@ -232,15 +240,9 @@ func (p *plan) addDisk(
 
 	layout := region.Layout{DiskSize: source.Size(), RegionSize: regionSize}
 
-	var stored map[uint64]time.Time
-
-	if base != nil {
-		previous, diskErr := base.manifest.Disk(name)
-		if diskErr != nil || previous.Size != layout.DiskSize {
-			return fmt.Errorf("%w: %s", errLayoutChanged, name)
-		}
-
-		stored = base.regions[name]
+	stored, err := base.stored(name, layout)
+	if err != nil {
+		return err
 	}
 
 	data, dirty := layout.Touched(content.Data), layout.Touched(content.Dirty)
@@ -260,8 +262,8 @@ func (p *plan) addDisk(
 			file.ModTime, file.Content = created, reader(source, layout, index)
 			p.read++
 
-			if clean {
-				p.clean[file.Name] = struct{}{}
+			if base != nil && base.compare {
+				err = errors.Join(err, p.suspect(file, reusable, dirty.Has(index)))
 			}
 		default:
 			continue
@@ -273,6 +275,45 @@ func (p *plan) addDisk(
 	}
 
 	p.disks = append(p.disks, manifest.NewDisk(name, layout, present))
+
+	return err
+}
+
+// stored returns the regions of a disk that the parent has, with their times.
+func (p *parent) stored(name string, layout region.Layout) (map[uint64]time.Time, error) {
+	if p == nil {
+		return map[uint64]time.Time{}, nil
+	}
+
+	previous, err := p.manifest.Disk(name)
+	if err != nil || previous.Size != layout.DiskSize {
+		return nil, fmt.Errorf("%w: %s", errLayoutChanged, name)
+	}
+
+	return p.regions[name], nil
+}
+
+// suspect notes a region that nobody has written to. If the parent has it, both contents are compared later. If not, it
+// was empty, and the disk can use space for it without giving it any content.
+func (p *plan) suspect(file regionfs.File, reusable, written bool) error {
+	if written {
+		return nil
+	}
+
+	if reusable {
+		p.clean[file.Name] = struct{}{}
+
+		return nil
+	}
+
+	content, err := file.Content()
+	if err != nil {
+		return err
+	}
+
+	if slices.ContainsFunc(content, func(value byte) bool { return value != 0 }) {
+		p.appeared = append(p.appeared, file.Name)
+	}
 
 	return nil
 }

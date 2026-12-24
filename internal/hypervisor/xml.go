@@ -20,7 +20,9 @@ var (
 )
 
 type domainXML struct {
-	XMLName  xml.Name        `xml:"domain"`
+	XMLName xml.Name `xml:"domain"`
+	// ID is empty when the machine is off.
+	ID       string          `xml:"id,attr"`
 	NVRAM    nvramXML        `xml:"os>nvram"`
 	VarStore varStoreXML     `xml:"os>varstore"`
 	Disks    []domainDiskXML `xml:"devices>disk"`
@@ -163,7 +165,8 @@ func (d *Domain) parse(tpmDirectory string, exclude []string) error {
 	}
 
 	for _, label := range definition.Labels {
-		if label.Model != "dac" {
+		// Libvirt chooses the user when the machine starts. A definition taken from a running one has an empty label.
+		if label.Model != "dac" || definition.ID == "" {
 			continue
 		}
 

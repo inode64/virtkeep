@@ -101,6 +101,8 @@ type Result struct {
 	// clean are the regions that were read again to compare them.
 	clean      map[string]struct{}
 	SnapshotID string
+	// appeared are the ones that changed while they were not in the parent.
+	appeared []string
 	// Files is the number of files of the snapshot, and Read how many of them had to be read.
 	Files int
 	Read  int

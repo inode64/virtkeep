@@ -5,6 +5,8 @@ package integration_test
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"uuid"
@@ -19,7 +21,12 @@ func off(t *testing.T) (*lab, *job.Backup, job.Request) {
 	t.Helper()
 
 	machine, backup := prepared(t)
+
+	// A restored machine is defined from what libvirt said when it was running.
+	definition := filepath.Join(machine.directory, "live.xml")
+	check(t, os.WriteFile(definition, []byte(machine.command("virsh", "dumpxml", machine.name)), 0o600))
 	machine.command("virsh", "destroy", machine.name, "--graceful")
+	machine.command("virsh", "define", definition)
 
 	request := machine.request()
 	request.PoweredOff = job.PoweredOffStart

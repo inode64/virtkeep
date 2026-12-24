@@ -82,6 +82,8 @@ func (r *Repository) Local() bool {
 
 // BackupRequest describes a new snapshot.
 type BackupRequest struct {
+	// Time is the instant of the content. Zero is the one of the backup.
+	Time time.Time
 	// Directory is the one that contains Root. It must not be inside a file system that this process serves: Go
 	// suspends a thread until the new process has entered it, and that can stop the threads that would answer.
 	Directory string
@@ -174,8 +176,14 @@ func (r *Repository) Backup(ctx context.Context, request BackupRequest) (Summary
 
 	var stdout bytes.Buffer
 
+	if !request.Time.IsZero() {
+		arguments = append(arguments, "--time", formatTime(request.Time))
+	}
+
 	command, stderr := r.command(ctx, append(arguments, Root)...)
 	command.Dir = request.Directory
+	// The time in the arguments has no zone.
+	command.Env = append(command.Env, "TZ=UTC")
 	command.Stdout = &stdout
 
 	runErr := explain(command.Run(), stderr)
@@ -187,6 +195,11 @@ func (r *Repository) Backup(ctx context.Context, request BackupRequest) (Summary
 	}
 
 	return summary, errors.Join(runErr, parseErr)
+}
+
+// formatTime rounds up to the next second, so that this snapshot is later than the previous one.
+func formatTime(instant time.Time) string {
+	return instant.Add(time.Second - 1).UTC().Format(time.DateTime)
 }
 
 // Snapshots lists the snapshots that carry all the tags.

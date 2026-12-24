@@ -8,6 +8,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/inode64/virtkeep/internal/restic"
 )
@@ -61,7 +62,13 @@ func fakeProgram(t *testing.T, output, script string) (string, func() []string) 
 func request(t *testing.T, parent string) restic.BackupRequest {
 	t.Helper()
 
-	return restic.BackupRequest{Directory: t.TempDir(), Host: "host", Parent: parent, Tags: []string{"files=6"}}
+	return restic.BackupRequest{
+		Directory: t.TempDir(),
+		Host:      "host",
+		Parent:    parent,
+		Tags:      []string{"files=6"},
+		Time:      time.Time{},
+	}
 }
 
 func TestLimit(t *testing.T) {
@@ -103,12 +110,16 @@ func TestBackupArguments(t *testing.T) {
 		t.Errorf("incremental arguments: %s", got)
 	}
 
-	_, err = repository.Backup(t.Context(), request(t, ""))
+	full := request(t, "")
+	full.Time = time.Date(2026, 10, 25, 2, 30, 59, 1, time.FixedZone("", 7200))
+
+	_, err = repository.Backup(t.Context(), full)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if got := arguments(); !slices.Contains(got, "--force") || slices.Contains(got, "--parent") {
+	if got := arguments(); !slices.Contains(got, "--force") || slices.Contains(got, "--parent") ||
+		!strings.Contains(strings.Join(got, " "), "--time 2026-10-25 00:31:00") {
 		t.Errorf("full arguments: %s", got)
 	}
 }

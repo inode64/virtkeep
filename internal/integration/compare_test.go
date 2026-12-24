@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"os"
+	"strconv"
 	"testing"
 	"time"
 
@@ -59,6 +60,43 @@ func TestComparison(t *testing.T) {
 	backup.CompareEvery = 0
 
 	requireIncremental(machine, backup, 0)
+}
+
+// TestComparisonOfEmptyRegion changes a region that no backup has, because it was empty.
+func TestComparisonOfEmptyRegion(t *testing.T) {
+	t.Parallel()
+
+	const offset = 5 * regionSize
+
+	machine := newLab(t)
+	backup := machine.backup()
+
+	// The blocks have a place in the image, but the file system keeps nothing in them.
+	machine.command("virsh", "destroy", machine.name, "--graceful")
+	machine.command("qemu-img", "create", "-q", "-f", "qcow2", "-o", "preallocation=metadata", machine.image("vda"),
+		strconv.Itoa(diskSize))
+	machine.command("virsh", "start", machine.name)
+	machine.run(backup)
+
+	machine.command("virsh", "destroy", machine.name, "--graceful")
+	machine.overwrite("vda", offset, make([]byte, block))
+	machine.command("virsh", "start", machine.name)
+
+	backup.CompareEvery = time.Nanosecond
+
+	// It is still empty.
+	machine.run(backup)
+
+	machine.command("virsh", "destroy", machine.name, "--graceful")
+	machine.overwrite("vda", offset+regionSize, bytes.Repeat([]byte{9}, block))
+	machine.command("virsh", "start", machine.name)
+
+	result, err := backup.Run(t.Context(), machine.request())
+	if !errors.Is(err, job.ErrUnrecorded) {
+		t.Fatalf("error = %v, want ErrUnrecorded", err)
+	}
+
+	machine.verify(t, result.SnapshotID, machine.digests())
 }
 
 // overwrite changes the image of a machine that is off, without the help of QEMU.
