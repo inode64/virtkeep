@@ -27,9 +27,12 @@ func TestStagedChanges(t *testing.T) {
 	domain, err := machine.client.Domain(t.Context(), machine.name)
 	check(t, err)
 
+	var started, captured time.Time
+
 	fail := true
 	write := func() { machine.write("vda", regionSize, block, 7) }
 	staged := *backup
+	staged.Hypervisor = writingHypervisor{Hypervisor: machine.client, write: func() { started = time.Now() }}
 	staged.Repository = failingRepository{
 		Repository: machine.repository,
 		backup: func(ctx context.Context, request restic.BackupRequest) (restic.Summary, error) {
@@ -40,6 +43,11 @@ func TestStagedChanges(t *testing.T) {
 
 			if fail {
 				return restic.Summary{}, errInjected
+			}
+
+			captured = request.Time
+			if captured.Before(started) || captured.After(time.Now()) {
+				t.Errorf("capture time %v outside the backup job started at %v", captured, started)
 			}
 
 			// It must not reach the snapshot that is being uploaded.
@@ -56,7 +64,6 @@ func TestStagedChanges(t *testing.T) {
 	}
 
 	fail = false
-	started := time.Now()
 	result := machine.run(&staged)
 
 	if result.Full || result.Read != 1+metadataFiles {
@@ -65,10 +72,16 @@ func TestStagedChanges(t *testing.T) {
 
 	machine.verify(t, result.SnapshotID, expected)
 
-	machine.requireBefore(result, started.Add(slowUpload))
+	machine.requireCaptureTime(result, captured)
 	requireIncremental(machine, backup, 1)
 
-	entries, err := os.ReadDir(backup.Directory + "/" + domain.UUID.String())
+	requireNoStagingFiles(t, backup.Directory+"/"+domain.UUID.String())
+}
+
+func requireNoStagingFiles(t *testing.T, directory string) {
+	t.Helper()
+
+	entries, err := os.ReadDir(directory)
 	check(t, err)
 
 	for _, entry := range entries {
@@ -78,14 +91,19 @@ func TestStagedChanges(t *testing.T) {
 	}
 }
 
-// requireBefore checks that the time of a snapshot is the one of its content, however long the upload takes.
-func (l *lab) requireBefore(result job.Result, limit time.Time) {
+// The capture time rounds up to a whole second for Restic. Reconciliation and upload can both take longer.
+func (l *lab) requireCaptureTime(result job.Result, captured time.Time) {
 	l.t.Helper()
 
 	snapshots, err := l.repository.Snapshots(l.t.Context(), "run="+result.Run.String())
 	check(l.t, err)
 
-	if len(snapshots) != 1 || snapshots[0].Time.After(limit) {
-		l.t.Errorf("the snapshot is later than %v: %+v", limit, snapshots)
+	if len(snapshots) != 1 {
+		l.t.Fatalf("found %d snapshots for the run, want one", len(snapshots))
+	}
+
+	delay := snapshots[0].Time.Sub(captured)
+	if delay < 0 || delay >= time.Second {
+		l.t.Errorf("snapshot time %v does not match the capture at %v", snapshots[0].Time, captured)
 	}
 }
