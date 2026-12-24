@@ -174,7 +174,7 @@ func TestEmail(t *testing.T) {
 	go func() { received <- serveMail(listener) }()
 
 	err = notify.Send(t.Context(), map[string]notify.Channel{
-		"mail": email("smtp://"+listener.Addr().String(), recipient, "Night <night@example.org>"),
+		"mail": email("smtp://user:"+hidden+"@"+listener.Addr().String(), recipient, "Night <night@example.org>"),
 	}, post.Sender{Transport: nil}, message())
 	if err != nil {
 		t.Error(err)
@@ -187,7 +187,7 @@ func TestEmail(t *testing.T) {
 
 	session := <-received
 	for _, want := range []string{
-		"MAIL FROM:<virtkeep@example.org>", "RCPT TO:<ops@example.org>", "RCPT TO:<night@example.org>",
+		"AUTH PLAIN", "MAIL FROM:<virtkeep@example.org>", "RCPT TO:<ops@example.org>", "RCPT TO:<night@example.org>",
 		"Subject: 2 failed backups", reason,
 	} {
 		if !strings.Contains(session, want) {
@@ -215,6 +215,10 @@ func serveMail(listener net.Listener) string {
 		answer := "250 ok\r\n"
 
 		switch {
+		case strings.HasPrefix(line, "EHLO"):
+			answer = "250-ready\r\n250 AUTH LOGIN PLAIN\r\n"
+		case strings.HasPrefix(line, "AUTH PLAIN"):
+			answer = "235 welcome\r\n"
 		case reading && line != ".":
 			continue
 		case line == "DATA":

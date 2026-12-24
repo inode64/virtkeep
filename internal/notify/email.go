@@ -85,11 +85,21 @@ func (s server) options() []mail.Option {
 	}
 
 	if s.user != "" {
-		options = append(options, mail.WithSMTPAuth(mail.SMTPAuthAutoDiscover), mail.WithUsername(s.user),
-			mail.WithPassword(s.password))
+		options = append(options, s.authentication(), mail.WithUsername(s.user), mail.WithPassword(s.password))
 	}
 
 	return options
+}
+
+// authentication chooses the best method that the server has. The library never sends a password without encryption,
+// unless it is asked to, but it does not leave the computer when the server is local.
+func (s server) authentication() mail.Option {
+	if s.implicit || !s.local {
+		return mail.WithSMTPAuth(mail.SMTPAuthAutoDiscover)
+	}
+
+	return mail.WithOpportunisticSMTPAuth(mail.SMTPAuthSCRAMSHA256, mail.SMTPAuthSCRAMSHA1, mail.SMTPAuthCramMD5,
+		mail.SMTPAuthPlainNoEnc, mail.SMTPAuthLoginNoEnc)
 }
 
 func (c Channel) sendEmail(ctx context.Context, message Message) error {

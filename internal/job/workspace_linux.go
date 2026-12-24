@@ -19,7 +19,6 @@ const (
 	privateMode = 0o700
 	// QEMU can go through these directories, but not list them.
 	groupMode = 0o710
-	baseMode  = 0o711
 )
 
 // ErrBusy reports that another process is backing up the same domain.
@@ -34,7 +33,7 @@ type workspace struct {
 func openWorkspace(base string, domain hypervisor.Domain) (*workspace, error) {
 	space := &workspace{path: filepath.Join(base, domain.UUID.String()), lock: nil}
 
-	err := createBase(base)
+	err := workdir.Create(base)
 	if err != nil {
 		return nil, err
 	}
@@ -89,23 +88,6 @@ func (w *workspace) prepare(owner *hypervisor.Owner) error {
 
 	if err != nil {
 		return fmt.Errorf("let QEMU use the working directory: %w", err)
-	}
-
-	return nil
-}
-
-// createBase creates the directory that all the domains share. An existing one belongs to the administrator, so its
-// permissions are not changed.
-func createBase(base string) error {
-	_, err := os.Stat(base)
-	if err == nil {
-		return nil
-	}
-
-	//nolint:gosec // QEMU has to go through it, and the directories inside are private.
-	err = errors.Join(os.MkdirAll(base, baseMode), os.Chmod(base, baseMode))
-	if err != nil {
-		return fmt.Errorf("create the working directory: %w", err)
 	}
 
 	return nil

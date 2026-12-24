@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
+	"os"
 	"os/exec"
 	"slices"
 	"strconv"
@@ -33,6 +35,8 @@ var (
 	ErrIncomplete = errors.New("restic could not read every file and stored an incomplete snapshot")
 
 	errNoSummary = errors.New("restic did not report a summary")
+	errAddress   = errors.New("the address of the repository is not valid: write the special characters of the user " +
+		"and the password as in a URL, such as %2F for /")
 )
 
 // Repository runs restic against the repository that the environment selects.
@@ -67,14 +71,7 @@ func (r *Repository) Limit(upload, download uint64) {
 
 // Local reports whether the repository is a directory. Restic calls the other ones by a scheme, such as sftp or rest.
 func (r *Repository) Local() bool {
-	location := ""
-
-	for _, variable := range r.environment {
-		if value, found := strings.CutPrefix(variable, "RESTIC_REPOSITORY="); found {
-			location = value
-		}
-	}
-
+	location := r.location()
 	scheme, _, found := strings.Cut(location, ":")
 
 	return location != "" && (!found || scheme == "local" || strings.Contains(scheme, "/"))
@@ -305,6 +302,11 @@ func (r *Repository) Verify(ctx context.Context, subset string) error {
 func (r *Repository) Fetch(ctx context.Context, source *Repository, snapshotID string) error {
 	command, stderr := r.command(ctx, "copy", snapshotID)
 
+	err := source.checkAddress()
+	if err != nil {
+		command.Err = err
+	}
+
 	for _, variable := range source.environment {
 		name, value, _ := strings.Cut(variable, "=")
 
@@ -353,6 +355,45 @@ func (r *Repository) Dump(ctx context.Context, snapshotID, path string, output i
 	return explain(command.Run(), stderr)
 }
 
+// location returns the address of the repository, or nothing if it is not known.
+func (r *Repository) location() string {
+	location := ""
+
+	for _, variable := range r.environment {
+		if value, found := strings.CutPrefix(variable, "RESTIC_REPOSITORY="); found {
+			location = value
+		}
+
+		if path, found := strings.CutPrefix(variable, "RESTIC_REPOSITORY_FILE="); found {
+			//nolint:gosec // The administrator chooses the file.
+			content, err := os.ReadFile(path)
+			if err != nil {
+				// Restic itself will complain.
+				continue
+			}
+
+			location = strings.TrimSpace(string(content))
+		}
+	}
+
+	return location
+}
+
+// checkAddress rejects an address that restic would not understand: its message would show the password.
+func (r *Repository) checkAddress() error {
+	address, found := strings.CutPrefix(r.location(), "rest:")
+	if !found {
+		return nil
+	}
+
+	_, err := url.Parse(address)
+	if err != nil {
+		return errAddress
+	}
+
+	return nil
+}
+
 func (r *Repository) output(ctx context.Context, arguments ...string) ([]byte, error) {
 	var stdout bytes.Buffer
 
@@ -372,6 +413,11 @@ func (r *Repository) command(ctx context.Context, arguments ...string) (*exec.Cm
 	command.Stderr = stderr
 	command.Cancel = func() error { return interrupt(command) }
 	command.WaitDelay = interruptGrace
+
+	err := r.checkAddress()
+	if err != nil {
+		command.Err = err
+	}
 
 	return command, stderr
 }
@@ -400,7 +446,12 @@ func explain(err error, stderr *tail) error {
 		return nil
 	}
 
-	return fmt.Errorf("restic: %w: %s", err, bytes.TrimSpace(stderr.data))
+	diagnostic := bytes.TrimSpace(stderr.data)
+	if len(diagnostic) == 0 {
+		return fmt.Errorf("restic: %w", err)
+	}
+
+	return fmt.Errorf("restic: %w: %s", err, diagnostic)
 }
 
 func parseSummary(output []byte) (Summary, error) {

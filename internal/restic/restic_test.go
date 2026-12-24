@@ -287,3 +287,34 @@ func TestLocal(t *testing.T) {
 		t.Error("a repository that is not known was taken for a local one")
 	}
 }
+
+// TestAddressIsNotShown uses addresses that restic would repeat, with the password, because it cannot read them.
+func TestAddressIsNotShown(t *testing.T) {
+	t.Parallel()
+
+	const password = "must-not/be-shown"
+
+	address := "rest:http://user:" + password + "@backup.example.org/"
+	file := filepath.Join(t.TempDir(), "address")
+
+	err := os.WriteFile(file, []byte(address+"\n"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, variable := range []string{"RESTIC_REPOSITORY=" + address, "RESTIC_REPOSITORY_FILE=" + file} {
+		// The program does what restic does.
+		program, _ := fakeProgram(t, "", "echo '"+address+" is wrong' >&2; exit 1")
+		repository := restic.New(program, []string{variable})
+
+		_, err = repository.Snapshots(t.Context())
+		if err == nil || strings.Contains(err.Error(), "be-shown") {
+			t.Errorf("%s: %v", variable, err)
+		}
+
+		err = restic.New("/nonexistent", nil).Fetch(t.Context(), repository, "s1")
+		if err == nil || !strings.Contains(err.Error(), "address") {
+			t.Errorf("as a source: %v", err)
+		}
+	}
+}

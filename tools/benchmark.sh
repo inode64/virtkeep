@@ -119,7 +119,13 @@ nbd() {
 
 virtqemud --timeout 0 >"$work/daemon.log" 2>&1 &
 daemon=$!
-until virsh version >/dev/null 2>&1; do sleep .1; done
+until virsh version >/dev/null 2>&1; do
+	kill -0 "$daemon" 2>/dev/null || {
+		cat "$work/daemon.log" >&2
+		exit 1
+	}
+	sleep .1
+done
 
 fill "$work/vda.raw" first
 fill "$work/vdb.raw" second

@@ -8,6 +8,7 @@ import (
 	"io"
 	"maps"
 	"os"
+	"os/exec"
 	"slices"
 	"strings"
 
@@ -157,6 +158,11 @@ func (s *settings) checkNotifiers(ctx context.Context) (string, error) {
 func checkFUSE(context.Context) (string, error) {
 	const device = "/dev/fuse"
 
+	program, err := exec.LookPath("fusermount3")
+	if err != nil {
+		return "", fmt.Errorf("find the program that mounts the files: %w", err)
+	}
+
 	file, err := os.OpenFile(device, os.O_RDWR, 0)
 	if err != nil {
 		return "", fmt.Errorf("open the device: %w", err)
@@ -167,5 +173,5 @@ func checkFUSE(context.Context) (string, error) {
 		return "", fmt.Errorf("close the device: %w", err)
 	}
 
-	return device, nil
+	return device + ", " + program, nil
 }

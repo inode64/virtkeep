@@ -88,6 +88,11 @@ func Trial(ctx context.Context, repository Repository, snapshotID, base string, 
 		size += min(disk.Size, disk.Present()*disk.RegionSize)
 	}
 
+	err = workdir.Create(base)
+	if err != nil {
+		return 0, fmt.Errorf("prepare the trial: %w", err)
+	}
+
 	directory, err := openTrial(filepath.Join(base, "trial"))
 	if err != nil {
 		return 0, err

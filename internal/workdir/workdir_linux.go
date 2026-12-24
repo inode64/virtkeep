@@ -11,7 +11,27 @@ import (
 // ErrLocked reports that another process has the lock.
 var ErrLocked = errors.New("another process is using it")
 
+// QEMU, which can be another user, goes through the working directory.
+const mode = 0o711
+
 var errBlockSize = errors.New("unknown block size")
+
+// Create creates the directory that all the machines share. An existing one belongs to the administrator, so its
+// permissions are not changed.
+func Create(path string) error {
+	_, err := os.Stat(path)
+	if err == nil {
+		return nil
+	}
+
+	//nolint:gosec // QEMU has to go through it, and the directories inside are private.
+	err = errors.Join(os.MkdirAll(path, mode), os.Chmod(path, mode))
+	if err != nil {
+		return fmt.Errorf("create the working directory: %w", err)
+	}
+
+	return nil
+}
 
 // Free returns how many bytes a program without privileges can write in the file system of a path.
 func Free(path string) (uint64, error) {

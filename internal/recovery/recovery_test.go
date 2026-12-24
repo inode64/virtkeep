@@ -275,6 +275,19 @@ func TestTrial(t *testing.T) {
 		t.Errorf("error = %v, want one about the reserve", err)
 	}
 
+	// QEMU has to go through a working directory that a trial creates before the first backup.
+	base = filepath.Join(base, "new")
+
+	_, err = recovery.Trial(t.Context(), source, "snapshot", base, 0)
+	if err != nil {
+		t.Error(err)
+	}
+
+	information, err := os.Stat(base)
+	if err != nil || information.Mode().Perm() != 0o711 {
+		t.Errorf("the working directory is %v, %v", information, err)
+	}
+
 	left, err := os.ReadDir(filepath.Join(base, "trial"))
 	if err != nil || len(left) != 0 {
 		t.Errorf("the trials left %v, %v", left, err)
