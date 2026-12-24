@@ -201,22 +201,33 @@ type Status struct {
 // Age returns the time since the newest complete backup.
 func (s Status) Age() time.Duration { return time.Duration(s.AgeSeconds) * time.Second }
 
-// Pending returns the points of a machine, the oldest first, that have to be copied to another repository. They are the
-// ones that are newer than everything that it has of the machine: the others were already there, and its own retention
-// deleted them. The ones with a date in the future are not copied, because nobody knows if they are newer.
+// Pending returns the backups of a machine to copy, oldest first. Retention may have deleted anything older than
+// the newest complete copy. When times coincide, only the run identifies which backups arrived.
 func Pending(points, copied []Point) []Point {
+	if len(points) == 0 {
+		return nil
+	}
+
 	var newest time.Time
 
 	now := time.Now()
+	runs := make(map[string]struct{})
 
 	for _, point := range copied {
-		if point.UUID == points[0].UUID && point.Time.After(newest) && !isFuture(point.Time, now) {
+		if point.UUID != points[0].UUID || !point.Complete || point.Run == "" || isFuture(point.Time, now) {
+			continue
+		}
+
+		runs[point.Run] = struct{}{}
+		if point.Time.After(newest) {
 			newest = point.Time
 		}
 	}
 
 	return slices.DeleteFunc(slices.Clone(points), func(point Point) bool {
-		return !point.Complete || !point.Time.After(newest) || isFuture(point.Time, now)
+		_, present := runs[point.Run]
+
+		return present || !point.Complete || point.Time.Before(newest) || isFuture(point.Time, now)
 	})
 }
 

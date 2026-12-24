@@ -11,9 +11,12 @@ import (
 )
 
 const snapshotList = `[
-{"id":"s1","time":"2026-01-01T00:00:00Z","hostname":"h","tags":["virtkeep","vm=u1","name=web","run=r1","files=0"]},
-{"id":"s2","time":"2026-01-02T00:00:00Z","hostname":"h","tags":["virtkeep","vm=u1","name=web","run=r2","files=0"]},
-{"id":"s3","time":"2026-01-03T00:00:00Z","hostname":"h","tags":["virtkeep","vm=u2","name=db","run=r3","files=0"]}]`
+{"id":"s1","time":"2026-01-01T00:00:00Z","hostname":"h","tags":["virtkeep","vm=u1","name=web","run=r1","files=2"],
+ "summary":{"total_files_processed":2}},
+{"id":"s2","time":"2026-01-02T00:00:00Z","hostname":"h","tags":["virtkeep","vm=u1","name=web","run=r2","files=2"],
+ "summary":{"total_files_processed":2}},
+{"id":"s3","time":"2026-01-03T00:00:00Z","hostname":"h","tags":["virtkeep","vm=u2","name=db","run=r3","files=2"],
+ "summary":{"total_files_processed":2}}]`
 
 // assistant connects a client to a server whose repository is a program that prints a fixed list.
 func assistant(t *testing.T, script string) *mcp.ClientSession {

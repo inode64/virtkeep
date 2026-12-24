@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -192,6 +193,21 @@ func TestSnapshots(t *testing.T) {
 
 	if got := snapshots[1].Tag("run"); got != "2" {
 		t.Errorf("Tag(run) = %q, want 2", got)
+	}
+}
+
+func TestSnapshotNeedsMetadata(t *testing.T) {
+	t.Parallel()
+
+	for _, count := range []int{0, 1} {
+		var snapshot restic.Snapshot
+
+		snapshot.Tags = []string{"files=" + strconv.Itoa(count)}
+		snapshot.Summary.Total = count
+
+		if snapshot.Complete() || snapshot.Partial() {
+			t.Errorf("files=%d was trusted or marked for deletion", count)
+		}
 	}
 }
 

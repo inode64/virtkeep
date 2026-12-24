@@ -145,9 +145,12 @@ func (s Snapshot) Partial() bool {
 
 // Complete reports whether the snapshot contains the number of files announced in its tag.
 func (s Snapshot) Complete() bool {
+	// Even a machine with only empty disks has a manifest and a domain definition.
+	const minimumFiles = 2
+
 	expected, err := strconv.Atoi(s.Tag(FilesTag))
 
-	return err == nil && expected == s.Summary.Total
+	return err == nil && expected >= minimumFiles && expected == s.Summary.Total
 }
 
 // File is a regular file of a snapshot.

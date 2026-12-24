@@ -219,15 +219,24 @@ func TestPending(t *testing.T) {
 
 	points := samplePoints(t)
 	web, database := catalog.Select(points, webID), catalog.Select(points, databaseID)
+	sameTime := slices.Clone(web)
+	sameTime[1].Time = sameTime[0].Time
+	withoutRun := web[1]
+	withoutRun.Run = ""
 
 	cases := map[string]struct {
 		points, copied []catalog.Point
 		want           []string
 	}{
-		"nothing copied":       {web, nil, []string{"s1", "s3"}},
-		"another machine":      {database, web, []string{"s2"}},
-		"one is missing":       {web, web[:1], []string{"s3"}},
-		"deleted by retention": {web, web[1:2], nil},
+		"empty source":             {nil, web, nil},
+		"nothing copied":           {web, nil, []string{"s1", "s3"}},
+		"another machine":          {database, web, []string{"s2"}},
+		"one is missing":           {web, web[:1], []string{"s3"}},
+		"deleted by retention":     {web, web[1:2], nil},
+		"incomplete on secondary":  {web, web[2:], []string{"s1", "s3"}},
+		"no run on secondary":      {web, []catalog.Point{withoutRun}, []string{"s1", "s3"}},
+		"same time, different run": {sameTime, sameTime[:1], []string{"s3"}},
+		"both runs copied":         {sameTime, sameTime[:2], nil},
 	}
 
 	for name, test := range cases {
