@@ -93,6 +93,7 @@ virtkeep backup         # copia todas las VM de la lista
 virtkeep backup web     # copia solo esa
 virtkeep list           # VM del hipervisor y qué discos se pueden copiar
 virtkeep snapshots web  # copias que hay en el repositorio
+virtkeep inspect <id>   # consistencia obtenida, discos y omisiones de una copia
 virtkeep status         # última copia de cada VM; falla si alguna es más antigua que max_age
 virtkeep consolidate    # borra las copias que la retención no conserva; admite -dry-run
 virtkeep replicate      # copia a los repositorios secundarios lo que les falte
@@ -123,7 +124,11 @@ consultarlo al consolidar y podrá borrar copias antes de que lleguen al disco. 
 Con `machines` configurado, `doctor` y `status` avisan por stderr si falta alguna VM local, incluso apagada.
 Usa `exclude_machines: [laboratorio]` para silenciar ese aviso. La selección de copias se mantiene.
 
-`list`, `snapshots` y `status` admiten `-json`. Solo necesitan libvirt `doctor`, `backup`, `list`, `restore -define` y
+`inspect` acepta un ID o un prefijo único de al menos ocho caracteres y admite `-secondary`. La consulta MCP
+`inspect_snapshot` devuelve el mismo detalle. Los tamaños JSON se expresan en bytes.
+
+`list`, `snapshots`, `inspect` y `status` admiten `-json`.
+Solo necesitan libvirt `doctor`, `backup`, `list`, `restore -define` y
 la consulta `list_machines` de MCP. Las VM de la configuración son las del propio hipervisor:
 en otra máquina se usa un fichero sin `machines`, y `consolidate`, `replicate`, `verify` y `status` se aplican a todas
 las del repositorio.

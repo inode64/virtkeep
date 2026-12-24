@@ -104,7 +104,7 @@ func TestAssistantQueries(t *testing.T) {
 		}
 	}
 
-	if !slices.Equal(names, []string{toolStatus, toolMachines, toolSnapshots}) {
+	if !slices.Equal(names, []string{toolStatus, toolInspect, toolMachines, toolSnapshots}) {
 		t.Errorf("tools = %q", names)
 	}
 

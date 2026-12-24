@@ -93,7 +93,7 @@ func TestMachineList(t *testing.T) {
 		t.Errorf("listed %+v", got)
 	}
 
-	machine.requireAssistant(binary, path, off)
+	machine.requireAssistant(binary, path, "list_machines", nil, `"name":"`+off+`"`)
 
 	table := machine.command(binary, "list", "-config", path)
 	if !strings.Contains(table, "MACHINE") || !strings.Contains(table, "64MiB") {
@@ -211,8 +211,8 @@ func (l *lab) requireStatus(binary, path string, states ...catalog.State) []cata
 	return statuses
 }
 
-// requireAssistant asks for the machines as an assistant does, through the standard input of the program.
-func (l *lab) requireAssistant(binary, path, machine string) {
+// requireAssistant asks for data as an assistant does, through the standard input of the program.
+func (l *lab) requireAssistant(binary, path, tool string, arguments any, want string) {
 	l.t.Helper()
 
 	var (
@@ -223,7 +223,7 @@ func (l *lab) requireAssistant(binary, path, machine string) {
 
 	program.Name, program.Version = "test", "1"
 	server.Command = l.process(binary, "mcp", "-config", path)
-	call.Name = "list_machines"
+	call.Name, call.Arguments = tool, arguments
 
 	session, err := mcp.NewClient(&program, nil).Connect(l.t.Context(), &server, nil)
 	check(l.t, err)
@@ -235,7 +235,7 @@ func (l *lab) requireAssistant(binary, path, machine string) {
 	content, err := json.Marshal(answer.StructuredContent)
 	check(l.t, err)
 
-	if answer.IsError || !strings.Contains(string(content), `"name":"`+machine+`"`) {
+	if answer.IsError || !strings.Contains(string(content), want) {
 		l.t.Errorf("the assistant received %s", content)
 	}
 }
@@ -318,4 +318,34 @@ func TestUnlistedMachine(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestInspectSnapshot(t *testing.T) {
+	t.Parallel()
+
+	machine := newConfiguredLab(t)
+	machine.configure()
+	snapshot := machine.backUp(kindFull)
+
+	text := machine.command(machine.binary, "inspect", configFlag, machine.file, snapshot[:catalog.MinIdentifier])
+	if !strings.Contains(text, "crash-consistent") || !strings.Contains(text, "vda") {
+		t.Errorf("inspect: %s", text)
+	}
+
+	var detail struct {
+		Snapshot string `json:"snapshot"`
+		Disks    []struct {
+			Name string `json:"name"`
+		} `json:"disks"`
+	}
+
+	output := machine.command(machine.binary, "inspect", configFlag, machine.file, "-json", snapshot)
+	check(t, json.Unmarshal([]byte(output), &detail))
+
+	if detail.Snapshot != snapshot || len(detail.Disks) == 0 || detail.Disks[0].Name != "vda" {
+		t.Errorf("inspect: %s", output)
+	}
+
+	machine.requireAssistant(machine.binary, machine.file, "inspect_snapshot",
+		map[string]string{"snapshot": snapshot}, `"consistency":"crash-consistent"`)
 }

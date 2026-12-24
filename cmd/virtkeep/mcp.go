@@ -13,6 +13,7 @@ import (
 
 const (
 	toolMachines  = "list_machines"
+	toolInspect   = "inspect_snapshot"
 	toolSnapshots = "list_snapshots"
 	toolStatus    = "get_status"
 
@@ -39,6 +40,10 @@ func mcpCommand(ctx context.Context, arguments []string, _, stderr io.Writer) er
 }
 
 type noInput struct{}
+
+type inspectInput struct {
+	Snapshot string `json:"snapshot" jsonschema:"ID or unique prefix of a complete snapshot (at least eight characters)"`
+}
 
 type snapshotsInput struct {
 	Machines []string `json:"machines,omitempty" jsonschema:"names of the machines; all of them when it is empty"`
@@ -73,6 +78,11 @@ func (s *settings) mcpServer() *mcp.Server {
 			}
 
 			return map[string]any{"total": total, "snapshots": points[max(0, total-limit):]}, err
+		})
+
+	addQuery(server, toolInspect, "Read the consistency, disks and omissions recorded in a complete snapshot.",
+		func(ctx context.Context, input inspectInput) (any, error) {
+			return s.inspect(ctx, input.Snapshot)
 		})
 
 	addQuery(server, toolStatus, "Tell for each machine when its last complete backup was made. The state is \"ok\", "+
