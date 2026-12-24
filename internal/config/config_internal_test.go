@@ -36,6 +36,7 @@ func TestExampleIsValid(t *testing.T) {
 	want := Backup{
 		Directory: "/var/lib/virtkeep", RegionSize: 4 << 20, ScratchReserve: 1 << 30, Timeout: 24 * time.Hour,
 		MaxAge: 26 * time.Hour, Freeze: job.FreezeTry, Staging: job.StagingAuto, StagingLimit: 16 << 30,
+		Parallel: 1, ParallelFull: 1,
 	}
 	if got.Backup != want {
 		t.Errorf("the backup section was read as %+v", got.Backup)
@@ -172,6 +173,7 @@ func TestEnviron(t *testing.T) {
 	}
 
 	configured := Restic{
+		UploadLimit: 0, DownloadLimit: 0,
 		Environment: map[string]string{"RESTIC_CACHE_DIR": "/cache"},
 		Command:     "", Repository: "/new", PasswordFile: "", PasswordCommand: "pass show x",
 	}

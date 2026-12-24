@@ -159,7 +159,7 @@ func TestPrecedence(t *testing.T) {
 	}
 }
 
-// TestReport checks that a check hears about a backup that cannot even start, and that it receives the reason.
+// TestReport checks that each check hears about a backup that cannot even start, and that it receives the reason.
 func TestReport(t *testing.T) {
 	t.Parallel()
 
@@ -174,7 +174,8 @@ func TestReport(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	path := configure(t, "machines: [{name: web, healthchecks: '"+server.URL+"/ping/key'}]")
+	path := configure(t, "backup: {parallel: 2}\nmachines: [{name: web, healthchecks: '"+server.URL+
+		"/ping/web'}, {name: db, healthchecks: '"+server.URL+"/ping/db'}]")
 
 	var stderr bytes.Buffer
 
@@ -183,10 +184,18 @@ func TestReport(t *testing.T) {
 		t.Errorf("exit code = %d", code)
 	}
 
-	start, end := <-received, <-received
-	if start != "/ping/key/start " || !strings.HasPrefix(end, "/ping/key/fail ") ||
-		!strings.Contains(end, "connect to libvirt") || strings.Contains(stderr.String(), "/ping/key") {
-		t.Errorf("received %q and %q; stderr:\n%s", start, end, &stderr)
+	reports := []string{<-received, <-received}
+	slices.Sort(reports)
+
+	for index, machine := range []string{"db", "web"} {
+		if !strings.HasPrefix(reports[index], "/ping/"+machine+"/fail ") ||
+			!strings.Contains(reports[index], "connect to libvirt") {
+			t.Errorf("the check of %s received %q", machine, reports[index])
+		}
+	}
+
+	if strings.Contains(stderr.String(), "/ping/") || !strings.HasSuffix(stderr.String(), "up: web, db\n") {
+		t.Errorf("stderr:\n%s", &stderr)
 	}
 }
 

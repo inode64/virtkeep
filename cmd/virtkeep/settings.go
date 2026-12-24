@@ -61,6 +61,7 @@ func defaults() *config.Config {
 	return &config.Config{
 		Restic: config.Restic{
 			Environment: nil, Command: "restic", Repository: "", PasswordFile: "", PasswordCommand: "",
+			UploadLimit: 0, DownloadLimit: 0,
 		},
 		Libvirt: config.Libvirt{
 			URI: uri, Socket: filepath.Join(runtime, "libvirt", "virtqemud-sock"), TPMDirectory: tpm,
@@ -69,7 +70,7 @@ func defaults() *config.Config {
 		Backup: config.Backup{
 			Directory: state, RegionSize: config.Size(region.DefaultSize), ScratchReserve: defaultReserve,
 			Timeout: defaultTimeout, MaxAge: defaultMaxAge, Freeze: job.FreezeTry,
-			Staging: job.StagingAuto, StagingLimit: defaultStaging,
+			Staging: job.StagingAuto, StagingLimit: defaultStaging, Parallel: 1, ParallelFull: 1,
 		},
 	}
 }
@@ -114,6 +115,14 @@ func (s *settings) addBackup() {
 		"with auto, do not copy more than this `size`")
 	s.flags.DurationVar(&s.Backup.Timeout, "timeout", s.Backup.Timeout,
 		"abandon the backup of a machine after this `time`")
+	s.flags.IntVar(
+		&s.Backup.Parallel,
+		"parallel",
+		s.Backup.Parallel,
+		"back up this `number` of machines at the same time",
+	)
+	s.flags.IntVar(&s.Backup.ParallelFull, "parallel-full", s.Backup.ParallelFull,
+		"make this `number` of full backups at the same time")
 }
 
 // parse reads the options twice: the first time they say which file to read, and the second one they replace what the
@@ -183,5 +192,8 @@ func (s *settings) needArguments(count int) error {
 }
 
 func (s *settings) repository() *restic.Repository {
-	return restic.New(s.Restic.Command, s.Restic.Environ(os.Environ()))
+	repository := restic.New(s.Restic.Command, s.Restic.Environ(os.Environ()))
+	repository.Limit(uint64(s.Restic.UploadLimit), uint64(s.Restic.DownloadLimit))
+
+	return repository
 }

@@ -55,6 +55,9 @@ type Restic struct {
 	Repository      string            `yaml:"repository"`
 	PasswordFile    string            `yaml:"password_file"`
 	PasswordCommand string            `yaml:"password_command"`
+	// UploadLimit and DownloadLimit are bytes per second for each process. Zero means that there is no limit.
+	UploadLimit   Size `yaml:"upload_limit"`
+	DownloadLimit Size `yaml:"download_limit"`
 }
 
 // Libvirt selects the daemon.
@@ -78,6 +81,9 @@ type Backup struct {
 	Timeout        time.Duration `yaml:"timeout"`
 	// MaxAge is the time after which a machine without a new backup is reported.
 	MaxAge time.Duration `yaml:"max_age"`
+	// Parallel is how many machines are backed up at the same time, and ParallelFull how many of them can be read whole.
+	Parallel     int `yaml:"parallel"`
+	ParallelFull int `yaml:"parallel_full"`
 }
 
 // Machine is a virtual machine to back up.
@@ -249,6 +255,10 @@ func (b Backup) Validate() error {
 
 	if b.Timeout <= 0 {
 		return fmt.Errorf("%w: the timeout must be positive", errInvalid)
+	}
+
+	if b.Parallel < 1 || b.ParallelFull < 1 {
+		return fmt.Errorf("%w: at least one backup has to run at the same time", errInvalid)
 	}
 
 	if b.MaxAge <= 0 {

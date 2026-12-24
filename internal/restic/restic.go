@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -25,6 +26,7 @@ const (
 	interruptGrace = 30 * time.Second
 	maxLine        = 16 << 20
 	maxDiagnostic  = 4 << 10
+	decimal        = 10
 )
 
 var (
@@ -38,11 +40,25 @@ var (
 type Repository struct {
 	binary      string
 	environment []string
+	// options go before the arguments of every command.
+	options []string
 }
 
 // New returns a repository. The environment must contain the restic variables, such as RESTIC_REPOSITORY.
 func New(binary string, environment []string) *Repository {
-	return &Repository{binary: binary, environment: environment}
+	return &Repository{binary: binary, environment: environment, options: nil}
+}
+
+// Limit sets the largest number of bytes per second that each process of restic sends and receives. Zero means that
+// there is no limit.
+func (r *Repository) Limit(upload, download uint64) {
+	const kibibyte = 1024
+
+	for option, limit := range map[string]uint64{"--limit-upload": upload, "--limit-download": download} {
+		if limit != 0 {
+			r.options = append(r.options, option, strconv.FormatUint(max(1, limit/kibibyte), decimal))
+		}
+	}
 }
 
 // BackupRequest describes a new snapshot.
@@ -232,7 +248,7 @@ func (r *Repository) command(ctx context.Context, arguments ...string) (*exec.Cm
 	stderr := &tail{}
 
 	//nolint:gosec // The administrator chooses the binary, and no shell interprets the arguments.
-	command := exec.CommandContext(ctx, r.binary, arguments...)
+	command := exec.CommandContext(ctx, r.binary, slices.Concat(r.options, arguments)...)
 	command.Env = r.environment
 	command.Stderr = stderr
 	command.Cancel = func() error { return interrupt(command) }

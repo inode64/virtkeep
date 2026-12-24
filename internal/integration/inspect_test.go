@@ -48,7 +48,10 @@ func (l *lab) defineOff() (string, string) {
 <disk type='file' device='disk'><driver name='qemu' type='qcow2'/><source file='%s'/><target dev='vda'/></disk>
 </devices></domain>`, name, image), 0o600))
 	l.command("virsh", "define", definition)
-	l.t.Cleanup(func() { l.command("virsh", "undefine", name) })
+	l.t.Cleanup(func() {
+		l.command("sh", "-c", "virsh destroy "+name+" || true")
+		l.command("virsh", "undefine", name, "--checkpoints-metadata")
+	})
 
 	return name, image
 }

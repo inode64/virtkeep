@@ -15,6 +15,9 @@ restic:
     RESTIC_CACHE_DIR: /var/cache/virtkeep
     # RESTIC_REST_USERNAME: web01
     # RESTIC_REST_PASSWORD: secret
+  # Bytes per second that each process of restic can send and receive. There is no limit by default.
+  # upload_limit: 50MiB
+  # download_limit: 50MiB
   command: restic
 
 libvirt:
@@ -33,7 +36,11 @@ backup:
   # machine: "never", "always", or "auto", which does it when they fit in the limit and in the free space.
   staging: auto
   staging_limit: 16GiB
-  # Time limit for each machine.
+  # How many machines are backed up at the same time, and how many of them can be read whole. After a power failure
+  # every machine needs a full backup.
+  parallel: 1
+  parallel_full: 1
+  # Time limit for each machine, without the time that it waits for the others.
   timeout: 24h
   # Whether the QEMU agent of the guest stops the file systems at the instant of the backup, usually for less than a
   # second: "never", "try", or "require", which fails if the guest cannot do it.

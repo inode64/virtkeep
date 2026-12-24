@@ -10,6 +10,7 @@ import (
 	"os"
 	"runtime/debug"
 	"strings"
+	"sync"
 	"uuid"
 
 	"github.com/inode64/virtkeep/internal/config"
@@ -22,10 +23,7 @@ import (
 
 const restoreArguments = 2
 
-var (
-	errTimeout  = errors.New("the backup took longer than the configured limit")
-	errMachines = errors.New("these machines were not backed up")
-)
+var errMachines = errors.New("these machines were not backed up")
 
 func versionCommand(stdout io.Writer) error {
 	return write(stdout, "virtkeep %s\n", buildVersion())
@@ -62,52 +60,79 @@ func backupCommand(ctx context.Context, arguments []string, stdout, stderr io.Wr
 		return fmt.Errorf("%w: name a machine, or list them in the configuration file", errUsage)
 	}
 
+	stdout, stderr = newLockedWriter(stdout), newLockedWriter(stderr)
+
+	// One machine that fails must not leave the others without a backup.
+	failures := make([]error, len(machines))
+	slots := job.NewSlots(values.Backup.Parallel, values.Backup.ParallelFull)
+
+	var wait sync.WaitGroup
+
+	for index, machine := range machines {
+		wait.Go(func() { failures[index] = values.backUp(ctx, machine, slots, stdout, stderr) })
+	}
+
+	wait.Wait()
+
+	return values.summarize(ctx, machines, failures)
+}
+
+// lockedWriter is shared by the backups that run at the same time.
+type lockedWriter struct {
+	io.Writer
+
+	mutex sync.Mutex
+}
+
+func newLockedWriter(output io.Writer) *lockedWriter {
+	return &lockedWriter{Writer: output, mutex: sync.Mutex{}}
+}
+
+func (w *lockedWriter) Write(data []byte) (int, error) {
+	w.mutex.Lock()
+	defer w.mutex.Unlock()
+
+	return w.Writer.Write(data) //nolint:wrapcheck // It only adds the lock.
+}
+
+func (s *settings) summarize(ctx context.Context, machines []config.Machine, failures []error) error {
 	var (
 		names  []string
 		failed []failure
 	)
 
-	// One machine that fails must not leave the others without a backup.
-	for _, machine := range machines {
-		result, runErr := values.backUp(ctx, machine, stderr)
-		if runErr != nil {
-			names = append(names, machine.Name)
-			failed = append(failed, failure{machine: machine.Name, err: runErr})
-
-			continue
+	for index, err := range failures {
+		if err != nil {
+			names = append(names, machines[index].Name)
+			failed = append(failed, failure{machine: machines[index].Name, err: err})
 		}
-
-		kind := "incremental"
-		if result.Full {
-			kind = "full"
-		}
-
-		err = errors.Join(err, write(stdout, "%s %s %s read=%d files=%d\n",
-			machine.Name, result.SnapshotID, kind, result.Read, result.Files))
 	}
 
-	if len(failed) != 0 {
-		err = errors.Join(err, fmt.Errorf("%w: %s", errMachines, strings.Join(names, ", ")),
-			values.warnFailures(ctx, failed))
+	if len(failed) == 0 {
+		return nil
 	}
 
-	return err
+	return errors.Join(fmt.Errorf("%w: %s", errMachines, strings.Join(names, ", ")), s.warnFailures(ctx, failed))
 }
 
-// backUp copies a machine and reports it to its check. A check that does not hear about a good backup will raise an
-// alarm, so that is a failure too.
-func (s *settings) backUp(ctx context.Context, machine config.Machine, stderr io.Writer) (job.Result, error) {
+// backUp makes the backup of a machine and reports it to its check.
+func (s *settings) backUp(
+	ctx context.Context, machine config.Machine, slots *job.Slots, stdout, stderr io.Writer,
+) error {
 	check := healthchecks.New(machine.Healthchecks, post.Sender{Transport: nil})
 	run := uuid.New()
 	base := slog.New(slog.NewTextHandler(io.MultiWriter(stderr, check), nil))
 	logger := base.With("domain", machine.Name, "run", run)
 
-	err := check.Start(ctx)
-	if err != nil {
-		logger.WarnContext(ctx, "Healthchecks does not know that the backup has started", "error", err)
-	}
-
-	result, err := s.runBackup(ctx, machine, run, base)
+	result, err := s.runBackup(ctx, slots, base, job.Request{
+		Machine: machine.Name, Exclude: machine.Exclude, Run: run, Freeze: cmp.Or(machine.Freeze, s.Backup.Freeze),
+		Started: func(ctx context.Context) {
+			startErr := check.Start(ctx)
+			if startErr != nil {
+				logger.WarnContext(ctx, "Healthchecks does not know that the backup has started", "error", startErr)
+			}
+		},
+	})
 
 	// The report is needed most when the program is being stopped.
 	ctx = context.WithoutCancel(ctx)
@@ -132,12 +157,22 @@ func (s *settings) backUp(ctx context.Context, machine config.Machine, stderr io
 		logger.ErrorContext(ctx, "Healthchecks does not know the result", "error", reportErr)
 	}
 
-	return result, errors.Join(err, reportErr)
+	if err != nil {
+		return errors.Join(err, reportErr)
+	}
+
+	kind := "incremental"
+	if result.Full {
+		kind = "full"
+	}
+
+	return errors.Join(reportErr, write(stdout, "%s %s %s read=%d files=%d\n",
+		machine.Name, result.SnapshotID, kind, result.Read, result.Files))
 }
 
 // runBackup uses its own connection, so that a restart of libvirt only affects one machine.
 func (s *settings) runBackup(
-	ctx context.Context, machine config.Machine, run uuid.UUID, logger *slog.Logger,
+	ctx context.Context, slots *job.Slots, logger *slog.Logger, request job.Request,
 ) (job.Result, error) {
 	host, err := os.Hostname()
 	if err != nil {
@@ -159,15 +194,11 @@ func (s *settings) runBackup(
 		ScratchReserve: uint64(s.Backup.ScratchReserve),
 		Staging:        s.Backup.Staging,
 		StagingLimit:   uint64(s.Backup.StagingLimit),
+		Timeout:        s.Backup.Timeout,
+		Slots:          slots,
 	}
 
-	// Restic insists for a long time when a remote repository disappears.
-	ctx, cancel := context.WithTimeoutCause(ctx, s.Backup.Timeout, errTimeout)
-	defer cancel()
-
-	result, err := backup.Run(ctx, job.Request{
-		Machine: machine.Name, Exclude: machine.Exclude, Run: run, Freeze: cmp.Or(machine.Freeze, s.Backup.Freeze),
-	})
+	result, err := backup.Run(ctx, request)
 
 	err = errors.Join(err, client.Close())
 	if err != nil {

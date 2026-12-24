@@ -50,6 +50,25 @@ func request(t *testing.T, parent string) restic.BackupRequest {
 	return restic.BackupRequest{Directory: t.TempDir(), Host: "host", Parent: parent, Tags: []string{"files=6"}}
 }
 
+func TestLimit(t *testing.T) {
+	t.Parallel()
+
+	repository, arguments := fake(t, "", "")
+	repository.Limit(3<<20, 100)
+
+	err := repository.Forget(t.Context(), "id")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Restic measures in KiB.
+	got := strings.Join(arguments(), " ")
+	if !strings.Contains(got, "--limit-upload 3072") || !strings.Contains(got, "--limit-download 1 ") ||
+		!strings.HasSuffix(got, "forget id") {
+		t.Errorf("arguments: %s", got)
+	}
+}
+
 func TestBackupArguments(t *testing.T) {
 	t.Parallel()
 

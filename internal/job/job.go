@@ -19,6 +19,7 @@ var (
 	errForeignBackup = errors.New("another program is backing up the domain")
 	errOccupied      = errors.New("another operation is running on the domain")
 	errNoParent      = errors.New("no checkpoint has a usable snapshot")
+	errTimeout       = errors.New("the backup took longer than the configured limit")
 	errLayoutChanged = errors.New("a disk changed its size since the parent snapshot")
 )
 
@@ -55,7 +56,9 @@ type Backup struct {
 	Hypervisor Hypervisor
 	Repository Repository
 	Logger     *slog.Logger
-	Staging    Staging
+	// Slots is shared by all the backups of the program. Without it there is no limit.
+	Slots   *Slots
+	Staging Staging
 	// Directory holds the lock, the socket, the scratch files and the mount point of each domain.
 	Directory  string
 	Host       string
@@ -65,10 +68,16 @@ type Backup struct {
 	// ScratchReserve is the free space that the scratch files must leave. If the file system fills up, the writes of
 	// the virtual machine fail, so the backup is abandoned before that.
 	ScratchReserve uint64
+	// Timeout limits each backup, without the time that it waits for others. Restic insists for a long time when a
+	// remote repository disappears.
+	Timeout time.Duration
 }
 
 // Request selects what to back up.
 type Request struct {
+	// Started is called when the machine is about to be read, after waiting for other backups. It can be nil, and it is
+	// called again if an incremental backup turns out to be impossible.
+	Started func(ctx context.Context)
 	Machine string
 	Freeze  Freeze
 	// Exclude names the disks that are left out.
@@ -91,6 +100,12 @@ type Result struct {
 func (b *Backup) Run(ctx context.Context, request Request) (Result, error) {
 	labeled := *b
 	labeled.Logger = b.Logger.With("domain", request.Machine, "run", request.Run)
+
+	err := b.Slots.enter(ctx)
+	if err != nil {
+		return Result{}, err
+	}
+	defer b.Slots.leave()
 
 	return labeled.execute(ctx, request)
 }
@@ -121,7 +136,7 @@ func (b *Backup) execute(ctx context.Context, request Request) (Result, error) {
 		return Result{}, err
 	}
 
-	result, err := b.attempt(ctx, request, domain, space, base)
+	result, err := b.wait(ctx, request, domain, space, base)
 	if base == nil || !needsFull(err) {
 		return result, err
 	}
@@ -137,7 +152,29 @@ func (b *Backup) execute(ctx context.Context, request Request) (Result, error) {
 		return Result{}, fmt.Errorf("discard the unusable checkpoint: %w", err)
 	}
 
-	return b.attempt(ctx, request, domain, space, nil)
+	return b.wait(ctx, request, domain, space, nil)
+}
+
+// wait makes the backup when it is the turn of the machine.
+func (b *Backup) wait(
+	ctx context.Context, request Request, domain hypervisor.Domain, space *workspace, base *parent,
+) (Result, error) {
+	if base == nil {
+		err := b.Slots.enterFull(ctx)
+		if err != nil {
+			return Result{}, err
+		}
+		defer b.Slots.leaveFull()
+	}
+
+	if request.Started != nil {
+		request.Started(ctx)
+	}
+
+	ctx, cancel := context.WithTimeoutCause(ctx, b.Timeout, errTimeout)
+	defer cancel()
+
+	return b.attempt(ctx, request, domain, space, base)
 }
 
 func needsFull(err error) bool {

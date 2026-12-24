@@ -113,6 +113,10 @@ Un FULL relee el disco, pero Restic deduplica lo que ya estaba guardado: cuesta 
 del hipervisor necesitan un FULL a la vez, y por eso el límite de FULL simultáneos es independiente del de
 incrementales.
 
+Los límites son `parallel` y `parallel_full`, los dos 1 por defecto, y valen dentro de una ejecución de `virtkeep
+backup`. Una VM que espera su turno para un FULL deja su sitio a las demás. El tiempo de espera no cuenta para `timeout`,
+y Healthchecks recibe el inicio cuando la lectura va a empezar.
+
 **Contraste periódico.** Una región mal capturada se heredaría en todos los snapshots siguientes. Una lectura completa
 periódica, configurable, detecta esas diferencias y las corrige. Debe avisar si encuentra una región distinta que el
 bitmap no había marcado.
