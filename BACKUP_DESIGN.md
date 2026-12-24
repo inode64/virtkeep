@@ -82,8 +82,8 @@ El bitmap indica cuánto hay que leer **antes** de empezar, así que el modo por
 Con `always` la copia falla si no hay espacio, y con `never` siempre se lee bajo demanda.
 
 - El fichero de staging se borra nada más abrirlo: desaparece con el proceso aunque lo maten, y no hay nada que limpiar.
-- El job de libvirt se cierra una sola vez, al terminar de leer. Durante la subida otro programa puede haber iniciado el
-  suyo, por ejemplo una migración, y `DomainAbortJob` lo cancelaría.
+- El job de libvirt se cierra al terminar de leer, y solo si su socket es el de virtkeep. Otro programa puede iniciar el
+  suyo en ese instante, por ejemplo una migración, y `DomainAbortJob` lo cancelaría.
 - El checkpoint nuevo sigue sin confirmar hasta que el snapshot está verificado: si la subida falla, sus cambios se
   fusionan con el anterior, como siempre.
 
@@ -152,6 +152,9 @@ pasó, sin guardar nada más. Al empezar, con la VM bloqueada:
 | Cualquiera | El repositorio no responde | No tocar nada y terminar con error |
 
 Este es también el camino normal: no hay un modo de recuperación aparte.
+
+Una VM puede esperar horas a que le llegue el turno. Sus discos se vuelven a leer justo antes de empezar: si entretanto
+se ha conectado otro, entra en la copia, que entonces es un FULL.
 
 Si la verificación rechaza un snapshot, borrar primero el checkpoint nuevo y después el snapshot, para que una
 interrupción entre ambos no lo dé por bueno.

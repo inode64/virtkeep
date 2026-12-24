@@ -34,7 +34,7 @@ func (h *occupiedHypervisor) Busy(context.Context, hypervisor.Domain) (bool, err
 	return h.jobs != 0, nil
 }
 
-func (h *occupiedHypervisor) EndBackup(context.Context, hypervisor.Domain) error {
+func (h *occupiedHypervisor) EndBackup(context.Context, hypervisor.Domain, string) error {
 	h.jobs--
 	h.ready = time.Now().Add(startingTime)
 

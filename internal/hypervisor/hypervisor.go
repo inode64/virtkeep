@@ -208,9 +208,10 @@ func (c *Client) Busy(ctx context.Context, domain Domain) (bool, error) {
 	return libvirt.DomainJobType(kind) != libvirt.DomainJobNone, nil
 }
 
-// EndBackup stops the export and removes the scratch files. The checkpoint is kept.
-func (c *Client) EndBackup(ctx context.Context, domain Domain) error {
-	socket, err := c.ActiveBackup(ctx, domain)
+// EndBackup stops the export in that socket and removes the scratch files. The checkpoint is kept, and so is the backup
+// of another program, which can begin as soon as this one ends.
+func (c *Client) EndBackup(ctx context.Context, domain Domain, socket string) error {
+	active, err := c.ActiveBackup(ctx, domain)
 	if err != nil {
 		return err
 	}
@@ -221,7 +222,7 @@ func (c *Client) EndBackup(ctx context.Context, domain Domain) error {
 	// Libvirt answers before QEMU has closed the export, and until then the domain rejects another backup. The order is
 	// repeated because a killed run can have left another job waiting for its turn, which begins as soon as this one
 	// ends and looks the same. The order fails when the job has just ended on its own.
-	for active := socket; active != "" && active == socket; {
+	for active == socket {
 		abortErr := c.connection.DomainAbortJob(domain.handle)
 
 		select {

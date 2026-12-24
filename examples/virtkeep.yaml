@@ -62,7 +62,7 @@ backup:
   # which starts it in pause, without running anything, and turns it off after the backup. Meanwhile it uses its memory
   # and its networks, and whoever wants to use it has to resume it instead of starting it.
   powered_off: fail
-  # Changing it makes the next backup of every machine a full one.
+  # Between 64KiB and 32MiB. Changing it makes the next backup of every machine a full one.
   region_size: 4MiB
   # "virtkeep status" fails when the last backup of a machine is older than this.
   max_age: 26h

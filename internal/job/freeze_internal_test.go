@@ -83,7 +83,7 @@ func (h *freezingHypervisor) BeginBackup(
 	return h.begin
 }
 
-func (h *freezingHypervisor) EndBackup(context.Context, hypervisor.Domain) error {
+func (h *freezingHypervisor) EndBackup(context.Context, hypervisor.Domain, string) error {
 	h.calls += "end "
 
 	return nil

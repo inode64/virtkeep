@@ -85,8 +85,12 @@ func TestRun(t *testing.T) {
 			arguments: []string{backupName, configOption, empty}, code: exitUsage,
 		},
 		{
-			name: "bad region", stdout: "", stderr: "at least 64KiB",
+			name: "bad region", stdout: "", stderr: "between 64KiB and 32MiB",
 			arguments: []string{backupName, configOption, empty, "-region-size", "4", "vm"}, code: exitUsage,
+		},
+		{
+			name: "region larger than a read", stdout: "", stderr: "between 64KiB and 32MiB",
+			arguments: []string{backupName, configOption, empty, "-region-size", "33MiB", "vm"}, code: exitUsage,
 		},
 		{
 			name: "no file", stdout: "", stderr: missingFile,

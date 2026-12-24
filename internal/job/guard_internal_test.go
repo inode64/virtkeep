@@ -3,6 +3,7 @@ package job
 import (
 	"context"
 	"errors"
+	"os"
 	"testing"
 	"testing/synctest"
 
@@ -15,10 +16,23 @@ type closingHypervisor struct {
 	closed int
 }
 
-func (h *closingHypervisor) EndBackup(ctx context.Context, _ hypervisor.Domain) error {
+func (h *closingHypervisor) EndBackup(ctx context.Context, _ hypervisor.Domain, _ string) error {
 	h.closed++
 
 	return ctx.Err() //nolint:wrapcheck // It only proves that the context is still valid.
+}
+
+func scratchSpace(t *testing.T) *workspace {
+	t.Helper()
+
+	space := &workspace{path: t.TempDir(), lock: nil}
+
+	err := os.Mkdir(space.scratch(), privateMode)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return space
 }
 
 func TestGuard(t *testing.T) {
@@ -39,7 +53,7 @@ func TestGuard(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			directory := t.TempDir()
+			space := scratchSpace(t)
 
 			synctest.Test(t, func(t *testing.T) {
 				backup, _ := testBackup(nil, nil)
@@ -49,7 +63,7 @@ func TestGuard(t *testing.T) {
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
 
-				guarded, release := backup.guard(ctx, testDomain(testDisk), directory)
+				guarded, release := backup.guard(ctx, testDomain(testDisk), space)
 
 				if test.cancel {
 					cancel()

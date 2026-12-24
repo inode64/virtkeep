@@ -20,7 +20,7 @@ var ErrSpace = errors.New("not enough free space in the working directory")
 // at once: restic can need a while to stop, and the scratch files grow until the job is closed. The caller must call
 // the returned function before it closes the job itself.
 func (b *Backup) guard(
-	ctx context.Context, domain hypervisor.Domain, scratch string,
+	ctx context.Context, domain hypervisor.Domain, space *workspace,
 ) (context.Context, func()) {
 	guarded, cancel := context.WithCancelCause(ctx)
 	watched := make(chan struct{})
@@ -29,13 +29,13 @@ func (b *Backup) guard(
 	go func() {
 		defer close(watched)
 
-		b.watchScratch(guarded, scratch, cancel)
+		b.watchScratch(guarded, space.scratch(), cancel)
 	}()
 
 	stop := context.AfterFunc(guarded, func() {
 		defer close(closed)
 
-		err := b.Hypervisor.EndBackup(context.WithoutCancel(ctx), domain)
+		err := b.Hypervisor.EndBackup(context.WithoutCancel(ctx), domain, space.socket())
 		if err != nil {
 			b.Logger.ErrorContext(ctx, "could not close the backup job", "error", err)
 		}

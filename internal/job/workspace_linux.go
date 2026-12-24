@@ -126,11 +126,24 @@ func (w *workspace) scratch() string { return filepath.Join(w.path, "scratch") }
 
 func (w *workspace) tree() string { return filepath.Join(w.path, restic.Root) }
 
-// removeSocket deletes the socket of a killed QEMU process, which would block the new one.
-func (w *workspace) removeSocket() error {
-	err := os.Remove(w.socket())
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("remove the old socket: %w", err)
+// clean deletes the files of a killed QEMU process or of a computer that lost its power: libvirt does not replace the
+// scratch files, and the socket would block the new one.
+func (w *workspace) clean() error {
+	scratch, err := os.ReadDir(w.scratch())
+	if err != nil {
+		return fmt.Errorf("look for old scratch files: %w", err)
+	}
+
+	old := []string{w.socket()}
+	for _, entry := range scratch {
+		old = append(old, filepath.Join(w.scratch(), entry.Name()))
+	}
+
+	for _, path := range old {
+		err = os.Remove(path)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("remove an old file: %w", err)
+		}
 	}
 
 	return nil

@@ -19,7 +19,12 @@ const (
 	bitmapContext     string = "qemu:dirty-bitmap:"
 	// QEMU answers long queries in parts, so a larger query would not save round trips.
 	maxQuery uint32 = 1 << 30
+	// The longest answer of QEMU to a query: the number of the context and 131072 ranges of 8 bytes.
+	maxAnswer int = 4 + 131072*8
 )
+
+// MaxRead is the largest amount that QEMU serves in a read.
+const MaxRead = 32 << 20
 
 var (
 	// ErrNoBitmap reports that the server does not offer the requested dirty bitmap.
@@ -64,7 +69,7 @@ func Open(ctx context.Context, socket, export, bitmap string) (*Source, error) {
 
 	var dialer nbd.Dialer
 
-	conn, err := dialer.Dial(ctx, uri)
+	conn, err := dialer.Dial(ctx, uri, nbd.WithBuffer(make([]byte, maxAnswer)))
 	if err != nil {
 		return nil, fmt.Errorf("connect to the NBD server: %w", err)
 	}

@@ -16,6 +16,7 @@ import (
 
 	"go.yaml.in/yaml/v4"
 
+	"github.com/inode64/virtkeep/internal/capture"
 	"github.com/inode64/virtkeep/internal/healthchecks"
 	"github.com/inode64/virtkeep/internal/job"
 	"github.com/inode64/virtkeep/internal/notify"
@@ -361,8 +362,9 @@ func (r Restic) validate() error {
 
 // Validate checks the values that the command line can also set.
 func (b Backup) Validate() error {
-	if b.RegionSize < minRegionSize {
-		return fmt.Errorf("%w: the region size must be at least %s", errInvalid, minRegionSize)
+	if b.RegionSize < minRegionSize || b.RegionSize > capture.MaxRead {
+		return fmt.Errorf("%w: the region size must be between %s and %s", errInvalid, minRegionSize,
+			Size(capture.MaxRead))
 	}
 
 	if b.Timeout <= 0 {

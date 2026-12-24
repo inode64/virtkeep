@@ -51,7 +51,7 @@ type plan struct {
 // store reads the exported disks, ends the backup job and verifies the resulting snapshot. When it fails, the result
 // only identifies the snapshot to remove, if there is one.
 func (b *Backup) store(ctx context.Context, request storeRequest) (Result, error) {
-	guarded, release := b.guard(ctx, request.domain, request.space.scratch())
+	guarded, release := b.guard(ctx, request.domain, request.space)
 
 	sources, err := openSources(guarded, request)
 
@@ -78,8 +78,7 @@ func (b *Backup) store(ctx context.Context, request storeRequest) (Result, error
 	closeSources(ctx, sources, b.Logger)
 	release()
 
-	// Another program can start its own job at any moment after this one, so it is ended only once.
-	err = errors.Join(err, b.Hypervisor.EndBackup(context.WithoutCancel(ctx), request.domain))
+	err = errors.Join(err, b.Hypervisor.EndBackup(context.WithoutCancel(ctx), request.domain, request.space.socket()))
 	if staged == nil {
 		return result, err
 	}

@@ -100,7 +100,7 @@ func (b *Backup) begin(
 
 	if thawErr != nil {
 		cleanup := context.WithoutCancel(ctx)
-		err = errors.Join(thawErr, b.Hypervisor.EndBackup(cleanup, domain))
+		err = errors.Join(thawErr, b.Hypervisor.EndBackup(cleanup, domain, request.Socket))
 		b.rollback(cleanup, domain, request.Checkpoint, "")
 
 		return "", err

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"slices"
 	"time"
 	"uuid"
 
@@ -20,7 +21,8 @@ var (
 	errOccupied      = errors.New("another operation is running on the domain")
 	errNoParent      = errors.New("no checkpoint has a usable snapshot")
 	errTimeout       = errors.New("the backup took longer than the configured limit")
-	errLayoutChanged = errors.New("a disk changed its size since the parent snapshot")
+	errLayoutChanged = errors.New("the disks changed since the parent snapshot")
+	errReplaced      = errors.New("the name belongs to another machine now")
 )
 
 const (
@@ -37,7 +39,7 @@ type Hypervisor interface {
 	ActiveBackup(ctx context.Context, domain hypervisor.Domain) (string, error)
 	BeginBackup(ctx context.Context, domain hypervisor.Domain, request hypervisor.BackupRequest) error
 	Busy(ctx context.Context, domain hypervisor.Domain) (bool, error)
-	EndBackup(ctx context.Context, domain hypervisor.Domain) error
+	EndBackup(ctx context.Context, domain hypervisor.Domain, socket string) error
 	Checkpoints(ctx context.Context, domain hypervisor.Domain) ([]string, error)
 	DeleteCheckpoint(ctx context.Context, domain hypervisor.Domain, name string) error
 	DiscardCheckpoint(ctx context.Context, domain hypervisor.Domain, name string) error
@@ -258,7 +260,7 @@ func (b *Backup) endInterrupted(ctx context.Context, domain hypervisor.Domain, s
 		return false, fmt.Errorf("%w: %s", errForeignBackup, domain.Name)
 	}
 
-	err = b.Hypervisor.EndBackup(ctx, domain)
+	err = b.Hypervisor.EndBackup(ctx, domain, socket)
 	if err != nil {
 		return false, fmt.Errorf("end the interrupted backup: %w", err)
 	}
@@ -266,10 +268,35 @@ func (b *Backup) endInterrupted(ctx context.Context, domain hypervisor.Domain, s
 	return true, nil
 }
 
+// refresh describes the machine again, because its disks can change while it waits for its turn.
+func (b *Backup) refresh(
+	ctx context.Context, request Request, domain hypervisor.Domain, base *parent,
+) (hypervisor.Domain, error) {
+	current, err := b.Hypervisor.Domain(ctx, request.Machine, request.Exclude...)
+	if err != nil {
+		return current, fmt.Errorf("inspect the domain again: %w", err)
+	}
+
+	if current.UUID != domain.UUID {
+		return current, fmt.Errorf("%w: %s", errReplaced, request.Machine)
+	}
+
+	if base != nil && !slices.Equal(current.Disks, domain.Disks) {
+		return current, fmt.Errorf("%w: they are %q", errLayoutChanged, current.Disks)
+	}
+
+	return current, nil
+}
+
 // attempt makes one backup. If it fails, the changes recorded by the previous checkpoint are preserved.
 func (b *Backup) attempt(
 	ctx context.Context, request Request, domain hypervisor.Domain, space *workspace, base *parent,
 ) (Result, error) {
+	domain, err := b.refresh(ctx, request, domain, base)
+	if err != nil {
+		return Result{}, err
+	}
+
 	order := hypervisor.BackupRequest{
 		Socket:           space.socket(),
 		ScratchDirectory: space.scratch(),
@@ -281,7 +308,7 @@ func (b *Backup) attempt(
 		order.Incremental = base.checkpoint
 	}
 
-	err := errors.Join(space.removeSocket(), b.checkScratch(space.scratch()))
+	err = errors.Join(space.clean(), b.checkScratch(space.scratch()))
 	if err != nil {
 		return Result{}, err
 	}
