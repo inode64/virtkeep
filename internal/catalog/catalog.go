@@ -46,8 +46,8 @@ type Point struct {
 }
 
 const (
-	// Restic shows eight characters of the identifiers.
-	minIdentifier = 8
+	// MinIdentifier is the length of the short identifiers shown by Restic.
+	MinIdentifier = 8
 
 	// clockError is how much the clocks of two computers can differ.
 	clockError = time.Hour
@@ -127,8 +127,8 @@ func Select(points []Point, machines ...string) []Point {
 // one. Instead of a machine, the reference can be the start of the identifier of a snapshot.
 func Find(points []Point, reference string, before time.Time) (Point, error) {
 	selected := Select(points, reference)
-	if len(selected) == 0 && before.IsZero() && len(reference) >= minIdentifier {
-		return findSnapshot(points, reference)
+	if len(selected) == 0 && before.IsZero() {
+		return FindSnapshot(points, reference)
 	}
 
 	for _, point := range slices.Backward(selected) {
@@ -147,7 +147,12 @@ func Find(points []Point, reference string, before time.Time) (Point, error) {
 	return Point{}, fmt.Errorf("%w: %s", errNotFound, reference)
 }
 
-func findSnapshot(points []Point, start string) (Point, error) {
+// FindSnapshot requires a unique snapshot prefix, even if a machine has the same name.
+func FindSnapshot(points []Point, start string) (Point, error) {
+	if len(start) < MinIdentifier {
+		return Point{}, fmt.Errorf("%w: %s", errNotFound, start)
+	}
+
 	matches := slices.DeleteFunc(slices.Clone(points), func(point Point) bool {
 		return !strings.HasPrefix(point.Snapshot, start)
 	})

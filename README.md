@@ -92,7 +92,9 @@ virtkeep snapshots web  # copias que hay en el repositorio
 virtkeep status         # última copia de cada VM; falla si alguna es más antigua que max_age
 virtkeep consolidate    # borra las copias que la retención no conserva; admite -dry-run
 virtkeep replicate      # copia a los repositorios secundarios lo que les falte
-virtkeep verify         # comprueba el repositorio y la última copia de cada VM; con -restore, la restaura y la borra
+virtkeep verify         # comprueba el repositorio y la última copia completa de cada VM
+virtkeep verify -snapshot ID -restore  # prueba la restauración de una copia concreta y la borra del directorio temporal
+virtkeep verify -all    # comprueba todas las copias completas de las VM seleccionadas
 
 mkdir -p /mnt/web                            # directorio libre para el montaje
 virtkeep browse web /mnt/web                 # archivos de la última copia, hasta Ctrl+C

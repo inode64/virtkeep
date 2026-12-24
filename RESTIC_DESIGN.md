@@ -252,6 +252,12 @@ Reglas:
    hacen antes de reutilizar un snapshot como padre.
 3. Con `-restore`, una prueba de restauración (ver [`RECOVERY_DESIGN.md`](RECOVERY_DESIGN.md)).
 
+Con `-all` se revisan todas las copias completas de las VM seleccionadas, de la más reciente a la más antigua.
+Si falla una se continúa con las demás y la orden devuelve un error. Con `-snapshot ID` se elige una sola copia
+completa por su identificador o un prefijo único de al menos ocho caracteres en el repositorio elegido.
+Esta opción prescinde de la lista de VM de la configuración y es incompatible con nombres de VM y con `-all`.
+En ambos casos se mantiene la comprobación general del repositorio y se admite `-secondary`.
+
 Un problema no detiene las demás comprobaciones. Una VM configurada sin ninguna copia también es un fallo.
 
 `restic check` bloquea el repositorio en exclusiva: mientras lee, las copias esperan. Con muchos datos conviene leer una

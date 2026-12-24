@@ -96,7 +96,9 @@ Por eso tiene un límite de tiempo.
 
 ## 5. Prueba de restauración
 
-`virtkeep verify -restore` restaura la última copia de cada VM, una tras otra, en un directorio temporal:
+`virtkeep verify -restore` restaura la última copia completa de cada VM, una tras otra, en un directorio temporal.
+Con `-snapshot ID` se prueba una copia concreta y con `-all` se prueban todas las completas de las VM elegidas.
+Cada restauración libera el espacio antes de empezar la siguiente.
 
 - Hace lo mismo que `restore`: lee del repositorio todas las regiones, y Restic comprueba el hash de cada fragmento.
 - Antes mira que quepa, dejando libre la reserva del directorio de trabajo. Con `-directory` se elige otro.

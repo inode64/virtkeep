@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -26,5 +27,27 @@ func TestVerifyReportsEveryProblem(t *testing.T) {
 
 	if strings.Contains(output, "db: ") {
 		t.Errorf("it checked a machine that is not configured:\n%s", output)
+	}
+}
+
+func TestVerifyAllContinuesAfterDamage(t *testing.T) {
+	t.Parallel()
+
+	code, _, output := maintenance(t, config.Verify, "machines: [{name: web}]", "-all")
+	if code != exitFailure || !strings.Contains(output, "inspect the snapshot s2") ||
+		!strings.Contains(output, "inspect the snapshot s1") || strings.Contains(output, "inspect the snapshot s3") {
+		t.Errorf("code %d, expected both complete snapshots and no incomplete one:\n%s", code, output)
+	}
+}
+
+func TestVerifyRejectsInvalidSelectors(t *testing.T) {
+	t.Parallel()
+
+	for _, extra := range []string{"-all", webName, "-snapshot=1234"} {
+		err := verifyCommand(t.Context(), []string{configOption, configure(t, keepOne), "-snapshot", "12345678", extra},
+			t.Output(), t.Output())
+		if !errors.Is(err, errUsage) {
+			t.Errorf("with %s: %v, want a usage error", extra, err)
+		}
 	}
 }

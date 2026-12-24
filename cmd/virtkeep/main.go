@@ -27,7 +27,7 @@ const (
 Commands:
   backup [MACHINE...]              make a full or an incremental backup of each machine
   consolidate [MACHINE...]         delete the backups that the retention does not keep, and free their space
-  verify [MACHINE...]              look for errors in the repository and in the last backup of each machine
+  verify [MACHINE...]              check the repository and selected backups (the last of each machine by default)
   replicate [MACHINE...]           copy to the secondary repositories the backups that they do not have
   browse MACHINE DIRECTORY         show the files of the last backup of a machine, or of another one, until Ctrl+C
   restore SNAPSHOT DESTINATION     write a machine or some of its disks as new files

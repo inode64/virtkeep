@@ -15,6 +15,12 @@ import (
 	"github.com/inode64/virtkeep/internal/restic"
 )
 
+type verification struct {
+	snapshot string
+	all      bool
+	restore  bool
+}
+
 // verifyCommand looks for problems before somebody needs a backup. It only uses the repository, so any computer that
 // has access to it can do it.
 func verifyCommand(ctx context.Context, arguments []string, stdout, stderr io.Writer) error {
@@ -22,8 +28,29 @@ func verifyCommand(ctx context.Context, arguments []string, stdout, stderr io.Wr
 	values.addSecondary()
 	subset := values.flags.String("read", "",
 		"also read this `part` of the data of the repository, such as 5%, 10G or 1/7, which takes longer")
-	restore := values.flags.Bool("restore", false,
-		"also restore the last backup of each machine in a temporary directory, which needs room for its data")
+
+	var selection verification
+
+	values.flags.BoolVar(&selection.restore, "restore", false,
+		"also restore each selected backup in a temporary directory, one at a time")
+	values.flags.BoolVar(&selection.all, "all", false, "inspect every complete backup of the selected machines")
+	values.flags.Func(
+		"snapshot",
+		"inspect just this snapshot (at least eight characters of its ID)",
+		func(identifier string) error {
+			if len(identifier) < catalog.MinIdentifier {
+				return fmt.Errorf(
+					"%w: specify at least %d characters of the snapshot ID",
+					errUsage,
+					catalog.MinIdentifier,
+				)
+			}
+
+			selection.snapshot = identifier
+
+			return nil
+		},
+	)
 	values.flags.StringVar(&values.Backup.Directory, "directory", values.Backup.Directory,
 		"working `directory`, where the machines are restored")
 
@@ -32,13 +59,17 @@ func verifyCommand(ctx context.Context, arguments []string, stdout, stderr io.Wr
 		return err
 	}
 
+	if selection.snapshot != "" && (selection.all || values.flags.NArg() != 0) {
+		return fmt.Errorf("%w: -snapshot cannot be combined with -all or machine names", errUsage)
+	}
+
 	return values.maintain(ctx, config.Verify, stderr, func(ctx context.Context, logger *slog.Logger) error {
-		return values.verify(ctx, logger, *subset, *restore, stdout)
+		return values.verify(ctx, logger, *subset, selection, stdout)
 	})
 }
 
 func (s *settings) verify(
-	ctx context.Context, logger *slog.Logger, subset string, restore bool, stdout io.Writer,
+	ctx context.Context, logger *slog.Logger, subset string, selection verification, stdout io.Writer,
 ) error {
 	repository, err := s.unlock(ctx)
 	if err != nil {
@@ -53,12 +84,12 @@ func (s *settings) verify(
 		failure = fmt.Errorf("check the repository: %w", failure)
 	}
 
-	groups, err := s.selected(ctx, repository)
+	groups, err := s.verificationGroups(ctx, repository, selection.snapshot)
 	if err != nil {
 		return errors.Join(failure, err)
 	}
 
-	if absent := s.absent(groups); s.flags.NArg() == 0 && len(absent) != 0 {
+	if absent := s.absent(groups); selection.snapshot == "" && s.flags.NArg() == 0 && len(absent) != 0 {
 		// Otherwise nobody would check them.
 		failure = errors.Join(failure, fmt.Errorf("%w: %q", errNoBackups, absent))
 	}
@@ -68,13 +99,33 @@ func (s *settings) verify(
 	for _, group := range groups {
 		machine := newest(group).Machine
 
-		err = s.verifyMachine(ctx, repository, group, restore, table)
+		err = s.verifyMachine(ctx, repository, group, selection, table)
 		if err != nil {
 			failure = errors.Join(failure, fmt.Errorf("%s: %w", machine, err))
 		}
 	}
 
 	return errors.Join(failure, table.flush())
+}
+
+func (s *settings) verificationGroups(
+	ctx context.Context, repository catalog.Repository, snapshot string,
+) ([][]catalog.Point, error) {
+	if snapshot == "" {
+		return s.selected(ctx, repository)
+	}
+
+	points, err := catalog.Points(ctx, repository)
+	if err != nil {
+		return nil, err
+	}
+
+	point, err := catalog.FindSnapshot(points, snapshot)
+	if err != nil {
+		return nil, err
+	}
+
+	return [][]catalog.Point{{point}}, nil
 }
 
 // absent returns the configured machines that have no backups.
@@ -92,16 +143,36 @@ func (s *settings) absent(groups [][]catalog.Point) []string {
 	return absent
 }
 
-// verifyMachine checks the last backup that could be restored.
+// verifyMachine keeps checking older backups even when a more recent one is damaged.
 func (s *settings) verifyMachine(
-	ctx context.Context, repository *restic.Repository, points []catalog.Point, restore bool, table *table,
+	ctx context.Context, repository *restic.Repository, points []catalog.Point, selection verification, table *table,
 ) error {
-	point, err := catalog.Find(points, points[0].UUID, time.Time{})
-	if err != nil {
-		return fmt.Errorf("find its last backup: %w", err)
+	var failures []error
+
+	for _, point := range slices.Backward(points) {
+		if !point.Complete {
+			continue
+		}
+
+		err := s.verifyPoint(ctx, repository, point, selection.restore, table)
+		failures = append(failures, err)
+
+		if !selection.all || ctx.Err() != nil {
+			break
+		}
 	}
 
-	err = recovery.Inspect(ctx, repository, point.Snapshot)
+	if len(failures) == 0 {
+		return fmt.Errorf("%w: no complete snapshot", errNoBackups)
+	}
+
+	return errors.Join(failures...)
+}
+
+func (s *settings) verifyPoint(
+	ctx context.Context, repository *restic.Repository, point catalog.Point, restore bool, table *table,
+) error {
+	err := recovery.Inspect(ctx, repository, point.Snapshot)
 	if err != nil {
 		return fmt.Errorf("inspect the snapshot %s: %w", point.Snapshot, err)
 	}

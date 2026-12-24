@@ -96,3 +96,37 @@ func (l *configuredLab) damage() {
 	check(l.t, os.Chmod(path, 0o600))
 	check(l.t, os.WriteFile(path, data, 0o600))
 }
+
+func TestVerifyHistory(t *testing.T) {
+	t.Parallel()
+
+	machine := newConfiguredLab(t)
+	machine.configure()
+	machine.write("vda", 0, block, 1)
+	first := machine.backUp(kindFull)
+	machine.write("vda", 0, block, 2)
+	last := machine.backUp(kindIncremental)
+
+	verify := func(arguments ...string) string {
+		t.Helper()
+
+		return machine.command(
+			machine.binary,
+			slices.Concat([]string{"verify", configFlag, machine.file}, arguments)...,
+		)
+	}
+
+	if latest := verify(machine.name); !strings.Contains(latest, last) || strings.Contains(latest, first) {
+		t.Fatalf("latest backup:\n%s", latest)
+	}
+
+	one := verify("-restore", "-snapshot", first[:8])
+	if !strings.Contains(one, first) || strings.Contains(one, last) {
+		t.Fatalf("one backup by prefix:\n%s", one)
+	}
+
+	all := verify("-all", "-restore", machine.name)
+	if !strings.Contains(all, first) || !strings.Contains(all, last) {
+		t.Fatalf("all backups:\n%s", all)
+	}
+}
