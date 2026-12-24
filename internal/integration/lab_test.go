@@ -100,7 +100,8 @@ func newLabWith(t *testing.T, options parts) *lab {
 		t: t, client: nil, repository: nil, name: filepath.Base(directory), directory: directory,
 		runtime: filepath.Join(directory, "libvirt"),
 		disks:   map[string][]byte{"vda": make([]byte, diskSize), "vdb": make([]byte, diskSize)},
-		environment: append(os.Environ(),
+		environment: append(
+			os.Environ(),
 			"XDG_RUNTIME_DIR="+directory, "XDG_CONFIG_HOME="+directory+"/config", "XDG_DATA_HOME="+directory+"/data",
 			"XDG_CACHE_HOME="+directory+"/cache", "LIBVIRT_DEFAULT_URI=qemu:///session", "LC_ALL=C",
 			"RESTIC_REPOSITORY="+directory+"/repository", "RESTIC_PASSWORD=test",
@@ -184,7 +185,7 @@ func (l *lab) backup() *job.Backup {
 }
 
 func (l *lab) request() job.Request {
-	return job.Request{Machine: l.name, Exclude: nil, Run: uuid.New()}
+	return job.Request{Machine: l.name, Exclude: nil, Run: uuid.New(), Freeze: job.FreezeNever}
 }
 
 func (l *lab) run(backup *job.Backup) job.Result {

@@ -115,7 +115,7 @@ func testRepository(t *testing.T, snapshots ...restic.Snapshot) fakeRepository {
 	data, err := manifest.Manifest{
 		Created: time.Unix(0, 0), Domain: "vm", Checkpoint: "", Version: manifest.Version,
 		Omitted: nil, Disks: []manifest.Disk{manifest.NewDisk(testDisk, layout, region.Set{3: {}})},
-		Run: uuid.New(), DomainUUID: uuid.New(), Full: true,
+		Run: uuid.New(), DomainUUID: uuid.New(), Full: true, Consistency: manifest.CrashConsistent,
 	}.Encode()
 	if err != nil {
 		t.Fatal(err)

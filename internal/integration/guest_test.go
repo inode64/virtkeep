@@ -98,10 +98,7 @@ func TestRealGuest(t *testing.T) {
 		t.Skip("VIRTKEEP_GUEST_IMAGE is not set")
 	}
 
-	machine := newLabWith(t, parts{
-		attributes: " firmware='efi'", image: image, script: writerScript, memory: 512, devices: guestDevices,
-		system: "<firmware><feature enabled='no' name='secure-boot'/></firmware>",
-	})
+	machine := newLabWith(t, guest(image, writerScript, ""))
 
 	machine.waitConsole(`guest: stored 5\b`)
 
@@ -147,6 +144,14 @@ func TestRealGuest(t *testing.T) {
 	if strings.Contains(console, "guest: damaged") || strings.Contains(console, "guest: kernel") ||
 		strings.Contains(console, "guest: cannot") {
 		t.Errorf("the restored guest found errors:\n%s", console)
+	}
+}
+
+// guest describes a machine with a Linux system that runs the script.
+func guest(image, script, devices string) parts {
+	return parts{
+		attributes: " firmware='efi'", image: image, script: script, memory: 512, devices: guestDevices + devices,
+		system: "<firmware><feature enabled='no' name='secure-boot'/></firmware>",
 	}
 }
 

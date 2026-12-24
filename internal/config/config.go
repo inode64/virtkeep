@@ -16,6 +16,7 @@ import (
 	"go.yaml.in/yaml/v4"
 
 	"github.com/inode64/virtkeep/internal/healthchecks"
+	"github.com/inode64/virtkeep/internal/job"
 	"github.com/inode64/virtkeep/internal/notify"
 )
 
@@ -66,7 +67,9 @@ type Libvirt struct {
 // Backup contains the limits of every backup.
 type Backup struct {
 	// Directory holds the scratch files, among others.
-	Directory      string        `yaml:"directory"`
+	Directory string `yaml:"directory"`
+	// Freeze says if the file systems of the guest are frozen at the instant of the backup.
+	Freeze         job.Freeze    `yaml:"freeze"`
 	RegionSize     Size          `yaml:"region_size"`
 	ScratchReserve Size          `yaml:"scratch_reserve"`
 	Timeout        time.Duration `yaml:"timeout"`
@@ -79,6 +82,8 @@ type Machine struct {
 	Name string `yaml:"name"`
 	// Healthchecks is the ping address of the check that receives the result of every backup.
 	Healthchecks string `yaml:"healthchecks"`
+	// Freeze replaces the general one.
+	Freeze job.Freeze `yaml:"freeze"`
 	// Exclude names the disks that are not backed up, by their target, such as vdb.
 	Exclude []string `yaml:"exclude"`
 	// MaxAge replaces the general one.
@@ -115,7 +120,7 @@ func (c *Config) Machine(name string) Machine {
 		}
 	}
 
-	return Machine{Name: name, Exclude: nil, MaxAge: 0, Healthchecks: ""}
+	return Machine{Name: name, Exclude: nil, MaxAge: 0, Healthchecks: "", Freeze: ""}
 }
 
 // Configured reports whether the file lists the machine.

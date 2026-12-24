@@ -35,12 +35,23 @@ var (
 	errNoDisk  = errors.New("the snapshot does not contain the disk")
 )
 
+// Consistency says in which state the disks were copied.
+type Consistency string
+
+const (
+	// CrashConsistent is the state after a power failure.
+	CrashConsistent Consistency = "crash-consistent"
+	// FilesystemConsistent means that the guest had stored everything and was not writing.
+	FilesystemConsistent Consistency = "filesystem-consistent"
+)
+
 // Manifest is stored in every snapshot.
 type Manifest struct {
-	Created    time.Time `json:"created"`
-	Domain     string    `json:"domain"`
-	Checkpoint string    `json:"checkpoint"`
-	Disks      []Disk    `json:"disks"`
+	Created     time.Time   `json:"created"`
+	Domain      string      `json:"domain"`
+	Checkpoint  string      `json:"checkpoint"`
+	Consistency Consistency `json:"consistency"`
+	Disks       []Disk      `json:"disks"`
 	// Omitted describes the parts of the machine that the snapshot does not contain.
 	Omitted    []string  `json:"omitted"`
 	Version    int       `json:"version"`

@@ -150,9 +150,18 @@ estado del dominio.
 
 ## 8. Freeze y thaw
 
+La política `freeze` es general o de cada VM: `never`, `try` (por defecto; si no se puede, la copia es
+`crash-consistent`) o `require` (si no se puede, la copia falla). El manifiesto guarda la consistencia obtenida.
+
 - El freeze dura solo lo que tarda `DomainBackupBegin`, nunca la lectura de datos.
 - El thaw se ejecuta siempre, con un contexto propio que no herede la cancelación del job.
-- Si el thaw falla, reintentar y registrar un error grave: el invitado puede estar bloqueado.
+- Si el thaw falla, se repite durante dos minutos. Si sigue fallando, la copia se abandona con un error grave: el
+  invitado puede estar bloqueado, y se arregla con `virsh domfsthaw`.
+- El freeze espera como mucho un minuto. Si falla o no responde también se hace thaw, porque el invitado puede obedecer
+  tarde. Eso libera además a un invitado que quedó congelado porque mataron a virtkeep entre las dos órdenes.
+- Si al hacer thaw ya no quedaba nada congelado, el invitado no esperó (Windows lo hace a los pocos segundos): la copia
+  es `crash-consistent`.
+- No se cambia el tiempo de espera del agente en libvirt, porque afectaría a otros programas.
 
 La NVRAM y el TPM se leen justo después de iniciar el backup, así que no son estrictamente del mismo instante que los
 discos. Tampoco lo es la lectura de la propia NVRAM: si el firmware la está escribiendo, durante el arranque, la copia
@@ -185,4 +194,7 @@ Las marcadas con ✔ están en `internal/integration` y se ejecutan con `make te
 - ✔ Checkpoints de otra herramienta en el mismo dominio.
 - ✔ VM apagada y en pausa.
 - VM migrada.
-- Agente ausente, freeze fallido y thaw fallido.
+- ✔ Freeze de los sistemas de ficheros de un Linux real, que quedan sin cambios pendientes en el diario, y rechazo del
+  freeze. El agente es uno de prueba: la imagen no tiene el de QEMU.
+- ✔ Agente ausente, freeze sin respuesta y thaw fallido (pruebas unitarias).
+- Freeze con el agente de QEMU en Linux y en Windows.

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/inode64/virtkeep/internal/config"
+	"github.com/inode64/virtkeep/internal/job"
 	"github.com/inode64/virtkeep/internal/region"
 	"github.com/inode64/virtkeep/internal/restic"
 )
@@ -65,7 +66,7 @@ func defaults() *config.Config {
 		Machines: nil, Notifiers: nil,
 		Backup: config.Backup{
 			Directory: state, RegionSize: config.Size(region.DefaultSize), ScratchReserve: defaultReserve,
-			Timeout: defaultTimeout, MaxAge: defaultMaxAge,
+			Timeout: defaultTimeout, MaxAge: defaultMaxAge, Freeze: job.FreezeTry,
 		},
 	}
 }
@@ -102,6 +103,8 @@ func (s *settings) addBackup() {
 	s.flags.TextVar(&s.Backup.RegionSize, "region-size", s.Backup.RegionSize, "`size` of each stored region")
 	s.flags.TextVar(&s.Backup.ScratchReserve, "scratch-reserve", s.Backup.ScratchReserve,
 		"abandon the backup when the working directory has less free space than this `size`")
+	s.flags.TextVar(&s.Backup.Freeze, "freeze", s.Backup.Freeze,
+		"freeze the guest at the instant of the backup: never, `try` or require, if the machine does not say it")
 	s.flags.DurationVar(&s.Backup.Timeout, "timeout", s.Backup.Timeout,
 		"abandon the backup of a machine after this `time`")
 }

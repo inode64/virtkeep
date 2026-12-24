@@ -163,7 +163,9 @@ func (s *settings) runBackup(
 	ctx, cancel := context.WithTimeoutCause(ctx, s.Backup.Timeout, errTimeout)
 	defer cancel()
 
-	result, err := backup.Run(ctx, job.Request{Machine: machine.Name, Exclude: machine.Exclude, Run: run})
+	result, err := backup.Run(ctx, job.Request{
+		Machine: machine.Name, Exclude: machine.Exclude, Run: run, Freeze: cmp.Or(machine.Freeze, s.Backup.Freeze),
+	})
 
 	err = errors.Join(err, client.Close())
 	if err != nil {

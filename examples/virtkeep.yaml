@@ -31,6 +31,9 @@ backup:
   scratch_reserve: 1GiB
   # Time limit for each machine.
   timeout: 24h
+  # Whether the QEMU agent of the guest stops the file systems at the instant of the backup, usually for less than a
+  # second: "never", "try", or "require", which fails if the guest cannot do it.
+  freeze: try
   # Changing it makes the next backup of every machine a full one.
   region_size: 4MiB
   # "virtkeep status" fails when the last backup of a machine is older than this.
@@ -43,8 +46,9 @@ machines:
     # Disks that are not backed up, by their target name in the definition of the machine. Changing the list makes the
     # next backup a full one.
     exclude: [vdb]
-    # Replaces the general limit.
+    # Replace the general ones.
     max_age: 2h
+    freeze: require
     # Ping address of a check of Healthchecks, which receives the start, the result and the end of the log of every
     # backup. Give each machine its own one. Its grace time must be longer than a full backup.
     # healthchecks: https://healthchecks.example.org/ping/00000000-0000-0000-0000-000000000000

@@ -24,8 +24,10 @@ type storeRequest struct {
 	space      *workspace
 	base       *parent
 	checkpoint string
-	domain     hypervisor.Domain
-	run        uuid.UUID
+	// consistency is the one obtained, not the one requested.
+	consistency manifest.Consistency
+	domain      hypervisor.Domain
+	run         uuid.UUID
 }
 
 // disk is the content of an exported disk. The implementation is in the capture package.
@@ -227,7 +229,7 @@ func (p *plan) addMetadata(request storeRequest, state []stateFile, created time
 	encoded, err := manifest.Manifest{
 		Version: manifest.Version, Run: request.run, Domain: request.domain.Name, DomainUUID: request.domain.UUID,
 		Checkpoint: request.checkpoint, Created: created, Full: request.base == nil, Disks: p.disks,
-		Omitted: request.domain.Omitted,
+		Omitted: request.domain.Omitted, Consistency: request.consistency,
 	}.Encode()
 	if err != nil {
 		return fmt.Errorf("describe the snapshot: %w", err)

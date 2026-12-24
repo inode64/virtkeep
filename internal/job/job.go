@@ -27,6 +27,8 @@ type Hypervisor interface {
 	ActiveBackup(ctx context.Context, domain hypervisor.Domain) (string, error)
 	BeginBackup(ctx context.Context, domain hypervisor.Domain, request hypervisor.BackupRequest) error
 	EndBackup(ctx context.Context, domain hypervisor.Domain) error
+	Freeze(ctx context.Context, domain hypervisor.Domain) (int, error)
+	Thaw(ctx context.Context, domain hypervisor.Domain) (int, error)
 	Checkpoints(ctx context.Context, domain hypervisor.Domain) ([]string, error)
 	DeleteCheckpoint(ctx context.Context, domain hypervisor.Domain, name string) error
 	DiscardCheckpoint(ctx context.Context, domain hypervisor.Domain, name string) error
@@ -58,6 +60,7 @@ type Backup struct {
 // Request selects what to back up.
 type Request struct {
 	Machine string
+	Freeze  Freeze
 	// Exclude names the disks that are left out.
 	Exclude []string
 	// Run identifies this backup in the log and in the repository.
@@ -108,22 +111,23 @@ func (b *Backup) execute(ctx context.Context, request Request) (Result, error) {
 		return Result{}, err
 	}
 
-	result, err := b.attempt(ctx, request.Run, domain, space, base)
+	result, err := b.attempt(ctx, request, domain, space, base)
 	if base == nil || !needsFull(err) {
 		return result, err
 	}
 
 	// The failed attempt can leave a snapshot with its identifier, so the new one needs another.
-	next := uuid.New()
+	request.Run = uuid.New()
 
-	b.Logger.WarnContext(ctx, "incremental backup is not possible, making a full one", "next_run", next, "error", err)
+	b.Logger.WarnContext(ctx, "incremental backup is not possible, making a full one",
+		"next_run", request.Run, "error", err)
 
 	err = b.Hypervisor.DiscardCheckpoint(ctx, domain, base.checkpoint)
 	if err != nil {
 		return Result{}, fmt.Errorf("discard the unusable checkpoint: %w", err)
 	}
 
-	return b.attempt(ctx, next, domain, space, nil)
+	return b.attempt(ctx, request, domain, space, nil)
 }
 
 func needsFull(err error) bool {
@@ -158,17 +162,17 @@ func (b *Backup) endInterrupted(ctx context.Context, domain hypervisor.Domain, s
 
 // attempt makes one backup. If it fails, the changes recorded by the previous checkpoint are preserved.
 func (b *Backup) attempt(
-	ctx context.Context, run uuid.UUID, domain hypervisor.Domain, space *workspace, base *parent,
+	ctx context.Context, request Request, domain hypervisor.Domain, space *workspace, base *parent,
 ) (Result, error) {
-	request := hypervisor.BackupRequest{
+	order := hypervisor.BackupRequest{
 		Socket:           space.socket(),
 		ScratchDirectory: space.scratch(),
-		Checkpoint:       hypervisor.CheckpointPrefix + run.String(),
+		Checkpoint:       hypervisor.CheckpointPrefix + request.Run.String(),
 		Incremental:      "",
 	}
 
 	if base != nil {
-		request.Incremental = base.checkpoint
+		order.Incremental = base.checkpoint
 	}
 
 	err := errors.Join(space.removeSocket(), b.checkScratch(space.scratch()))
@@ -176,9 +180,9 @@ func (b *Backup) attempt(
 		return Result{}, err
 	}
 
-	err = b.Hypervisor.BeginBackup(ctx, domain, request)
+	consistency, err := b.begin(ctx, domain, order, request.Freeze)
 	if err != nil {
-		return Result{}, fmt.Errorf("begin the backup: %w", err)
+		return Result{}, err
 	}
 
 	// From here on the job and the checkpoint exist, so the cleanup must run even if the context ends.
@@ -186,12 +190,13 @@ func (b *Backup) attempt(
 
 	started := time.Now()
 
-	b.Logger.InfoContext(ctx, "reading the machine", "full", base == nil)
+	b.Logger.InfoContext(ctx, "reading the machine", "full", base == nil, "consistency", consistency)
 
 	guarded, release := b.guard(ctx, domain, space.scratch())
 
 	result, err := b.store(guarded, storeRequest{
-		domain: domain, space: space, base: base, run: run, checkpoint: request.Checkpoint,
+		domain: domain, space: space, base: base, run: request.Run, checkpoint: order.Checkpoint,
+		consistency: consistency,
 	})
 	if err != nil {
 		// What fails is a read or restic; the reason, if there is one, is why the context ended.
@@ -202,7 +207,7 @@ func (b *Backup) attempt(
 
 	err = errors.Join(err, b.Hypervisor.EndBackup(cleanup, domain))
 	if err != nil {
-		b.rollback(cleanup, domain, request.Checkpoint, result.SnapshotID)
+		b.rollback(cleanup, domain, order.Checkpoint, result.SnapshotID)
 
 		return Result{}, err
 	}
