@@ -76,7 +76,7 @@ func TestKilledLibvirt(t *testing.T) {
 		}
 	}}
 
-	_, err := killed.Run(t.Context(), machine.name)
+	_, err := killed.Run(t.Context(), machine.request())
 	if !errors.Is(err, hypervisor.ErrDisconnected) {
 		t.Fatalf("error = %v, want ErrDisconnected", err)
 	}
@@ -101,7 +101,7 @@ func TestScratchReserveIsCheckedBeforeStarting(t *testing.T) {
 	huge := *backup
 	huge.ScratchReserve = 1 << 62
 
-	_, err := huge.Run(t.Context(), machine.name)
+	_, err := huge.Run(t.Context(), machine.request())
 	if !errors.Is(err, job.ErrScratch) {
 		t.Fatalf("error = %v, want ErrScratch", err)
 	}
@@ -126,7 +126,7 @@ func TestCancelledBackupClosesTheJob(t *testing.T) {
 		},
 	}
 
-	_, err := cancelled.Run(ctx, machine.name)
+	_, err := cancelled.Run(ctx, machine.request())
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("error = %v, want context.Canceled", err)
 	}
@@ -182,7 +182,7 @@ func TestScratchFillsUp(t *testing.T) {
 		},
 	}
 
-	_, err := filling.Run(t.Context(), machine.name)
+	_, err := filling.Run(t.Context(), machine.request())
 	if !errors.Is(err, job.ErrScratch) {
 		t.Fatalf("error = %v, want ErrScratch", err)
 	}

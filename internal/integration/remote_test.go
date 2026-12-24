@@ -81,7 +81,7 @@ func TestRemoteRepositoryFailsDuringTheUpload(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 6*time.Second)
 	defer cancel()
 
-	_, err := failing.Run(ctx, machine.name)
+	_, err := failing.Run(ctx, machine.request())
 	if err == nil {
 		t.Fatal("the backup succeeded without a server")
 	}

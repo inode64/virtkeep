@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"time"
 	"uuid"
 
 	"github.com/inode64/virtkeep/internal/capture"
@@ -54,6 +55,15 @@ type Backup struct {
 	ScratchReserve uint64
 }
 
+// Request selects what to back up.
+type Request struct {
+	Machine string
+	// Exclude names the disks that are left out.
+	Exclude []string
+	// Run identifies this backup in the log and in the repository.
+	Run uuid.UUID
+}
+
 // Result describes a confirmed backup.
 type Result struct {
 	SnapshotID string
@@ -64,9 +74,16 @@ type Result struct {
 	Full  bool
 }
 
-// Run makes a full or an incremental backup, whichever can be proved correct. The excluded disks are left out.
-func (b *Backup) Run(ctx context.Context, name string, exclude ...string) (Result, error) {
-	domain, err := b.Hypervisor.Domain(ctx, name, exclude...)
+// Run makes a full or an incremental backup, whichever can be proved correct.
+func (b *Backup) Run(ctx context.Context, request Request) (Result, error) {
+	labeled := *b
+	labeled.Logger = b.Logger.With("domain", request.Machine, "run", request.Run)
+
+	return labeled.execute(ctx, request)
+}
+
+func (b *Backup) execute(ctx context.Context, request Request) (Result, error) {
+	domain, err := b.Hypervisor.Domain(ctx, request.Machine, request.Exclude...)
 	if err != nil {
 		return Result{}, fmt.Errorf("inspect the domain: %w", err)
 	}
@@ -78,7 +95,7 @@ func (b *Backup) Run(ctx context.Context, name string, exclude ...string) (Resul
 	defer space.close(ctx, b.Logger)
 
 	if len(domain.Omitted) != 0 {
-		b.Logger.InfoContext(ctx, "some parts are not backed up", "domain", name, "parts", domain.Omitted)
+		b.Logger.InfoContext(ctx, "some parts are not backed up", "parts", domain.Omitted)
 	}
 
 	err = b.endInterrupted(ctx, domain, space)
@@ -91,19 +108,22 @@ func (b *Backup) Run(ctx context.Context, name string, exclude ...string) (Resul
 		return Result{}, err
 	}
 
-	result, err := b.attempt(ctx, domain, space, base)
+	result, err := b.attempt(ctx, request.Run, domain, space, base)
 	if base == nil || !needsFull(err) {
 		return result, err
 	}
 
-	b.Logger.WarnContext(ctx, "incremental backup is not possible, making a full one", "domain", name, "error", err)
+	// The failed attempt can leave a snapshot with its identifier, so the new one needs another.
+	next := uuid.New()
+
+	b.Logger.WarnContext(ctx, "incremental backup is not possible, making a full one", "next_run", next, "error", err)
 
 	err = b.Hypervisor.DiscardCheckpoint(ctx, domain, base.checkpoint)
 	if err != nil {
 		return Result{}, fmt.Errorf("discard the unusable checkpoint: %w", err)
 	}
 
-	return b.attempt(ctx, domain, space, nil)
+	return b.attempt(ctx, next, domain, space, nil)
 }
 
 func needsFull(err error) bool {
@@ -123,7 +143,7 @@ func (b *Backup) endInterrupted(ctx context.Context, domain hypervisor.Domain, s
 	case "":
 		return nil
 	case space.socket():
-		b.Logger.WarnContext(ctx, "ending the backup job of an interrupted run", "domain", domain.Name)
+		b.Logger.WarnContext(ctx, "ending the backup job of an interrupted run")
 	default:
 		return fmt.Errorf("%w: %s", errForeignBackup, domain.Name)
 	}
@@ -138,9 +158,8 @@ func (b *Backup) endInterrupted(ctx context.Context, domain hypervisor.Domain, s
 
 // attempt makes one backup. If it fails, the changes recorded by the previous checkpoint are preserved.
 func (b *Backup) attempt(
-	ctx context.Context, domain hypervisor.Domain, space *workspace, base *parent,
+	ctx context.Context, run uuid.UUID, domain hypervisor.Domain, space *workspace, base *parent,
 ) (Result, error) {
-	run := uuid.New()
 	request := hypervisor.BackupRequest{
 		Socket:           space.socket(),
 		ScratchDirectory: space.scratch(),
@@ -165,6 +184,10 @@ func (b *Backup) attempt(
 	// From here on the job and the checkpoint exist, so the cleanup must run even if the context ends.
 	cleanup := context.WithoutCancel(ctx)
 
+	started := time.Now()
+
+	b.Logger.InfoContext(ctx, "reading the machine", "full", base == nil)
+
 	guarded, release := b.guard(ctx, domain, space.scratch())
 
 	result, err := b.store(guarded, storeRequest{
@@ -187,6 +210,9 @@ func (b *Backup) attempt(
 	if base != nil {
 		b.confirm(cleanup, domain, base.checkpoint)
 	}
+
+	b.Logger.InfoContext(ctx, "the backup is stored", "snapshot", result.SnapshotID, "files", result.Files,
+		"read", result.Read, "duration", time.Since(started).Round(time.Millisecond))
 
 	return result, nil
 }

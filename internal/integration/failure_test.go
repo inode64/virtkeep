@@ -78,7 +78,7 @@ func TestFailedUploadLosesNoChanges(t *testing.T) {
 		},
 	}
 
-	_, err := failing.Run(t.Context(), machine.name)
+	_, err := failing.Run(t.Context(), machine.request())
 	if !errors.Is(err, errInjected) {
 		t.Fatalf("error = %v, want the injected one", err)
 	}
@@ -102,7 +102,7 @@ func TestIgnoredParentIsRejected(t *testing.T) {
 		},
 	}
 
-	_, err := failing.Run(t.Context(), machine.name)
+	_, err := failing.Run(t.Context(), machine.request())
 	if !errors.Is(err, restic.ErrIncomplete) {
 		t.Fatalf("error = %v, want ErrIncomplete", err)
 	}
@@ -159,7 +159,7 @@ func TestUnavailableRepositoryTouchesNothing(t *testing.T) {
 	offline := *backup
 	offline.Repository = restic.New("restic", append(machine.environment, "RESTIC_REPOSITORY=/nonexistent"))
 
-	_, err := offline.Run(t.Context(), machine.name)
+	_, err := offline.Run(t.Context(), machine.request())
 	if err == nil {
 		t.Fatal("the backup succeeded without a repository")
 	}
@@ -194,7 +194,7 @@ func TestCleanRestartKeepsTheSeries(t *testing.T) {
 	machine, backup := prepared(t)
 	machine.command("virsh", "destroy", machine.name, "--graceful")
 
-	_, err := backup.Run(t.Context(), machine.name)
+	_, err := backup.Run(t.Context(), machine.request())
 	if !errors.Is(err, hypervisor.ErrInactive) {
 		t.Errorf("error = %v, want ErrInactive", err)
 	}
@@ -228,7 +228,7 @@ func TestConcurrentRunIsRefused(t *testing.T) {
 	machine, backup := prepared(t)
 	first := *backup
 	first.Hypervisor = writingHypervisor{Hypervisor: machine.client, write: func() {
-		_, err := backup.Run(t.Context(), machine.name)
+		_, err := backup.Run(t.Context(), machine.request())
 		if !errors.Is(err, job.ErrBusy) {
 			t.Errorf("error = %v, want ErrBusy", err)
 		}

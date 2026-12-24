@@ -129,8 +129,9 @@ No se guarda ninguno. Cada dato tiene un único origen:
 | Qué falta por replicar | Etiquetas `run=` presentes en el primario y ausentes en el secundario |
 | Historial y errores | Logs del sistema |
 
-La fase en curso (`preparing`, `capturing`, `storing`, `verifying`) solo aparece en los logs, junto al UUID de
-ejecución.
+Todas las líneas del log de una copia llevan el nombre de la VM (`domain`) y el UUID de ejecución (`run`), el mismo que
+identifica al checkpoint y al snapshot. Si un incremental no es posible y se hace un FULL en su lugar, el FULL tiene otro
+UUID, que figura en el log como `next_run`: el intento fallido puede haber dejado un snapshot con el primero.
 
 ## 6. Estructura del código
 

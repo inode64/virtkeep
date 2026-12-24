@@ -24,6 +24,7 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/inode64/virtkeep/internal/hypervisor"
 	"github.com/inode64/virtkeep/internal/job"
@@ -182,10 +183,14 @@ func (l *lab) backup() *job.Backup {
 	}
 }
 
+func (l *lab) request() job.Request {
+	return job.Request{Machine: l.name, Exclude: nil, Run: uuid.New()}
+}
+
 func (l *lab) run(backup *job.Backup) job.Result {
 	l.t.Helper()
 
-	result, err := backup.Run(l.t.Context(), l.name)
+	result, err := backup.Run(l.t.Context(), l.request())
 	check(l.t, err)
 
 	return result
@@ -203,9 +208,14 @@ func (l *lab) process(name string, arguments ...string) *exec.Cmd {
 func (l *lab) command(name string, arguments ...string) string {
 	l.t.Helper()
 
-	output, err := l.process(name, arguments...).CombinedOutput()
+	var diagnostics bytes.Buffer
+
+	process := l.process(name, arguments...)
+	process.Stderr = &diagnostics
+
+	output, err := process.Output()
 	if err != nil {
-		l.t.Fatalf("%s %s: %v\n%s", name, strings.Join(arguments, " "), err, output)
+		l.t.Fatalf("%s %s: %v\n%s%s", name, strings.Join(arguments, " "), err, output, &diagnostics)
 	}
 
 	return string(output)

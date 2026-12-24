@@ -36,7 +36,7 @@ func (b *Backup) guard(
 
 		err := b.Hypervisor.EndBackup(context.WithoutCancel(ctx), domain)
 		if err != nil {
-			b.Logger.ErrorContext(ctx, "could not close the backup job", "domain", domain.Name, "error", err)
+			b.Logger.ErrorContext(ctx, "could not close the backup job", "error", err)
 		}
 	})
 

@@ -9,6 +9,7 @@ import (
 	"os"
 	"runtime/debug"
 	"strings"
+	"uuid"
 
 	"github.com/inode64/virtkeep/internal/config"
 	"github.com/inode64/virtkeep/internal/hypervisor"
@@ -60,9 +61,11 @@ func backupCommand(ctx context.Context, arguments []string, stdout, stderr io.Wr
 
 	// One machine that fails must not leave the others without a backup.
 	for _, machine := range machines {
-		result, runErr := backupMachine(ctx, values, machine, logger)
+		run := uuid.New()
+
+		result, runErr := backupMachine(ctx, values, machine, run, logger)
 		if runErr != nil {
-			logger.ErrorContext(ctx, "the backup failed", "domain", machine.Name, "error", runErr)
+			logger.ErrorContext(ctx, "the backup failed", "domain", machine.Name, "run", run, "error", runErr)
 			failed = append(failed, machine.Name)
 
 			continue
@@ -86,7 +89,7 @@ func backupCommand(ctx context.Context, arguments []string, stdout, stderr io.Wr
 
 // backupMachine uses its own connection, so that a restart of libvirt only affects one machine.
 func backupMachine(
-	ctx context.Context, values *settings, machine config.Machine, logger *slog.Logger,
+	ctx context.Context, values *settings, machine config.Machine, run uuid.UUID, logger *slog.Logger,
 ) (job.Result, error) {
 	host, err := os.Hostname()
 	if err != nil {
@@ -112,7 +115,7 @@ func backupMachine(
 	ctx, cancel := context.WithTimeoutCause(ctx, values.Backup.Timeout, errTimeout)
 	defer cancel()
 
-	result, err := backup.Run(ctx, machine.Name, machine.Exclude...)
+	result, err := backup.Run(ctx, job.Request{Machine: machine.Name, Exclude: machine.Exclude, Run: run})
 
 	err = errors.Join(err, client.Close())
 	if err != nil {

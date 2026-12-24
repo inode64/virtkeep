@@ -3,10 +3,12 @@
 package integration_test
 
 import (
+	"bytes"
 	"encoding/json/v2"
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -98,7 +100,7 @@ func TestBackupStatus(t *testing.T) {
 
 	machine.requireStatus(binary, path, catalog.StateNever)
 
-	first := strings.Fields(machine.command(binary, "backup", "-config", path))
+	first := machine.loggedBackup(binary, path)
 	second := strings.Fields(machine.command(binary, "backup", "-config", path))
 
 	got := machine.requireStatus(binary, path, catalog.StateRecent)[0]
@@ -128,6 +130,29 @@ func TestBackupStatus(t *testing.T) {
 	if strings.Count(table, " complete") != 2 {
 		t.Errorf("the table is:\n%s", table)
 	}
+}
+
+// loggedBackup checks that every line of the log identifies the run, and returns what the backup printed.
+func (l *lab) loggedBackup(binary, path string) []string {
+	l.t.Helper()
+
+	var log bytes.Buffer
+
+	process := l.process(binary, "backup", "-config", path)
+	process.Stderr = &log
+	output, err := process.Output()
+	check(l.t, err)
+
+	lines := strings.Split(strings.TrimSpace(log.String()), "\n")
+	run := regexp.MustCompile(` run=[0-9a-f-]{36} `).FindString(lines[0])
+
+	for _, line := range lines {
+		if len(lines) < 2 || run == "" || !strings.Contains(line, run) {
+			l.t.Errorf("the log does not identify the run:\n%s", &log)
+		}
+	}
+
+	return strings.Fields(string(output))
 }
 
 // requireStatus checks the states, and that the command fails when one of them is not good.
