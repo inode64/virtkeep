@@ -3,6 +3,8 @@ package hypervisor
 import (
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -11,22 +13,29 @@ import (
 	"github.com/digitalocean/go-libvirt"
 )
 
-const testDisk = "vda"
+const (
+	testDisk  = "vda"
+	secondary = "vdb"
+)
 
 func TestSelectDisks(t *testing.T) {
 	t.Parallel()
 
 	const (
+		unrecorded = "vde"
+
 		system = `<disk type="file" device="disk"><driver type="qcow2"/><target dev="vda"/></disk>`
 		data   = `<disk type="block"><driver type="qcow2"/><target dev="vdb"/></disk>`
 		cdrom  = `<disk type="file" device="cdrom"><driver type="raw"/><target dev="sda"/><readonly/></disk>`
 		shared = `<disk type="file" device="disk"><driver type="raw"/><target dev="vdc"/><readonly/></disk>`
-		raw    = `<disk type="file" device="disk"><driver type="raw"/><target dev="vde"/></disk>`
+		raw    = `<disk type="file" device="disk"><driver type="raw"/><target dev="` + unrecorded + `"/></disk>`
 		floppy = `<disk type="file" device="floppy"><driver type="raw"/><target dev="fda"/></disk>`
 		// The machine writes to the device of the host.
 		lun = `<disk type="block" device="lun"><driver type="raw"/><target dev="sdb"/></disk>`
 		// The test excludes this one.
 		excluded = `<disk type="file" device="disk"><driver type="raw"/><target dev="vdd"/></disk>`
+		user     = `<disk type="vhostuser" device="disk"><driver type="raw"/><target dev="vdf"/></disk>`
+		cluster  = `<disk type="block" device="disk"><driver type="raw"/><target dev="vdg"/><shareable/></disk>`
 	)
 
 	parse := func(disks ...string) (Domain, error) {
@@ -38,26 +47,45 @@ func TestSelectDisks(t *testing.T) {
 		return domain, err
 	}
 
-	got, err := parse(system, cdrom, shared, floppy, data)
-	if want := []string{testDisk, "vdb"}; err != nil || !slices.Equal(got.Disks, want) || len(got.Omitted) != 3 {
-		t.Errorf("disks = %v, without %v, %v, want %v without three", got.Disks, got.Omitted, err, want)
+	cases := map[string]struct {
+		err     error
+		devices []string
+		disks   []string
+		whole   []string
+		omitted int
+	}{
+		"left out":       {nil, []string{system, cdrom, shared, floppy, data}, []string{testDisk, secondary}, nil, 3},
+		"excluded":       {nil, []string{system, excluded}, []string{testDisk}, nil, 1},
+		"one raw":        {nil, []string{system, raw}, []string{testDisk, unrecorded}, []string{unrecorded}, 0},
+		"only raw":       {nil, []string{raw}, []string{unrecorded}, []string{unrecorded}, 0},
+		"direct orders":  {errUnsupported, []string{system, lun}, []string{testDisk}, nil, 0},
+		"other program":  {errUnsupported, []string{system, user}, []string{testDisk}, nil, 0},
+		"other machines": {errUnsupported, []string{system, cluster}, []string{testDisk}, nil, 0},
+		"no disks":       {errNoDisks, []string{cdrom}, nil, nil, 1},
 	}
 
-	got, err = parse(system, excluded)
-	if want := []string{testDisk}; err != nil || !slices.Equal(got.Disks, want) || len(got.Omitted) != 1 {
-		t.Errorf("disks = %v, without %v, %v, want %v without one", got.Disks, got.Omitted, err, want)
-	}
-
-	for _, disk := range []string{raw, lun} {
-		_, err = parse(system, disk)
-		if !errors.Is(err, errUnsupported) {
-			t.Errorf("%s gave %v, want errUnsupported", disk, err)
+	for name, test := range cases {
+		got, err := parse(test.devices...)
+		if !errors.Is(err, test.err) || !slices.Equal(got.Disks, test.disks) || !slices.Equal(got.Whole, test.whole) ||
+			len(got.Omitted) != test.omitted {
+			t.Errorf("%s: disks = %v, whole %v, without %v, %v", name, got.Disks, got.Whole, got.Omitted, err)
 		}
 	}
+}
 
-	_, err = parse(cdrom)
-	if !errors.Is(err, errNoDisks) {
-		t.Errorf("a domain without disks gave %v, want errNoDisks", err)
+func TestRecords(t *testing.T) {
+	t.Parallel()
+
+	var domain Domain
+
+	domain.Disks, domain.Whole = []string{testDisk, secondary}, []string{secondary}
+	if !domain.Records(testDisk) || domain.Records(secondary) || !domain.Checkpointed() {
+		t.Error("the first disk has a record, and it is enough for a checkpoint")
+	}
+
+	domain.Whole = domain.Disks
+	if domain.Checkpointed() {
+		t.Error("a checkpoint needs a disk with a record")
 	}
 }
 
@@ -168,7 +196,11 @@ func TestBackupXML(t *testing.T) {
 		Socket: "/run/a&b.sock", ScratchDirectory: "/scratch", Checkpoint: "virtkeep-2", Incremental: "virtkeep-1",
 	}
 
-	backup, checkpoint, err := backupXML([]string{testDisk}, request)
+	var domain Domain
+
+	domain.Disks = []string{testDisk}
+
+	backup, checkpoint, err := backupXML(domain, request)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,9 +226,91 @@ func TestBackupXML(t *testing.T) {
 
 	request.Incremental = ""
 
-	backup, _, err = backupXML([]string{testDisk}, request)
+	backup, _, err = backupXML(domain, request)
 	if err != nil || strings.Contains(backup, "incremental") || strings.Contains(backup, "bitmap") {
 		t.Errorf("a full backup asks for an incremental: %s, %v", backup, err)
+	}
+}
+
+func TestBackupXMLWithoutRecord(t *testing.T) {
+	t.Parallel()
+
+	const disk = `<disk name="vdb" backup="yes" backupmode="full" type="file" exportname="vdb">`
+
+	var domain Domain
+
+	domain.Disks, domain.Whole = []string{testDisk, secondary}, []string{secondary}
+	request := BackupRequest{Socket: "/s", ScratchDirectory: "/s", Checkpoint: "virtkeep-2", Incremental: "virtkeep-1"}
+
+	backup, checkpoint, err := backupXML(domain, request)
+	if err != nil || !strings.Contains(backup, disk) || strings.Contains(checkpoint, secondary) {
+		t.Errorf("the disk is not read whole: %s, %s, %v", backup, checkpoint, err)
+	}
+
+	request.Incremental = ""
+
+	backup, _, err = backupXML(domain, request)
+	if err != nil || strings.Contains(backup, "backupmode") {
+		t.Errorf("a full backup has another mode: %s, %v", backup, err)
+	}
+
+	request.Checkpoint = ""
+
+	_, checkpoint, err = backupXML(domain, request)
+	if err != nil || checkpoint != "" {
+		t.Errorf("checkpoint XML = %q, %v, want none", checkpoint, err)
+	}
+}
+
+func TestParseCheckpointTime(t *testing.T) {
+	t.Parallel()
+
+	created, err := parseCheckpointTime(
+		"<domaincheckpoint><name>x</name><creationTime>42</creationTime></domaincheckpoint>",
+	)
+	if err != nil || created != 42 {
+		t.Errorf("parseCheckpointTime() = %d, %v, want 42", created, err)
+	}
+
+	_, err = parseCheckpointTime("<domaincheckpoint>")
+	if err == nil {
+		t.Error("a broken description was accepted")
+	}
+}
+
+// TestOldQCOW2 reads the images, because their definition does not tell the version.
+func TestOldQCOW2(t *testing.T) {
+	t.Parallel()
+
+	for content, want := range map[string]bool{
+		"QFI\xfb\x00\x00\x00\x02 more": true,
+		"QFI\xfb\x00\x00\x00\x03 more": false,
+		"QFI":                          false,
+	} {
+		image := filepath.Join(t.TempDir(), "image")
+
+		err := os.WriteFile(image, []byte(content), 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var file, device diskSourceXML
+
+		file.File, device.Device = image, image
+
+		for _, source := range []diskSourceXML{file, device} {
+			if got := source.isOldQCOW2(); got != want {
+				t.Errorf("%q in %+v: old = %v, want %v", content, source, got, want)
+			}
+		}
+	}
+
+	var missing, pool diskSourceXML
+
+	missing.File, pool.Pool, pool.Volume = "/nonexistent", "p", "v"
+
+	if missing.isOldQCOW2() || pool.isOldQCOW2() {
+		t.Error("an image that cannot be read was taken for an old one")
 	}
 }
 
@@ -243,16 +357,21 @@ func TestParseDisks(t *testing.T) {
 <disk type="block" device="disk"><driver type="raw"/><source dev="/dev/vg/b"/><target dev="vdb"/></disk>
 <disk type="volume" device="disk"><driver type="qcow2"/><source pool="p" volume="c"/><target dev="vdc"/></disk>
 <disk type="file" device="cdrom"><target dev="sda"/><readonly/></disk>
+<disk type="block" device="lun"><driver type="raw"/><source dev="/dev/sdz"/><target dev="sdb"/></disk>
 </devices></domain>`, []string{"vdc"})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	want := []Disk{
-		{Name: testDisk, Format: "qcow2", Source: "/images/a.qcow2", Problem: "", Size: 0},
-		{Name: "vdb", Format: "raw", Source: "/dev/vg/b", Problem: "only qcow2 disks are supported", Size: 0},
-		{Name: "vdc", Format: "qcow2", Source: "p/c", Problem: "the configuration excludes it", Size: 0},
-		{Name: "sda", Format: "", Source: "", Problem: "the machine cannot write to it", Size: 0},
+		{Name: testDisk, Format: "qcow2", Source: "/images/a.qcow2", Problem: "", Size: 0, Whole: false},
+		{Name: "vdb", Format: "raw", Source: "/dev/vg/b", Problem: "", Size: 0, Whole: true},
+		{Name: "vdc", Format: "qcow2", Source: "p/c", Problem: "the configuration excludes it", Size: 0, Whole: false},
+		{Name: "sda", Format: "", Source: "", Problem: "the machine cannot write to it", Size: 0, Whole: false},
+		{
+			Name: "sdb", Format: "raw", Source: "/dev/sdz", Size: 0, Whole: false,
+			Problem: "the machine sends its own orders to the device",
+		},
 	}
 	if !slices.Equal(disks, want) {
 		t.Errorf("disks = %+v\nwant %+v", disks, want)

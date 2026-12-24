@@ -207,6 +207,20 @@ func TestReconcile(t *testing.T) {
 	}
 }
 
+// TestReconcileWithoutRecord has a checkpoint of when the disk had another format.
+func TestReconcileWithoutRecord(t *testing.T) {
+	t.Parallel()
+
+	backup, machine := testBackup([]string{older}, testRepository(t, testSnapshot("1", 2)))
+	domain := testDomain(testDisk)
+	domain.Whole = domain.Disks
+
+	_, err := backup.reconcile(t.Context(), domain)
+	if !errors.Is(err, errNoParent) || len(machine.checkpoints) != 0 {
+		t.Errorf("error = %v with checkpoints %v, want neither parent nor checkpoints", err, machine.checkpoints)
+	}
+}
+
 func TestReconcileKeepsCheckpointsWithoutRepository(t *testing.T) {
 	t.Parallel()
 

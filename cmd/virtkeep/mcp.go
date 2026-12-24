@@ -52,7 +52,8 @@ func (s *settings) mcpServer() *mcp.Server {
 	server := mcp.NewServer(&program, nil)
 
 	addQuery(server, toolMachines, "List the virtual machines of this host, their disks, and whether each disk can be "+
-		"backed up. \"configured\" means that the scheduled backups include the machine.",
+		"backed up. \"configured\" means that the scheduled backups include the machine, and \"whole\" that every "+
+		"backup reads the disk whole.",
 		func(ctx context.Context, _ noInput) (any, error) {
 			machines, err := s.machines(ctx)
 

@@ -119,7 +119,13 @@ func (b *Backup) plan(ctx context.Context, request storeRequest, sources []*capt
 	}
 
 	for index, source := range sources {
-		err = tree.addDisk(ctx, request.domain.Disks[index], source, request.base, b.RegionSize, created)
+		name, base := request.domain.Disks[index], request.base
+		if !request.domain.Records(name) {
+			// Nothing tells which of its regions are still as the parent has them.
+			base = nil
+		}
+
+		err = tree.addDisk(ctx, name, source, base, b.RegionSize, created)
 		if err != nil {
 			return plan{}, err
 		}
@@ -205,7 +211,7 @@ func openSources(ctx context.Context, request storeRequest) ([]*capture.Source, 
 
 	for _, disk := range request.domain.Disks {
 		bitmap := ""
-		if request.base != nil {
+		if request.base != nil && request.domain.Records(disk) {
 			bitmap = hypervisor.BitmapName(disk)
 		}
 
@@ -257,12 +263,12 @@ func (p *plan) addDisk(
 		clean := reusable && !dirty.Has(index)
 
 		switch {
-		case clean && !base.compare:
+		case clean && !base.compares():
 		case clean || data.Has(index):
 			file.ModTime, file.Content = created, reader(source, layout, index)
 			p.read++
 
-			if base != nil && base.compare {
+			if base.compares() {
 				err = errors.Join(err, p.suspect(file, reusable, dirty.Has(index)))
 			}
 		default:

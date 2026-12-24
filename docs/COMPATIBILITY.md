@@ -33,8 +33,9 @@ discos con cadena de backing files y otras arquitecturas.
 
 | Tipo | Estado |
 | --- | --- |
-| qcow2 | Admitido |
-| raw, LVM, SCSI directo (`lun`) y otros | La copia falla, salvo que la configuración excluya el disco |
+| qcow2 (`compat=1.1`) | FULL e incrementales |
+| raw, dispositivos de bloques como LVM y qcow2 antiguos (`compat=0.10`) | Se leen enteros en cada copia |
+| `lun`, `vhostuser` y `shareable` | La copia falla, salvo que la configuración excluya el disco |
 | CD-ROM, disquete, discos de solo lectura y excluidos | No se copian; consta en el manifiesto |
 | Dispositivos SCSI (`hostdev`) y directorios (`filesystem`) del anfitrión | Igual que los anteriores |
 | Memoria en un fichero (`nvdimm`) y `pstore` | Igual que los anteriores |
@@ -54,3 +55,6 @@ discos con cadena de backing files y otras arquitecturas.
 | Scratch lleno | Falla la escritura del invitado; la copia sigue siendo coherente |
 | Dominio apagado | No admite copias; arrancado en pausa, sí |
 | Cambiar el tamaño de un disco con checkpoints | Permitido; virtkeep hace un FULL |
+| Checkpoint con un disco raw o qcow2 antiguo | Lo rechaza; una copia sin checkpoint, no |
+| Incremental desde un checkpoint que no incluye un disco | Error 109, salvo con `backupmode='full'` en ese disco |
+| Fallo al borrar un checkpoint | El siguiente se queda sin padre, y la lista pierde el orden |

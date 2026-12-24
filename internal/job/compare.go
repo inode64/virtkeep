@@ -18,6 +18,9 @@ func (b *Backup) isDue(wholeRead time.Time) bool {
 	return b.CompareEvery > 0 && time.Since(wholeRead).Abs() >= b.CompareEvery
 }
 
+// compares is false for a disk without a parent.
+func (p *parent) compares() bool { return p != nil && p.compare }
+
 // compare looks for differences in the regions that nobody had written to, when the backup has read them again.
 func (b *Backup) compare(ctx context.Context, base *parent, result Result) error {
 	if base == nil || !base.compare {

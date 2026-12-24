@@ -2,6 +2,7 @@
 package hypervisor
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -63,6 +64,8 @@ type Domain struct {
 	Owner *Owner
 	// Disks are the targets of the disks to back up.
 	Disks []string
+	// Whole are the ones among them that every backup reads whole, because their modified blocks cannot be recorded.
+	Whole []string
 	// Omitted describes the parts of the machine that are not backed up.
 	Omitted []string
 
@@ -70,13 +73,19 @@ type Domain struct {
 	UUID   uuid.UUID
 }
 
+// Records reports whether the modified blocks of a disk are recorded.
+func (d *Domain) Records(disk string) bool { return !slices.Contains(d.Whole, disk) }
+
+// Checkpointed reports whether the machine can have checkpoints, for which one disk with a record is enough.
+func (d *Domain) Checkpointed() bool { return len(d.Whole) < len(d.Disks) }
+
 // BackupRequest describes a pull backup of a domain.
 type BackupRequest struct {
 	// Socket is where QEMU will export the disks.
 	Socket string
 	// ScratchDirectory receives the old content of the blocks written during the backup.
 	ScratchDirectory string
-	// Checkpoint is created at the same instant as the backup.
+	// Checkpoint is created at the same instant as the backup. It is empty if the domain cannot have checkpoints.
 	Checkpoint string
 	// Incremental is the checkpoint to compare with. It is empty for a full backup.
 	Incremental string
@@ -151,12 +160,17 @@ func (c *Client) BeginBackup(ctx context.Context, domain Domain, request BackupR
 		return err
 	}
 
-	backup, checkpoint, err := backupXML(domain.Disks, request)
+	backup, checkpoint, err := backupXML(domain, request)
 	if err != nil {
 		return err
 	}
 
-	err = c.connection.DomainBackupBegin(domain.handle, backup, libvirt.OptString{checkpoint}, 0)
+	var optional libvirt.OptString
+	if checkpoint != "" {
+		optional = libvirt.OptString{checkpoint}
+	}
+
+	err = c.connection.DomainBackupBegin(domain.handle, backup, optional, 0)
 	if hasCode(err, libvirt.ErrCheckpointInconsistent) {
 		return fmt.Errorf("%w: %w", ErrBrokenCheckpoint, err)
 	}
@@ -254,12 +268,23 @@ func (c *Client) Checkpoints(ctx context.Context, domain Domain) ([]string, erro
 		return nil, fmt.Errorf("list the checkpoints of %s: %w", domain.Name, err)
 	}
 
+	checkpoints = slices.DeleteFunc(checkpoints, func(checkpoint libvirt.DomainCheckpoint) bool {
+		return !strings.HasPrefix(checkpoint.Name, CheckpointPrefix)
+	})
+
+	if len(checkpoints) > 1 {
+		err = c.sortCheckpoints(checkpoints)
+		if err != nil {
+			return nil, fmt.Errorf("sort the checkpoints of %s: %w", domain.Name, err)
+		}
+	}
+
 	names := make([]string, 0, len(checkpoints))
 	for _, checkpoint := range checkpoints {
 		names = append(names, checkpoint.Name)
 	}
 
-	return slices.DeleteFunc(names, func(name string) bool { return !strings.HasPrefix(name, CheckpointPrefix) }), nil
+	return names, nil
 }
 
 // DeleteCheckpoint removes a checkpoint; libvirt merges its changes into the previous one.
@@ -279,6 +304,31 @@ func (c *Client) DiscardCheckpoint(ctx context.Context, domain Domain, name stri
 	if metadataErr != nil {
 		return errors.Join(err, metadataErr)
 	}
+
+	return nil
+}
+
+// sortCheckpoints puts the oldest first. When libvirt fails to delete a checkpoint, it forgets that the next one comes
+// after it, and lists them in any order.
+func (c *Client) sortCheckpoints(checkpoints []libvirt.DomainCheckpoint) error {
+	created := make(map[string]int64, len(checkpoints))
+
+	for _, checkpoint := range checkpoints {
+		description, err := c.connection.DomainCheckpointGetXMLDesc(checkpoint,
+			uint32(libvirt.DomainCheckpointXMLNoDomain))
+		if err != nil {
+			return fmt.Errorf("get the description of %s: %w", checkpoint.Name, err)
+		}
+
+		created[checkpoint.Name], err = parseCheckpointTime(description)
+		if err != nil {
+			return err
+		}
+	}
+
+	slices.SortStableFunc(checkpoints, func(a, b libvirt.DomainCheckpoint) int {
+		return cmp.Compare(created[a.Name], created[b.Name])
+	})
 
 	return nil
 }
@@ -319,7 +369,7 @@ func (c *Client) find(ctx context.Context, name string) (libvirt.Domain, error) 
 
 func (c *Client) describe(handle libvirt.Domain, exclude []string) (Domain, error) {
 	domain := Domain{
-		Name: handle.Name, XML: "", Firmware: "", TPM: "", Owner: nil, Disks: nil, Omitted: nil,
+		Name: handle.Name, XML: "", Firmware: "", TPM: "", Owner: nil, Disks: nil, Whole: nil, Omitted: nil,
 		handle: handle, UUID: uuid.UUID(handle.UUID),
 	}
 

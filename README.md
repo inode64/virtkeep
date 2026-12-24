@@ -99,7 +99,10 @@ como root, así que virtkeep lo rechaza si otros usuarios pueden leerlo o su gru
 
 ### Límites
 
-- Solo se copian discos qcow2. Con uno raw, LVM o de otro tipo, la copia de esa VM falla, salvo que se excluya.
+- Solo los discos qcow2 (`compat=1.1`) tienen incrementales. Los raw, LVM y qcow2 antiguos se leen enteros en cada copia,
+  aunque solo se guarda lo nuevo. `virtkeep list` dice cuáles son.
+- La copia de una VM falla si tiene un disco `lun`, `vhostuser` o `shareable`, salvo que se excluya: otro programa puede
+  escribir en él durante la copia.
 - No se copia lo que la VM guarda fuera de sus discos, como un dispositivo SCSI o un directorio del anfitrión. Cada copia
   lo dice en el log y en su manifiesto.
 - La NVRAM de UEFI y el TPM se leen justo después del instante de los discos. Si el firmware está escribiendo su NVRAM,

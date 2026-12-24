@@ -28,6 +28,8 @@ type Disk struct {
 	Problem string `json:"problem,omitzero"`
 	// Size is what the machine sees. It is zero when libvirt cannot tell.
 	Size uint64 `json:"size"`
+	// Whole tells that every backup reads the disk whole, because its modified blocks cannot be recorded.
+	Whole bool `json:"whole"`
 }
 
 // Machines lists the virtual machines, also the ones that are not running. The function returns the disks that the
@@ -114,14 +116,11 @@ func parseDisks(description string, exclude []string) ([]Disk, error) {
 	disks := make([]Disk, 0, len(definition.Disks))
 
 	for _, device := range definition.Disks {
-		problem, err := device.omission(exclude)
-		if err != nil {
-			problem = errUnsupported.Error()
-		}
+		problem := cmp.Or(device.omission(exclude), device.obstacle())
 
 		disks = append(disks, Disk{
 			Name: device.Target.Name, Format: device.Driver.Type, Source: device.Source.String(), Problem: problem,
-			Size: 0,
+			Size: 0, Whole: problem == "" && !device.recordable(),
 		})
 	}
 

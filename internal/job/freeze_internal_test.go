@@ -186,7 +186,9 @@ func begin(ctx context.Context, machine Hypervisor, policy Freeze) (manifest.Con
 	backup, _ := testBackup(nil, nil)
 	backup.Hypervisor = machine
 
-	return backup.begin(ctx, testDomain(testDisk), hypervisor.BackupRequest{}, policy)
+	return backup.begin(ctx, testDomain(testDisk), hypervisor.BackupRequest{
+		Socket: "", ScratchDirectory: "", Checkpoint: newer, Incremental: "",
+	}, policy)
 }
 
 // TestStoppedWhileFrozen checks that the guest does not stay frozen when the program has to end.

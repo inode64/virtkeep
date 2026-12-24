@@ -39,6 +39,7 @@ que todas las combinaciones soportan lo mismo.
 | --- | --- |
 | qcow2 v3 | FULL e incremental |
 | raw, LVM u otro sin bitmap persistente | Lectura completa en cada copia; Restic deduplica lo ya guardado |
+| `lun`, `vhostuser` o `shareable` | La copia falla, salvo que se excluya: no se puede capturar en un instante |
 | CD-ROM, disquete, `readonly`, o excluido en la configuración | No se copia; se registra en el manifiesto |
 
 ## 4. Requisitos funcionales

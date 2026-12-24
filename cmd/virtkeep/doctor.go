@@ -139,6 +139,10 @@ func (s *settings) checkMachine(ctx context.Context, machine config.Machine) (st
 	parts := append([]string{"disks " + strings.Join(domain.Disks, ", ")}, domain.Omitted...)
 	report := strings.Join(parts, "; without ")
 
+	if len(domain.Whole) != 0 {
+		report += "; every backup reads whole " + strings.Join(domain.Whole, ", ")
+	}
+
 	if off {
 		report += "; it is off, and it will be started in pause during the backup"
 	}

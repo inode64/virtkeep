@@ -158,11 +158,13 @@ func (b *Backup) contents(ctx context.Context, snapshotID string) ([]restic.File
 	return files, description, nil
 }
 
-// comparable reports whether the domain still has the disks of the snapshot.
+// comparable reports whether the domain still has the disks of the snapshot. If one of them could not record its
+// changes and now it can, libvirt says that the checkpoint does not have it.
 func (b *Backup) comparable(domain hypervisor.Domain, description manifest.Manifest) bool {
-	return slices.EqualFunc(domain.Disks, description.Disks, func(name string, disk manifest.Disk) bool {
-		return name == disk.Name && disk.RegionSize == b.RegionSize
-	})
+	return domain.Checkpointed() &&
+		slices.EqualFunc(domain.Disks, description.Disks, func(name string, disk manifest.Disk) bool {
+			return name == disk.Name && disk.RegionSize == b.RegionSize
+		})
 }
 
 func (p *parent) index(files []restic.File) {

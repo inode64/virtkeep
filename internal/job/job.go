@@ -156,6 +156,11 @@ func (b *Backup) advance(
 		b.Logger.InfoContext(ctx, "some parts are not backed up", "parts", domain.Omitted)
 	}
 
+	if len(domain.Whole) != 0 {
+		b.Logger.InfoContext(ctx, "some disks are always read whole, because their changes cannot be recorded",
+			"disks", domain.Whole)
+	}
+
 	err := b.settle(ctx, domain, space)
 	if err != nil {
 		return Result{}, err
@@ -193,7 +198,7 @@ func (b *Backup) advance(
 func (b *Backup) wait(
 	ctx context.Context, request Request, domain hypervisor.Domain, space *workspace, base *parent,
 ) (Result, error) {
-	if base == nil || base.compare {
+	if base == nil || base.compare || len(domain.Whole) != 0 {
 		err := b.waitFull(ctx, domain)
 		if err != nil {
 			return Result{}, err
@@ -305,7 +310,7 @@ func (b *Backup) refresh(
 		return current, errors.Join(fmt.Errorf("%w: %s", errReplaced, request.Machine), b.stopIdle(ctx, current))
 	}
 
-	if base != nil && !slices.Equal(current.Disks, domain.Disks) {
+	if base != nil && (!slices.Equal(current.Disks, domain.Disks) || !slices.Equal(current.Whole, domain.Whole)) {
 		return current, fmt.Errorf("%w: they are %q", errLayoutChanged, current.Disks)
 	}
 
@@ -324,8 +329,12 @@ func (b *Backup) attempt(
 	order := hypervisor.BackupRequest{
 		Socket:           space.socket(),
 		ScratchDirectory: space.scratch(),
-		Checkpoint:       hypervisor.CheckpointPrefix + request.Run.String(),
+		Checkpoint:       "",
 		Incremental:      "",
+	}
+
+	if domain.Checkpointed() {
+		order.Checkpoint = hypervisor.CheckpointPrefix + request.Run.String()
 	}
 
 	if base != nil {
@@ -377,18 +386,20 @@ func (b *Backup) confirm(ctx context.Context, domain hypervisor.Domain, previous
 	}
 }
 
-// rollback deletes the new checkpoint first: without it, the snapshot can never become a parent.
+// rollback deletes the new checkpoint first, if there is one: without it, the snapshot can never become a parent.
 func (b *Backup) rollback(ctx context.Context, domain hypervisor.Domain, checkpoint, snapshotID string) {
-	err := b.Hypervisor.DeleteCheckpoint(ctx, domain, checkpoint)
-	if err != nil {
-		b.Logger.ErrorContext(ctx, "the checkpoint of the failed run remains until the next one", "error", err)
+	if checkpoint != "" {
+		err := b.Hypervisor.DeleteCheckpoint(ctx, domain, checkpoint)
+		if err != nil {
+			b.Logger.ErrorContext(ctx, "the checkpoint of the failed run remains until the next one", "error", err)
+		}
 	}
 
 	if snapshotID == "" {
 		return
 	}
 
-	err = b.Repository.Forget(ctx, snapshotID)
+	err := b.Repository.Forget(ctx, snapshotID)
 	if err != nil {
 		b.Logger.WarnContext(ctx, "the unusable snapshot remains in the repository", "error", err)
 	}

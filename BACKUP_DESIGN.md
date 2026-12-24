@@ -52,11 +52,28 @@ Reglas:
 
 ## 3. Varios discos
 
-Todos los discos de la VM van en el mismo job. Un disco sin bitmap (raw, LVM o recién añadido) puede ir en modo `full`
-dentro de un job incremental mediante el atributo `backupmode` de su elemento `<disk>`.
+Todos los discos de la VM van en el mismo job, así que son del mismo instante.
 
-Eso todavía no está hecho: hoy un disco que no es qcow2 hace fallar la copia, salvo que la configuración lo excluya.
-Omitirlo sin más dejaría una copia incompleta que parece completa.
+Solo un qcow2 de la versión 3 (`compat=1.1`) puede guardar el registro de bloques modificados. Los demás (raw, LVM, un
+qcow2 antiguo) se leen enteros en cada copia, con `backupmode='full'` dentro del mismo job incremental, y no entran en el
+checkpoint. Restic no vuelve a guardar lo que ya tenía, pero el coste de lectura y CPU es el de un FULL:
+
+- La copia ocupa un turno de `parallel_full`, aunque los demás discos sean incrementales.
+- El contraste periódico no los compara: no hay un registro que comprobar.
+- Si ningún disco tiene registro, la VM no tiene checkpoints y todas sus copias son FULL.
+- La versión de un qcow2 no está en la definición, así que se lee en la cabecera de la imagen.
+- Si un disco pasa a tener registro, la copia siguiente es un FULL, porque el checkpoint no lo incluye. Si lo pierde, los
+  demás siguen con incrementales. El checkpoint anterior ya no se puede borrar normalmente, y su bitmap queda en los
+  otros discos.
+
+La copia falla, salvo que se excluya el disco, cuando podría mezclar dos instantes. QEMU solo guarda el contenido antiguo
+de lo que escribe él mismo, y libvirt no rechaza estos discos:
+
+- `device='lun'`: la VM envía sus propias órdenes al dispositivo.
+- `type='vhostuser'`: escribe otro programa.
+- `<shareable/>`: pueden escribir otras VM.
+
+Un disco que no se puede copiar nunca se omite sin más: dejaría una copia incompleta que parece completa.
 
 ## 4. Scratch y staging
 
@@ -156,6 +173,8 @@ pasó, sin guardar nada más. Al empezar, con la VM bloqueada:
 | C1 → C2 | Falta, está incompleto o ha perdido datos | Borrar C2 y volver a evaluar C1 |
 | Cualquiera | El repositorio no responde | No tocar nada y terminar con error |
 
+El más reciente se decide por la fecha de creación. libvirt los da en orden, pero lo pierde si falla al borrar uno.
+
 Este es también el camino normal: no hay un modo de recuperación aparte.
 
 Con Ctrl+C, `SIGTERM` o al cerrarse el terminal, la copia se abandona, se cierra el job y se borra el checkpoint nuevo.
@@ -228,6 +247,8 @@ Las marcadas con ✔ están en `internal/integration` y se ejecutan con `make te
   `VIRTKEEP_GUEST_IMAGE`).
 - ✔ QEMU terminado con `SIGKILL`: el bitmap inconsistente fuerza un FULL.
 - ✔ Cambio de tamaño.
+- ✔ Discos raw y qcow2 antiguos junto a otro con incrementales, y conversión de un formato a otro.
+- ✔ VM sin ningún disco con registro.
 - ✔ Disco conectado mientras la VM espera su turno.
 - Disco retirado, snapshot externo y block commit.
 - ✔ Checkpoints de otra herramienta en el mismo dominio.

@@ -47,7 +47,7 @@ backup:
   staging: auto
   staging_limit: 16GiB
   # How many machines are backed up at the same time, and how many of them can be read whole. After a power failure
-  # every machine needs a full backup.
+  # every machine needs a full backup, and one with a disk that is not qcow2 always counts here.
   parallel: 1
   parallel_full: 1
   # Time limit for each machine, without the time that it waits for the others.

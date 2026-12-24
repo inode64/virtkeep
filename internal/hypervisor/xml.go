@@ -5,6 +5,8 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"io"
+	"os"
 	"os/user"
 	"path/filepath"
 	"slices"
@@ -14,10 +16,13 @@ import (
 
 var (
 	errNoDisks     = errors.New("no disk can be backed up")
-	errUnsupported = errors.New("only qcow2 disks are supported")
+	errUnsupported = errors.New("the disk cannot be copied as it was at one instant")
 	errFirmware    = errors.New("unsupported storage for the UEFI variables")
 	errOwner       = errors.New("cannot tell which user runs QEMU")
 )
+
+// oldQCOW2 is how an image of the version 2 of the format begins.
+const oldQCOW2 = "QFI\xfb\x00\x00\x00\x02"
 
 type domainXML struct {
 	XMLName xml.Name `xml:"domain"`
@@ -71,11 +76,13 @@ type labelXML struct {
 }
 
 type domainDiskXML struct {
-	ReadOnly *struct{}     `xml:"readonly"`
-	Source   diskSourceXML `xml:"source"`
-	Device   string        `xml:"device,attr"`
-	Driver   driverXML     `xml:"driver"`
-	Target   targetXML     `xml:"target"`
+	ReadOnly  *struct{}     `xml:"readonly"`
+	Shareable *struct{}     `xml:"shareable"`
+	Source    diskSourceXML `xml:"source"`
+	Type      string        `xml:"type,attr"`
+	Device    string        `xml:"device,attr"`
+	Driver    driverXML     `xml:"driver"`
+	Target    targetXML     `xml:"target"`
 }
 
 // diskSourceXML has a different attribute for each type of disk.
@@ -120,6 +127,7 @@ type backupDiskXML struct {
 	Scratch      *scratchXML `xml:"scratch"`
 	Name         string      `xml:"name,attr"`
 	Backup       string      `xml:"backup,attr"`
+	Mode         string      `xml:"backupmode,attr,omitempty"`
 	Type         string      `xml:"type,attr,omitempty"`
 	ExportName   string      `xml:"exportname,attr,omitempty"`
 	ExportBitmap string      `xml:"exportbitmap,attr,omitempty"`
@@ -133,6 +141,8 @@ type checkpointXML struct {
 	XMLName xml.Name            `xml:"domaincheckpoint"`
 	Name    string              `xml:"name"`
 	Disks   []checkpointDiskXML `xml:"disks>disk"`
+	// Created is a number of seconds that libvirt writes.
+	Created int64 `xml:"creationTime,omitempty"`
 }
 
 type checkpointDiskXML struct {
@@ -202,15 +212,20 @@ func (d *Domain) selectDisks(devices []domainDiskXML, exclude []string) error {
 	for _, disk := range devices {
 		name := disk.Target.Name
 
-		reason, err := disk.omission(exclude)
-		if err != nil {
-			return err
+		if reason := disk.omission(exclude); reason != "" {
+			d.Omitted = append(d.Omitted, "the disk "+name+", because "+reason)
+
+			continue
 		}
 
-		if reason == "" {
-			d.Disks = append(d.Disks, name)
-		} else {
-			d.Omitted = append(d.Omitted, "the disk "+name+", because "+reason)
+		if obstacle := disk.obstacle(); obstacle != "" {
+			return fmt.Errorf("%w: %s, because %s", errUnsupported, name, obstacle)
+		}
+
+		d.Disks = append(d.Disks, name)
+
+		if !disk.recordable() {
+			d.Whole = append(d.Whole, name)
 		}
 	}
 
@@ -242,20 +257,52 @@ func (d *Domain) omitStorage(definition domainXML) {
 	}
 }
 
-// omission returns why a disk is left out of the backups, or an error if that would not be right.
-func (d domainDiskXML) omission(exclude []string) (string, error) {
+// omission returns why a disk is left out of the backups, if that is right.
+func (d domainDiskXML) omission(exclude []string) string {
 	switch {
 	case d.ReadOnly != nil:
-		return "the machine cannot write to it", nil
+		return "the machine cannot write to it"
 	case d.Device == "cdrom" || d.Device == "floppy":
-		return "its medium is removable", nil
+		return "its medium is removable"
 	case slices.Contains(exclude, d.Target.Name):
-		return "the configuration excludes it", nil
-	case d.Driver.Type != "qcow2":
-		return "", fmt.Errorf("%w: %s is %q", errUnsupported, d.Target.Name, d.Driver.Type)
+		return "the configuration excludes it"
 	default:
-		return "", nil
+		return ""
 	}
+}
+
+// obstacle returns why a copy of the disk could mix two instants. QEMU only keeps the old content of the blocks that it
+// writes itself, and libvirt does not reject these disks.
+func (d domainDiskXML) obstacle() string {
+	switch {
+	case d.Device == "lun":
+		return "the machine sends its own orders to the device"
+	case d.Type == "vhostuser":
+		return "another program writes to it"
+	case d.Shareable != nil:
+		return "other machines can write to it"
+	default:
+		return ""
+	}
+}
+
+// recordable reports whether QEMU can store in the image the record of its modified blocks.
+func (d domainDiskXML) recordable() bool {
+	return d.Driver.Type == "qcow2" && !d.Source.isOldQCOW2()
+}
+
+// isOldQCOW2 recognizes the version 2 of the format, which has no place for the record. The definition does not tell
+// which one it is. When the image cannot be read from here, libvirt rejects the backup if it is an old one.
+func (s diskSourceXML) isOldQCOW2() bool {
+	image, err := os.Open(cmp.Or(s.File, s.Device))
+	if err != nil {
+		return false
+	}
+
+	header := make([]byte, len(oldQCOW2))
+	_, err = io.ReadFull(image, header)
+
+	return errors.Join(err, image.Close()) == nil && string(header) == oldQCOW2
 }
 
 func selectFirmware(definition domainXML) (string, error) {
@@ -331,41 +378,65 @@ func parseBackupSocket(description string) (string, error) {
 	return backup.Server.Socket, nil
 }
 
+func parseCheckpointTime(description string) (int64, error) {
+	var checkpoint checkpointXML
+
+	err := xml.Unmarshal([]byte(description), &checkpoint)
+	if err != nil {
+		return 0, fmt.Errorf("decode the checkpoint: %w", err)
+	}
+
+	return checkpoint.Created, nil
+}
+
 // BitmapName returns the name under which a disk exports its dirty bitmap.
 func BitmapName(disk string) string {
 	return "virtkeep-" + disk
 }
 
-func backupXML(disks []string, request BackupRequest) (string, string, error) {
+func backupXML(domain Domain, request BackupRequest) (string, string, error) {
 	backup := domainBackupXML{
 		XMLName:     xml.Name{Space: "", Local: "domainbackup"},
 		Mode:        "pull",
 		Incremental: request.Incremental,
 		Server:      serverXML{Transport: "unix", Socket: request.Socket},
-		Disks:       make([]backupDiskXML, 0, len(disks)),
+		Disks:       make([]backupDiskXML, 0, len(domain.Disks)),
 	}
 	checkpoint := checkpointXML{
 		XMLName: xml.Name{Space: "", Local: "domaincheckpoint"},
 		Name:    request.Checkpoint,
-		Disks:   make([]checkpointDiskXML, 0, len(disks)),
+		Created: 0,
+		Disks:   make([]checkpointDiskXML, 0, len(domain.Disks)),
 	}
 
-	for _, disk := range disks {
+	for _, disk := range domain.Disks {
 		entry := backupDiskXML{
-			Name: disk, Backup: "yes", Type: "file", ExportName: disk, ExportBitmap: "",
+			Name: disk, Backup: "yes", Mode: "", Type: "file", ExportName: disk, ExportBitmap: "",
 			Scratch: &scratchXML{File: filepath.Join(request.ScratchDirectory, disk+".qcow2")},
 		}
-		if request.Incremental != "" {
+
+		switch {
+		case request.Incremental == "":
+		case domain.Records(disk):
 			entry.ExportBitmap = BitmapName(disk)
+		default:
+			entry.Mode = "full"
 		}
 
 		backup.Disks = append(backup.Disks, entry)
-		checkpoint.Disks = append(checkpoint.Disks, checkpointDiskXML{Name: disk, Checkpoint: "bitmap"})
+
+		if domain.Records(disk) {
+			checkpoint.Disks = append(checkpoint.Disks, checkpointDiskXML{Name: disk, Checkpoint: "bitmap"})
+		}
 	}
 
 	backupText, err := xml.Marshal(backup)
 	if err != nil {
 		return "", "", fmt.Errorf("encode the backup request: %w", err)
+	}
+
+	if request.Checkpoint == "" {
+		return string(backupText), "", nil
 	}
 
 	checkpointText, err := xml.Marshal(checkpoint)

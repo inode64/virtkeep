@@ -61,8 +61,13 @@ func listCommand(ctx context.Context, arguments []string, stdout, stderr io.Writ
 		}
 
 		for _, disk := range machine.Disks {
+			backup := "yes"
+			if disk.Whole {
+				backup = "yes, always read whole"
+			}
+
 			table.row(machine.Name, state, configured, disk.Name, cmp.Or(disk.Format, noValue),
-				config.Size(disk.Size).String(), cmp.Or(disk.Problem, "yes"), cmp.Or(disk.Source, noValue))
+				config.Size(disk.Size).String(), cmp.Or(disk.Problem, backup), cmp.Or(disk.Source, noValue))
 		}
 	}
 
