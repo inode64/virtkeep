@@ -8,6 +8,8 @@ import (
 	"uuid"
 
 	"github.com/beevik/etree"
+
+	"github.com/inode64/virtkeep/internal/manifest"
 )
 
 var errDefinition = errors.New("unexpected definition of the machine")
@@ -140,7 +142,7 @@ func (l layout) moveState(root *etree.Element) []string {
 
 	firmware := ""
 	if l.firmware {
-		firmware = filepath.Join(l.directory, "nvram.fd")
+		firmware = filepath.Join(l.directory, manifest.FirmwareFile)
 	}
 
 	if variables != nil {
@@ -171,7 +173,7 @@ func (l layout) moveState(root *etree.Element) []string {
 
 	// Without a source, libvirt chooses the place from the UUID.
 	if source := backend.SelectElement("source"); source != nil {
-		location := filepath.Join(l.directory, "tpm")
+		location := filepath.Join(l.directory, manifest.TPMDirectory)
 		if source.SelectAttrValue("type", "") == "file" {
 			location = filepath.Join(location, filepath.Base(source.SelectAttrValue("path", "")))
 		}

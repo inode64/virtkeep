@@ -2,9 +2,12 @@
 package manifest
 
 import (
+	"bytes"
+	"context"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"math"
 	"strings"
@@ -15,16 +18,22 @@ import (
 )
 
 const (
-	// Path is the location of the manifest inside a snapshot.
-	Path = "meta/manifest.json"
-	// DomainPath is the location of the domain definition inside a snapshot.
-	DomainPath = "meta/domain.xml"
-	// FirmwarePath is the location of the UEFI variables inside a snapshot.
-	FirmwarePath = "meta/nvram.fd"
-	// TPMPath is the directory of the state of the TPM inside a snapshot.
-	TPMPath = "meta/tpm"
-	// Root is the directory of the snapshot that contains all of them.
+	// Root is the directory of the snapshot that contains the files that are not disks.
 	Root = "meta"
+	// Path is the location of the manifest inside a snapshot.
+	Path = Root + "/manifest.json"
+	// DomainFile is the name of the domain definition, also in a restored machine.
+	DomainFile = "domain.xml"
+	// DomainPath is the location of the domain definition inside a snapshot.
+	DomainPath = Root + "/" + DomainFile
+	// FirmwareFile is the name of the UEFI variables, also in a restored machine.
+	FirmwareFile = "nvram.fd"
+	// FirmwarePath is the location of the UEFI variables inside a snapshot.
+	FirmwarePath = Root + "/" + FirmwareFile
+	// TPMDirectory is the name of the directory of the state of the TPM, also in a restored machine.
+	TPMDirectory = "tpm"
+	// TPMPath is the directory of the state of the TPM inside a snapshot.
+	TPMPath = Root + "/" + TPMDirectory
 	// Version is the format that this program writes and reads.
 	Version = 1
 )
@@ -88,6 +97,28 @@ func (m Manifest) Encode() ([]byte, error) {
 	}
 
 	return data, nil
+}
+
+// Source reads the files of the snapshots.
+type Source interface {
+	Dump(ctx context.Context, snapshotID, path string, output io.Writer) error
+}
+
+// Read returns the manifest of a snapshot.
+func Read(ctx context.Context, source Source, snapshotID string) (Manifest, error) {
+	var encoded bytes.Buffer
+
+	err := source.Dump(ctx, snapshotID, "/"+Path, &encoded)
+	if err != nil {
+		return Manifest{}, fmt.Errorf("read the manifest: %w", err)
+	}
+
+	description, err := Decode(encoded.Bytes())
+	if err != nil {
+		return Manifest{}, fmt.Errorf("snapshot %s: %w", snapshotID, err)
+	}
+
+	return description, nil
 }
 
 // Decode reads and validates a stored manifest.

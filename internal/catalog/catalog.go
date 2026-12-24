@@ -80,9 +80,7 @@ func Points(ctx context.Context, repository Repository) ([]Point, error) {
 			Machine:  name,
 			UUID:     identifier,
 			Host:     snapshot.Host,
-			Run: snapshot.Tag(
-				RunTag,
-			),
+			Run:      snapshot.Tag(RunTag),
 			Full:     snapshot.Parent == "",
 			Complete: snapshot.Complete(),
 			Partial:  snapshot.Partial(),
@@ -179,6 +177,9 @@ type Status struct {
 	Complete   int   `json:"complete"`
 	Incomplete int   `json:"incomplete"`
 }
+
+// Age returns the time since the newest complete backup.
+func (s Status) Age() time.Duration { return time.Duration(s.AgeSeconds) * time.Second }
 
 // Pending returns the points of a machine, the oldest first, that have to be copied to another repository. They are the
 // ones that are newer than everything that it has of the machine: the others were already there, and its own retention

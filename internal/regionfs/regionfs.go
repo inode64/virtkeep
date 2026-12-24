@@ -115,11 +115,7 @@ func (t *Tree) build(ctx context.Context, root *fs.Inode, files []File) {
 	directories := map[string]*fs.Inode{"": root}
 
 	for _, file := range files {
-		parent, name := "", file.Name
-		if before, after, found := strings.CutLast(file.Name, "/"); found {
-			parent, name = before, after
-		}
-
+		parent, name := split(file.Name)
 		inode := makeDirectory(ctx, directories, parent)
 		content := new(node)
 		content.tree, content.file = t, file
@@ -134,17 +130,22 @@ func makeDirectory(ctx context.Context, directories map[string]*fs.Inode, path s
 		return inode
 	}
 
-	parent, name := "", path
-	if before, after, found := strings.CutLast(path, "/"); found {
-		parent, name = before, after
-	}
-
+	parent, name := split(path)
 	container := makeDirectory(ctx, directories, parent)
 	inode := container.NewPersistentInode(ctx, new(directory), attributes(fuse.S_IFDIR))
 	container.AddChild(name, inode, false)
 	directories[path] = inode
 
 	return inode
+}
+
+// split separates the name of a file from the directory that contains it, which is empty for the root.
+func split(path string) (string, string) {
+	if parent, name, found := strings.CutLast(path, "/"); found {
+		return parent, name
+	}
+
+	return "", path
 }
 
 func attributes(mode uint32) fs.StableAttr {

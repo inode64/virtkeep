@@ -48,7 +48,7 @@ type DiskRequest struct {
 
 // Disk writes a disk of a snapshot to a new image.
 func Disk(ctx context.Context, repository Repository, request DiskRequest) error {
-	description, err := Describe(ctx, repository, request.Snapshot)
+	description, err := manifest.Read(ctx, repository, request.Snapshot)
 	if err != nil {
 		return err
 	}
@@ -91,7 +91,7 @@ func Machine(ctx context.Context, repository Repository, request MachineRequest)
 
 	request.Directory = directory
 
-	description, err := Describe(ctx, repository, request.Snapshot)
+	description, err := manifest.Read(ctx, repository, request.Snapshot)
 	if err != nil {
 		return Restored{}, err
 	}
@@ -132,8 +132,8 @@ func fillDirectory(
 		return Restored{}, fmt.Errorf("open the destination: %w", err)
 	}
 
-	err = dumpTar(ctx, repository, request.Snapshot, manifest.Root, func(archive *tar.Reader) error {
-		return extractState(archive, root)
+	err = dump(ctx, repository, request.Snapshot, manifest.Root, func(header *tar.Header, content io.Reader) error {
+		return extractState(header, content, root)
 	})
 	if err != nil {
 		return Restored{}, errors.Join(err, root.Close())
@@ -158,7 +158,7 @@ func fillDirectory(
 // adapt replaces the definition with one for the restored files.
 func adapt(root *os.Root, request MachineRequest, disks []string) (Restored, error) {
 	const (
-		current  = "domain.xml"
+		current  = manifest.DomainFile
 		original = "domain.original.xml"
 	)
 
@@ -169,7 +169,7 @@ func adapt(root *os.Root, request MachineRequest, disks []string) (Restored, err
 
 	places := layout{
 		directory: request.Directory, format: request.Format, name: request.Name, disks: disks,
-		firmware: exists(root, "nvram.fd"), tpm: exists(root, "tpm"),
+		firmware: exists(root, manifest.FirmwareFile), tpm: exists(root, manifest.TPMDirectory),
 	}
 
 	text, missing, err := places.relocate(string(definition))
@@ -184,7 +184,7 @@ func adapt(root *os.Root, request MachineRequest, disks []string) (Restored, err
 
 	restored := Restored{Definition: text, Missing: missing, TPM: ""}
 	if places.tpm {
-		restored.TPM = filepath.Join(request.Directory, "tpm")
+		restored.TPM = filepath.Join(request.Directory, manifest.TPMDirectory)
 	}
 
 	return restored, nil
@@ -194,23 +194,6 @@ func exists(root *os.Root, name string) bool {
 	_, err := root.Stat(name)
 
 	return err == nil
-}
-
-// Describe reads the manifest of a snapshot.
-func Describe(ctx context.Context, repository Repository, snapshotID string) (manifest.Manifest, error) {
-	var encoded bytes.Buffer
-
-	err := repository.Dump(ctx, snapshotID, "/"+manifest.Path, &encoded)
-	if err != nil {
-		return manifest.Manifest{}, fmt.Errorf("read the manifest: %w", err)
-	}
-
-	description, err := manifest.Decode(encoded.Bytes())
-	if err != nil {
-		return manifest.Manifest{}, fmt.Errorf("snapshot %s: %w", snapshotID, err)
-	}
-
-	return description, nil
 }
 
 // create writes a new image. A qcow2 is written as raw first, because its regions come in the order of the repository.
@@ -308,17 +291,50 @@ func fill(ctx context.Context, repository Repository, snapshotID string, disk ma
 	return nil
 }
 
+// copyRegions writes every region in its place and requires exactly the ones in the manifest.
 func copyRegions(
 	ctx context.Context, repository Repository, snapshotID string, disk manifest.Disk, output io.WriterAt,
 ) error {
-	return dumpTar(ctx, repository, snapshotID, region.Root+"/"+disk.Name, func(archive *tar.Reader) error {
-		return extract(archive, disk, output)
-	})
+	written := make(region.Set)
+
+	err := dump(
+		ctx,
+		repository,
+		snapshotID,
+		region.Root+"/"+disk.Name,
+		func(header *tar.Header, content io.Reader) error {
+			// A negative size is too large when it has no sign.
+			index, err := place(header.Name, uint64(header.Size), disk, written) //nolint:gosec // See above.
+			if err != nil {
+				return err
+			}
+
+			offset := disk.Layout().Offset(index)
+			if offset > math.MaxInt64 {
+				return fmt.Errorf("%w: position of %s", errContent, header.Name)
+			}
+
+			_, err = io.CopyN(io.NewOffsetWriter(output, int64(offset)), content, header.Size)
+			if err != nil {
+				return fmt.Errorf("write region %d: %w", index, err)
+			}
+
+			written[index] = struct{}{}
+
+			return nil
+		},
+	)
+	if err != nil {
+		return err
+	}
+
+	return requireAll(disk, written)
 }
 
-// dumpTar passes a directory of the snapshot to a function that has to read the whole archive.
-func dumpTar(
-	ctx context.Context, repository Repository, snapshotID, directory string, consume func(*tar.Reader) error,
+// dump passes every regular file of a directory of the snapshot to a function.
+func dump(
+	ctx context.Context, repository Repository, snapshotID, directory string,
+	visit func(header *tar.Header, content io.Reader) error,
 ) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -331,7 +347,7 @@ func dumpTar(
 		finished <- errors.Join(err, writer.CloseWithError(err))
 	}()
 
-	err := consume(tar.NewReader(reader))
+	err := eachFile(tar.NewReader(reader), visit)
 	if err == nil {
 		// The archive ends before its padding, which must be consumed or the writer would fail.
 		_, err = io.Copy(io.Discard, reader)
@@ -344,8 +360,7 @@ func dumpTar(
 	return errors.Join(err, reader.CloseWithError(err), <-finished)
 }
 
-// extractState writes the files that are not disks. Their names are relative to the directory of the metadata.
-func extractState(archive *tar.Reader, root *os.Root) error {
+func eachFile(archive *tar.Reader, visit func(header *tar.Header, content io.Reader) error) error {
 	for {
 		header, err := archive.Next()
 		if errors.Is(err, io.EOF) {
@@ -360,19 +375,29 @@ func extractState(archive *tar.Reader, root *os.Root) error {
 			continue
 		}
 
-		name, found := strings.CutPrefix(header.Name, manifest.Root+"/")
-		if !found || !fs.ValidPath(name) || header.Size < 0 {
-			return fmt.Errorf("%w: unexpected file %s", errContent, header.Name)
-		}
-
-		err = writeState(archive, root, name, header.Size)
+		err = visit(header, archive)
 		if err != nil {
-			return fmt.Errorf("write %s: %w", name, err)
+			return err
 		}
 	}
 }
 
-func writeState(archive io.Reader, root *os.Root, name string, size int64) error {
+// extractState writes a file that is not a disk. Its name is relative to the directory of the metadata.
+func extractState(header *tar.Header, content io.Reader, root *os.Root) error {
+	name, found := strings.CutPrefix(header.Name, manifest.Root+"/")
+	if !found || !fs.ValidPath(name) || header.Size < 0 {
+		return fmt.Errorf("%w: unexpected file %s", errContent, header.Name)
+	}
+
+	err := writeState(content, root, name, header.Size)
+	if err != nil {
+		return fmt.Errorf("write %s: %w", name, err)
+	}
+
+	return nil
+}
+
+func writeState(content io.Reader, root *os.Root, name string, size int64) error {
 	err := root.MkdirAll(path.Dir(name), privateMode)
 	if err != nil {
 		return fmt.Errorf("create the directory: %w", err)
@@ -383,49 +408,9 @@ func writeState(archive io.Reader, root *os.Root, name string, size int64) error
 		return fmt.Errorf("create the file: %w", err)
 	}
 
-	_, err = io.CopyN(output, archive, size)
+	_, err = io.CopyN(output, content, size)
 
 	return errors.Join(err, output.Sync(), output.Close())
-}
-
-// extract writes every region of the archive in its place and requires exactly the ones in the manifest.
-func extract(archive *tar.Reader, disk manifest.Disk, output io.WriterAt) error {
-	written := make(region.Set)
-
-	for {
-		header, err := archive.Next()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-
-		if err != nil {
-			return fmt.Errorf("read the archive: %w", err)
-		}
-
-		if header.Typeflag != tar.TypeReg {
-			continue
-		}
-
-		// A negative size is too large when it has no sign.
-		index, err := place(header.Name, uint64(header.Size), disk, written) //nolint:gosec // See above.
-		if err != nil {
-			return err
-		}
-
-		offset := disk.Layout().Offset(index)
-		if offset > math.MaxInt64 {
-			return fmt.Errorf("%w: position of %s", errContent, header.Name)
-		}
-
-		_, err = io.CopyN(io.NewOffsetWriter(output, int64(offset)), archive, header.Size)
-		if err != nil {
-			return fmt.Errorf("write region %d: %w", index, err)
-		}
-
-		written[index] = struct{}{}
-	}
-
-	return requireAll(disk, written)
 }
 
 func requireAll(disk manifest.Disk, found region.Set) error {

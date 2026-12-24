@@ -129,13 +129,8 @@ func (s *settings) backUp(
 		return err
 	}
 
-	kind := "incremental"
-	if result.Full {
-		kind = "full"
-	}
-
 	return write(stdout, "%s %s %s read=%d files=%d\n",
-		machine.Name, result.SnapshotID, kind, result.Read, result.Files)
+		machine.Name, result.SnapshotID, readKind(result.Full), result.Read, result.Files)
 }
 
 // runBackup uses its own connection, so that a restart of libvirt only affects one machine.
@@ -205,12 +200,7 @@ func restoreCommand(ctx context.Context, arguments []string, stdout, stderr io.W
 	name := values.flags.String("name", "", "give the machine this `name`, and a new UUID and MAC addresses")
 	define := values.flags.Bool("define", false, "define the restored machine in libvirt, without starting it")
 
-	err := values.parse(arguments)
-	if err != nil {
-		return err
-	}
-
-	err = values.needArguments(restoreArguments)
+	err := values.parseExactly(restoreArguments, arguments)
 	if err != nil {
 		return err
 	}

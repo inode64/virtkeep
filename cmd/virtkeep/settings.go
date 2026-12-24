@@ -204,7 +204,13 @@ func (s *settings) load() error {
 	return nil
 }
 
-func (s *settings) needArguments(count int) error {
+// parseExactly requires a number of arguments. It is for the commands that do not accept a list of machines.
+func (s *settings) parseExactly(count int, arguments []string) error {
+	err := s.parse(arguments)
+	if err != nil {
+		return err
+	}
+
 	if s.flags.NArg() != count {
 		return fmt.Errorf("%w: %s needs %d arguments", errUsage, s.flags.Name(), count)
 	}

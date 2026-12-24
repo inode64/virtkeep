@@ -2,9 +2,9 @@
 package restic
 
 import (
-	"bufio"
 	"bytes"
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -24,7 +24,6 @@ const (
 
 	exitIncomplete = 3
 	interruptGrace = 30 * time.Second
-	maxLine        = 16 << 20
 	maxDiagnostic  = 4 << 10
 	decimal        = 10
 )
@@ -180,7 +179,7 @@ func (r *Repository) Backup(ctx context.Context, request BackupRequest) (Summary
 	command.Stdout = &stdout
 
 	runErr := explain(command.Run(), stderr)
-	summary, parseErr := parseSummary(&stdout)
+	summary, parseErr := parseSummary(stdout.Bytes())
 
 	exitErr, found := errors.AsType[*exec.ExitError](runErr)
 	if found && exitErr.ExitCode() == exitIncomplete {
@@ -214,30 +213,22 @@ func (r *Repository) Files(ctx context.Context, snapshotID string) ([]File, erro
 		return nil, err
 	}
 
-	var files []File
-
-	scanner := newScanner(bytes.NewReader(output))
-	for scanner.Scan() {
-		var entry struct {
-			ModTime time.Time `json:"mtime"`
-			Type    string    `json:"type"`
-			Path    string    `json:"path"`
-			Size    uint64    `json:"size"`
-		}
-
-		err = json.Unmarshal(scanner.Bytes(), &entry)
-		if err != nil {
-			return nil, fmt.Errorf("decode the file list: %w", err)
-		}
-
-		if entry.Type == "file" {
-			files = append(files, File{Path: entry.Path, Size: entry.Size, ModTime: entry.ModTime})
-		}
+	type entry struct {
+		ModTime time.Time `json:"mtime"`
+		Type    string    `json:"type"`
+		Path    string    `json:"path"`
+		Size    uint64    `json:"size"`
 	}
 
-	err = scanner.Err()
+	var files []File
+
+	err = eachMessage(output, func(found entry) {
+		if found.Type == "file" {
+			files = append(files, File{Path: found.Path, Size: found.Size, ModTime: found.ModTime})
+		}
+	})
 	if err != nil {
-		return nil, fmt.Errorf("read the file list: %w", err)
+		return nil, fmt.Errorf("decode the file list: %w", err)
 	}
 
 	return files, nil
@@ -322,28 +313,20 @@ func (r *Repository) Changed(ctx context.Context, older, newer string) ([]string
 		return nil, err
 	}
 
-	var changed []string
-
-	scanner := newScanner(bytes.NewReader(output))
-	for scanner.Scan() {
-		var change struct {
-			Path     string `json:"path"`
-			Modifier string `json:"modifier"`
-		}
-
-		err = json.Unmarshal(scanner.Bytes(), &change)
-		if err != nil {
-			return nil, fmt.Errorf("decode the differences: %w", err)
-		}
-
-		if strings.Contains(change.Modifier, "M") {
-			changed = append(changed, change.Path)
-		}
+	type change struct {
+		Path     string `json:"path"`
+		Modifier string `json:"modifier"`
 	}
 
-	err = scanner.Err()
+	var changed []string
+
+	err = eachMessage(output, func(found change) {
+		if strings.Contains(found.Modifier, "M") {
+			changed = append(changed, found.Path)
+		}
+	})
 	if err != nil {
-		return nil, fmt.Errorf("read the differences: %w", err)
+		return nil, fmt.Errorf("decode the differences: %w", err)
 	}
 
 	return changed, nil
@@ -407,43 +390,47 @@ func explain(err error, stderr *tail) error {
 	return fmt.Errorf("restic: %w: %s", err, bytes.TrimSpace(stderr.data))
 }
 
-func parseSummary(output io.Reader) (Summary, error) {
-	scanner := newScanner(output)
-	for scanner.Scan() {
-		var message struct {
-			Type string `json:"message_type"`
-		}
+func parseSummary(output []byte) (Summary, error) {
+	type message struct {
+		*Summary
 
-		err := json.Unmarshal(scanner.Bytes(), &message)
-		if err != nil {
-			return Summary{}, fmt.Errorf("decode the backup report: %w", err)
-		}
-
-		if message.Type != "summary" {
-			continue
-		}
-
-		var summary Summary
-
-		err = json.Unmarshal(scanner.Bytes(), &summary)
-		if err != nil {
-			return Summary{}, fmt.Errorf("decode the backup summary: %w", err)
-		}
-
-		return summary, nil
+		Type string `json:"message_type"`
 	}
 
-	err := scanner.Err()
+	var summary *Summary
+
+	err := eachMessage(output, func(report message) {
+		if report.Type == "summary" {
+			summary = report.Summary
+		}
+	})
 	if err != nil {
-		return Summary{}, fmt.Errorf("read the backup report: %w", err)
+		return Summary{}, fmt.Errorf("decode the backup report: %w", err)
 	}
 
-	return Summary{}, errNoSummary
+	if summary == nil {
+		return Summary{}, errNoSummary
+	}
+
+	return *summary, nil
 }
 
-func newScanner(input io.Reader) *bufio.Scanner {
-	scanner := bufio.NewScanner(input)
-	scanner.Buffer(nil, maxLine)
+// eachMessage decodes the messages that restic prints one after another.
+func eachMessage[Message any](output []byte, visit func(Message)) error {
+	decoder := jsontext.NewDecoder(bytes.NewReader(output))
 
-	return scanner
+	for {
+		var message Message
+
+		err := json.UnmarshalDecode(decoder, &message)
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+
+		if err != nil {
+			return fmt.Errorf("read a message: %w", err)
+		}
+
+		visit(message)
+	}
 }

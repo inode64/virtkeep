@@ -127,14 +127,9 @@ func (c *Client) Versions(ctx context.Context) (string, string, error) {
 
 // Domain returns a running domain. The excluded disks are not backed up.
 func (c *Client) Domain(ctx context.Context, name string, exclude ...string) (Domain, error) {
-	err := c.ready(ctx)
+	handle, err := c.find(ctx, name)
 	if err != nil {
 		return Domain{}, err
-	}
-
-	handle, err := c.connection.DomainLookupByName(name)
-	if err != nil {
-		return Domain{}, fmt.Errorf("find the domain %q: %w", name, err)
 	}
 
 	active, err := c.connection.DomainIsActive(handle)
@@ -305,6 +300,20 @@ func (c *Client) removeCheckpoint(
 	}
 
 	return nil
+}
+
+func (c *Client) find(ctx context.Context, name string) (libvirt.Domain, error) {
+	err := c.ready(ctx)
+	if err != nil {
+		return libvirt.Domain{}, err
+	}
+
+	handle, err := c.connection.DomainLookupByName(name)
+	if err != nil {
+		return libvirt.Domain{}, fmt.Errorf("find the domain %q: %w", name, err)
+	}
+
+	return handle, nil
 }
 
 func (c *Client) describe(handle libvirt.Domain, exclude []string) (Domain, error) {

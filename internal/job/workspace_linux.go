@@ -12,6 +12,7 @@ import (
 
 	"github.com/inode64/virtkeep/internal/hypervisor"
 	"github.com/inode64/virtkeep/internal/restic"
+	"github.com/inode64/virtkeep/internal/workdir"
 )
 
 const (
@@ -48,13 +49,13 @@ func openWorkspace(base string, domain hypervisor.Domain) (*workspace, error) {
 		return nil, fmt.Errorf("open the lock: %w", err)
 	}
 
-	err = syscall.Flock(int(space.lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-	if errors.Is(err, syscall.EWOULDBLOCK) {
+	err = workdir.Lock(space.lock)
+	if errors.Is(err, workdir.ErrLocked) {
 		err = ErrBusy
 	}
 
 	if err != nil {
-		return nil, errors.Join(fmt.Errorf("lock %s: %w", space.path, err), space.lock.Close())
+		return nil, errors.Join(err, space.lock.Close())
 	}
 
 	err = space.prepare(domain.Owner)

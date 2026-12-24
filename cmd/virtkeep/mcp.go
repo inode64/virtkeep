@@ -25,12 +25,7 @@ func mcpCommand(ctx context.Context, arguments []string, _, stderr io.Writer) er
 	values := newSettings("mcp", stderr)
 	values.addLibvirt()
 
-	err := values.parse(arguments)
-	if err != nil {
-		return err
-	}
-
-	err = values.needArguments(0)
+	err := values.parseExactly(0, arguments)
 	if err != nil {
 		return err
 	}

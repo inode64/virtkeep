@@ -62,7 +62,7 @@ func (s *settings) warnLate(ctx context.Context, statuses []catalog.Status, fail
 			lines = append(lines, status.Machine+": it has no backup")
 		case catalog.StateLate:
 			lines = append(lines, fmt.Sprintf("%s: the last backup is from %s, %s ago",
-				status.Machine, formatTime(status.Last), time.Duration(status.AgeSeconds)*time.Second))
+				status.Machine, formatTime(status.Last), status.Age()))
 		}
 	}
 

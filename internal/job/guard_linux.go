@@ -7,8 +7,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/inode64/virtkeep/internal/freespace"
 	"github.com/inode64/virtkeep/internal/hypervisor"
+	"github.com/inode64/virtkeep/internal/workdir"
 )
 
 const scratchPoll = 200 * time.Millisecond
@@ -71,7 +71,7 @@ func (b *Backup) watchScratch(ctx context.Context, scratch string, cancel contex
 }
 
 func (b *Backup) checkScratch(scratch string) error {
-	free, err := freespace.At(scratch)
+	free, err := workdir.Free(scratch)
 	if err != nil {
 		return err
 	}

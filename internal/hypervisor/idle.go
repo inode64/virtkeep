@@ -37,14 +37,9 @@ type interfaceXML struct {
 
 // Startable returns a machine that is off, if StartIdle can start it.
 func (c *Client) Startable(ctx context.Context, name string, exclude ...string) (Domain, error) {
-	err := c.ready(ctx)
+	handle, err := c.find(ctx, name)
 	if err != nil {
 		return Domain{}, err
-	}
-
-	handle, err := c.connection.DomainLookupByName(name)
-	if err != nil {
-		return Domain{}, fmt.Errorf("find the domain %q: %w", name, err)
 	}
 
 	saved, err := c.connection.DomainHasManagedSaveImage(handle, 0)
@@ -68,9 +63,9 @@ func (c *Client) Startable(ctx context.Context, name string, exclude ...string) 
 func rejectHostDevices(description string) error {
 	var devices hostDevicesXML
 
-	err := xml.Unmarshal([]byte(description), &devices)
+	err := decodeDomain(description, &devices)
 	if err != nil {
-		return fmt.Errorf("decode the domain definition: %w", err)
+		return err
 	}
 
 	physical := func(network interfaceXML) bool { return network.Type == "hostdev" }

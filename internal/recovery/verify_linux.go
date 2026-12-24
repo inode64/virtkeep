@@ -6,18 +6,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"syscall"
 
-	"github.com/inode64/virtkeep/internal/freespace"
 	"github.com/inode64/virtkeep/internal/manifest"
 	"github.com/inode64/virtkeep/internal/region"
 	"github.com/inode64/virtkeep/internal/restic"
+	"github.com/inode64/virtkeep/internal/workdir"
 )
 
-var (
-	errSpace = errors.New("there is not enough free space")
-	errTrial = errors.New("another trial is running")
-)
+var errSpace = errors.New("there is not enough free space")
 
 // Listing also knows which files a snapshot has.
 type Listing interface {
@@ -28,7 +24,7 @@ type Listing interface {
 
 // Inspect proves that a snapshot has exactly the regions that its manifest announces, without reading them.
 func Inspect(ctx context.Context, repository Listing, snapshotID string) error {
-	description, err := Describe(ctx, repository, snapshotID)
+	description, err := manifest.Read(ctx, repository, snapshotID)
 	if err != nil {
 		return err
 	}
@@ -81,7 +77,7 @@ func inspectDisk(disk manifest.Disk, files []restic.File) error {
 // Trial restores a machine to a directory that only exists meanwhile, and returns how many bytes of disks it wrote. The
 // reserve is the free space that has to remain there.
 func Trial(ctx context.Context, repository Repository, snapshotID, base string, reserve uint64) (uint64, error) {
-	description, err := Describe(ctx, repository, snapshotID)
+	description, err := manifest.Read(ctx, repository, snapshotID)
 	if err != nil {
 		return 0, err
 	}
@@ -110,7 +106,7 @@ func Trial(ctx context.Context, repository Repository, snapshotID, base string, 
 }
 
 func requireSpace(directory string, size, reserve uint64) error {
-	free, err := freespace.At(directory)
+	free, err := workdir.Free(directory)
 	if err != nil {
 		return fmt.Errorf("prepare the trial: %w", err)
 	}
@@ -135,13 +131,9 @@ func openTrial(path string) (*os.File, error) {
 		return nil, fmt.Errorf("open the directory of the trial: %w", err)
 	}
 
-	err = syscall.Flock(int(directory.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-	if errors.Is(err, syscall.EWOULDBLOCK) {
-		err = errTrial
-	}
-
+	err = workdir.Lock(directory)
 	if err != nil {
-		return nil, errors.Join(fmt.Errorf("lock %s: %w", path, err), directory.Close())
+		return nil, errors.Join(err, directory.Close())
 	}
 
 	err = os.RemoveAll(filepath.Join(path, "machine"))

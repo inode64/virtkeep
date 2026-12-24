@@ -123,13 +123,22 @@ type checkpointDiskXML struct {
 	Checkpoint string `xml:"checkpoint,attr"`
 }
 
+func decodeDomain(definition string, parts any) error {
+	err := xml.Unmarshal([]byte(definition), parts)
+	if err != nil {
+		return fmt.Errorf("decode the domain definition: %w", err)
+	}
+
+	return nil
+}
+
 // parse fills the parts of the domain that come from its live definition.
 func (d *Domain) parse(tpmDirectory string, exclude []string) error {
 	var definition domainXML
 
-	err := xml.Unmarshal([]byte(d.XML), &definition)
+	err := decodeDomain(d.XML, &definition)
 	if err != nil {
-		return fmt.Errorf("decode the domain definition: %w", err)
+		return err
 	}
 
 	err = d.selectDisks(definition.Disks, exclude)

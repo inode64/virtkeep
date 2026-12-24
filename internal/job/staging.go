@@ -7,11 +7,9 @@ import (
 	"os"
 	"time"
 
-	"github.com/inode64/virtkeep/internal/freespace"
 	"github.com/inode64/virtkeep/internal/regionfs"
+	"github.com/inode64/virtkeep/internal/workdir"
 )
-
-var errStaging = errors.New("staging must be never, auto or always")
 
 // Staging says if the changed regions are copied to a local file before restic stores them. Until the backup job ends,
 // QEMU keeps the old content of everything that the machine overwrites, so a slow repository must not hold it.
@@ -28,14 +26,7 @@ const (
 
 // UnmarshalText reads the value from an option or from the configuration file.
 func (s *Staging) UnmarshalText(text []byte) error {
-	switch value := Staging(text); value {
-	case StagingNever, StagingAuto, StagingAlways:
-		*s = value
-
-		return nil
-	default:
-		return fmt.Errorf("%w: %q", errStaging, text)
-	}
+	return choose(s, text, StagingNever, StagingAuto, StagingAlways)
 }
 
 // MarshalText is the opposite of UnmarshalText.
@@ -47,7 +38,7 @@ func (b *Backup) stages(directory string, size uint64) (bool, error) {
 		return false, nil
 	}
 
-	free, err := freespace.At(directory)
+	free, err := workdir.Free(directory)
 	if err != nil {
 		return false, err
 	}

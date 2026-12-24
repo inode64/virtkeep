@@ -1,7 +1,6 @@
 package job
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -112,23 +111,17 @@ func (b *Backup) contents(ctx context.Context, snapshotID string) ([]restic.File
 		wait     sync.WaitGroup
 		files    []restic.File
 		filesErr error
-		encoded  bytes.Buffer
 	)
 
 	wait.Go(func() { files, filesErr = b.Repository.Files(ctx, snapshotID) })
 
-	dumpErr := b.Repository.Dump(ctx, snapshotID, "/"+manifest.Path, &encoded)
+	description, err := manifest.Read(ctx, b.Repository, snapshotID)
 
 	wait.Wait()
 
-	err := errors.Join(filesErr, dumpErr)
+	err = errors.Join(filesErr, err)
 	if err != nil {
 		return nil, manifest.Manifest{}, fmt.Errorf("read the snapshot: %w", err)
-	}
-
-	description, err := manifest.Decode(encoded.Bytes())
-	if err != nil {
-		return nil, manifest.Manifest{}, fmt.Errorf("read the manifest: %w", err)
 	}
 
 	return files, description, nil

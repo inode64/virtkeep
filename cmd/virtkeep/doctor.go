@@ -27,12 +27,7 @@ func doctorCommand(ctx context.Context, arguments []string, stdout, stderr io.Wr
 	values.addLibvirt()
 	warn := values.flags.Bool("notify", false, "send a test message through every notifier")
 
-	err := values.parse(arguments)
-	if err != nil {
-		return err
-	}
-
-	err = values.needArguments(0)
+	err := values.parseExactly(0, arguments)
 	if err != nil {
 		return err
 	}

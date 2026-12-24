@@ -18,7 +18,6 @@ const (
 )
 
 var (
-	errFreezePolicy  = errors.New("freeze must be never, try or require")
 	errNothingFrozen = errors.New("the agent found no file system to freeze")
 	errThawedAlone   = errors.New("the guest did not wait for the backup to begin")
 	errFrozen        = errors.New("the guest may still be frozen; run \"virsh domfsthaw\"")
@@ -44,14 +43,7 @@ const (
 
 // UnmarshalText reads the value from an option or from the configuration file.
 func (f *Freeze) UnmarshalText(text []byte) error {
-	switch value := Freeze(text); value {
-	case FreezeNever, FreezeTry, FreezeRequire:
-		*f = value
-
-		return nil
-	default:
-		return fmt.Errorf("%w: %q", errFreezePolicy, text)
-	}
+	return choose(f, text, FreezeNever, FreezeTry, FreezeRequire)
 }
 
 // MarshalText is the opposite of UnmarshalText.

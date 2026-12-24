@@ -9,8 +9,6 @@ import (
 	"github.com/inode64/virtkeep/internal/manifest"
 )
 
-var errPoweredOff = errors.New("powered_off must be fail or start")
-
 // IdleMachine starts the machines that are off, only for their backup.
 type IdleMachine interface {
 	StartIdle(ctx context.Context, name string, exclude ...string) (hypervisor.Domain, error)
@@ -30,14 +28,7 @@ const (
 
 // UnmarshalText reads the value from an option or from the configuration file.
 func (p *PoweredOff) UnmarshalText(text []byte) error {
-	switch value := PoweredOff(text); value {
-	case PoweredOffFail, PoweredOffStart:
-		*p = value
-
-		return nil
-	default:
-		return fmt.Errorf("%w: %q", errPoweredOff, text)
-	}
+	return choose(p, text, PoweredOffFail, PoweredOffStart)
 }
 
 // MarshalText is the opposite of UnmarshalText.

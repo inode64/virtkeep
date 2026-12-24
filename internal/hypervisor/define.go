@@ -32,9 +32,9 @@ type identityXML struct {
 func (c *Client) Define(ctx context.Context, definition, tpm string) error {
 	var machine identityXML
 
-	err := xml.Unmarshal([]byte(definition), &machine)
+	err := decodeDomain(definition, &machine)
 	if err != nil {
-		return fmt.Errorf("decode the domain definition: %w", err)
+		return err
 	}
 
 	identifier, err := uuid.Parse(machine.UUID)

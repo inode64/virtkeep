@@ -12,7 +12,7 @@ import (
 
 	"github.com/inode64/virtkeep/internal/browse"
 	"github.com/inode64/virtkeep/internal/catalog"
-	"github.com/inode64/virtkeep/internal/recovery"
+	"github.com/inode64/virtkeep/internal/manifest"
 )
 
 const browseArguments = 2
@@ -42,12 +42,7 @@ func browseCommand(ctx context.Context, arguments []string, _, stderr io.Writer)
 		return nil
 	})
 
-	err := values.parse(arguments)
-	if err != nil {
-		return err
-	}
-
-	err = values.needArguments(browseArguments)
+	err := values.parseExactly(browseArguments, arguments)
 	if err != nil {
 		return err
 	}
@@ -87,7 +82,7 @@ func (s *settings) browse(
 		return fmt.Errorf("locate the destination: %w", err)
 	}
 
-	description, err := recovery.Describe(ctx, repository, point.Snapshot)
+	description, err := manifest.Read(ctx, repository, point.Snapshot)
 	if err != nil {
 		return fmt.Errorf("browse the backup: %w", err)
 	}

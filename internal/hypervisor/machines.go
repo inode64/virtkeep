@@ -3,7 +3,6 @@ package hypervisor
 import (
 	"cmp"
 	"context"
-	"encoding/xml"
 	"errors"
 	"fmt"
 	"slices"
@@ -107,9 +106,9 @@ func (c *Client) machine(ctx context.Context, handle libvirt.Domain, exclude []s
 func parseDisks(description string, exclude []string) ([]Disk, error) {
 	var definition domainXML
 
-	err := xml.Unmarshal([]byte(description), &definition)
+	err := decodeDomain(description, &definition)
 	if err != nil {
-		return nil, fmt.Errorf("decode the domain definition: %w", err)
+		return nil, err
 	}
 
 	disks := make([]Disk, 0, len(definition.Disks))

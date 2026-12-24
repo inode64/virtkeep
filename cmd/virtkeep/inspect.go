@@ -35,12 +35,7 @@ func listCommand(ctx context.Context, arguments []string, stdout, stderr io.Writ
 	values.addLibvirt()
 	asJSON := values.addJSON()
 
-	err := values.parse(arguments)
-	if err != nil {
-		return err
-	}
-
-	err = values.needArguments(0)
+	err := values.parseExactly(0, arguments)
 	if err != nil {
 		return err
 	}
@@ -127,16 +122,12 @@ func snapshotsCommand(ctx context.Context, arguments []string, stdout, stderr io
 	table := newTable(stdout, "SNAPSHOT", "TIME", "MACHINE", "HOST", "READ", "STATE")
 
 	for _, point := range points {
-		kind, state := "incremental", "complete"
-		if point.Full {
-			kind = "full"
-		}
-
+		state := "complete"
 		if !point.Complete {
 			state = "incomplete"
 		}
 
-		table.row(point.Snapshot, formatTime(point.Time), point.Machine, point.Host, kind, state)
+		table.row(point.Snapshot, formatTime(point.Time), point.Machine, point.Host, readKind(point.Full), state)
 	}
 
 	return table.flush()
@@ -150,12 +141,7 @@ func statusCommand(ctx context.Context, arguments []string, stdout, stderr io.Wr
 		"a machine is late when its last backup is older than this `time`, if it does not have its own limit")
 	warn := values.flags.Bool("notify", false, "warn through the notifiers when a machine is late")
 
-	err := values.parse(arguments)
-	if err != nil {
-		return err
-	}
-
-	err = values.needArguments(0)
+	err := values.parseExactly(0, arguments)
 	if err != nil {
 		return err
 	}
@@ -202,7 +188,7 @@ func writeStatus(output io.Writer, statuses []catalog.Status) error {
 	for _, status := range statuses {
 		last, age := noValue, noValue
 		if status.Complete != 0 {
-			last, age = formatTime(status.Last), (time.Duration(status.AgeSeconds) * time.Second).String()
+			last, age = formatTime(status.Last), status.Age().String()
 		}
 
 		table.row(string(status.State), status.Machine, cmp.Or(status.Host, noValue), last, age,
@@ -262,6 +248,15 @@ func writeJSON(output io.Writer, value any) error {
 	}
 
 	return write(output, "\n")
+}
+
+// readKind tells how the data of a backup was read.
+func readKind(full bool) string {
+	if full {
+		return "full"
+	}
+
+	return "incremental"
 }
 
 func formatTime(moment time.Time) string {
