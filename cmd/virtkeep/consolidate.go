@@ -7,16 +7,13 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"os"
 	"slices"
 	"time"
 
 	"github.com/inode64/virtkeep/internal/catalog"
 	"github.com/inode64/virtkeep/internal/config"
+	"github.com/inode64/virtkeep/internal/restic"
 )
-
-// The backups and the maintenance of the same repository wait for each other this long.
-const lockLimit = 30 * time.Minute
 
 var (
 	errNoRetention = errors.New("the configuration does not say how many backups to keep")
@@ -51,12 +48,9 @@ func consolidateCommand(ctx context.Context, arguments []string, stdout, stderr 
 }
 
 func (s *settings) consolidate(ctx context.Context, logger *slog.Logger, prune bool, stdout io.Writer) error {
-	repository := s.repository()
-	repository.WaitForLock(lockLimit)
-
-	err := repository.Unlock(ctx)
+	repository, err := s.unlock(ctx)
 	if err != nil {
-		return fmt.Errorf("remove the old locks: %w", err)
+		return err
 	}
 
 	excess, err := s.excess(ctx, repository, logger)
@@ -89,6 +83,18 @@ func (s *settings) consolidate(ctx context.Context, logger *slog.Logger, prune b
 	return nil
 }
 
+// unlock returns the repository without the locks of the programs that no longer exist.
+func (s *settings) unlock(ctx context.Context) (*restic.Repository, error) {
+	repository := openShared(s.Restic)
+
+	err := repository.Unlock(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("remove the old locks: %w", err)
+	}
+
+	return repository, nil
+}
+
 // excess returns the backups to delete.
 func (s *settings) excess(
 	ctx context.Context, repository catalog.Repository, logger *slog.Logger,
@@ -101,7 +107,7 @@ func (s *settings) excess(
 	var excess []catalog.Point
 
 	for _, group := range groups {
-		current := group[len(group)-1]
+		current := newest(group)
 
 		policy := cmp.Or(s.Machine(current.Machine).Retention, s.Retention)
 		if policy.IsZero() {
@@ -127,15 +133,15 @@ func (s *settings) selected(ctx context.Context, repository catalog.Repository) 
 		return nil, fmt.Errorf("find the backups: %w", err)
 	}
 
-	host, err := os.Hostname()
+	host, err := hostName()
 	if err != nil {
-		return nil, fmt.Errorf("get the host name: %w", err)
+		return nil, err
 	}
 
 	pending := slices.Clone(s.flags.Args())
 
 	groups := slices.DeleteFunc(catalog.Machines(points), func(group []catalog.Point) bool {
-		current := group[len(group)-1]
+		current := newest(group)
 
 		pending = slices.DeleteFunc(pending, func(name string) bool {
 			return name == current.Machine || name == current.UUID
@@ -151,13 +157,16 @@ func (s *settings) selected(ctx context.Context, repository catalog.Repository) 
 	return groups, nil
 }
 
-func (s *settings) includes(newest catalog.Point, host string) bool {
+// newest returns the last backup of a machine, which has its current name.
+func newest(group []catalog.Point) catalog.Point { return group[len(group)-1] }
+
+func (s *settings) includes(last catalog.Point, host string) bool {
 	switch {
 	case s.flags.NArg() != 0:
-		return slices.Contains(s.flags.Args(), newest.Machine) || slices.Contains(s.flags.Args(), newest.UUID)
+		return slices.Contains(s.flags.Args(), last.Machine) || slices.Contains(s.flags.Args(), last.UUID)
 	case len(s.Machines) != 0:
 		// Another host can use the same repository with another retention.
-		return s.Configured(newest.Machine) && newest.Host == host
+		return s.Configured(last.Machine) && last.Host == host
 	default:
 		return true
 	}
@@ -167,12 +176,7 @@ func writePoints(output io.Writer, points []catalog.Point) error {
 	table := newTable(output, "SNAPSHOT", "TIME", "MACHINE", "HOST", "STATE")
 
 	for _, point := range points {
-		state := "complete"
-		if !point.Complete {
-			state = "incomplete"
-		}
-
-		table.row(point.Snapshot, formatTime(point.Time), point.Machine, point.Host, state)
+		table.row(point.Snapshot, formatTime(point.Time), point.Machine, point.Host, stateName(point.Complete))
 	}
 
 	return table.flush()

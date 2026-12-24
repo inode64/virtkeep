@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"time"
 
@@ -79,9 +78,9 @@ func (s *settings) warn(ctx context.Context, event, subject, text string) error 
 		return nil
 	}
 
-	host, err := os.Hostname()
+	host, err := hostName()
 	if err != nil {
-		return fmt.Errorf("get the host name: %w", err)
+		return err
 	}
 
 	// A warning matters most when the program is being stopped.

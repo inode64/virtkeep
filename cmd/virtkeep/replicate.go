@@ -36,8 +36,7 @@ func (s *settings) replicate(ctx context.Context, logger *slog.Logger, stdout io
 		return errNoSecondaries
 	}
 
-	source := s.repository()
-	source.WaitForLock(lockLimit)
+	source := openShared(s.Restic)
 
 	groups, err := s.selected(ctx, source)
 	if err != nil {
@@ -64,8 +63,7 @@ func (s *settings) replicateTo(
 	table *table,
 ) error {
 	values, _ := s.Secondary(name)
-	secondary := openRepository(values)
-	secondary.WaitForLock(lockLimit)
+	secondary := openShared(values)
 
 	copied, err := catalog.Points(ctx, secondary)
 	if err != nil {

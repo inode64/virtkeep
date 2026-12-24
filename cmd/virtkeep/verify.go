@@ -40,12 +40,9 @@ func verifyCommand(ctx context.Context, arguments []string, stdout, stderr io.Wr
 func (s *settings) verify(
 	ctx context.Context, logger *slog.Logger, subset string, restore bool, stdout io.Writer,
 ) error {
-	repository := s.repository()
-	repository.WaitForLock(lockLimit)
-
-	err := repository.Unlock(ctx)
+	repository, err := s.unlock(ctx)
 	if err != nil {
-		return fmt.Errorf("remove the old locks: %w", err)
+		return err
 	}
 
 	logger.InfoContext(ctx, "checking the repository", "read", subset)
@@ -68,7 +65,7 @@ func (s *settings) verify(
 	table := newTable(stdout, "MACHINE", "SNAPSHOT", "TIME", "RESTORED", "DURATION")
 
 	for _, group := range groups {
-		machine := group[len(group)-1].Machine
+		machine := newest(group).Machine
 
 		err = s.verifyMachine(ctx, repository, group, restore, table)
 		if err != nil {
@@ -85,7 +82,7 @@ func (s *settings) missing(groups [][]catalog.Point) error {
 
 	for _, machine := range s.Machines {
 		if !slices.ContainsFunc(groups, func(group []catalog.Point) bool {
-			return group[len(group)-1].Machine == machine.Name
+			return newest(group).Machine == machine.Name
 		}) {
 			absent = append(absent, machine.Name)
 		}

@@ -28,6 +28,9 @@ const (
 	defaultStaging config.Size = 16 << 30
 )
 
+// The backups and the maintenance of the same repository wait for each other this long.
+const lockLimit = 30 * time.Minute
+
 // settings joins the default values, the configuration file and the options of a command.
 type settings struct {
 	*config.Config
@@ -225,4 +228,21 @@ func openRepository(values config.Restic) *restic.Repository {
 	repository.Limit(uint64(values.UploadLimit), uint64(values.DownloadLimit))
 
 	return repository
+}
+
+// openShared returns a repository whose commands wait for the other programs that use it.
+func openShared(values config.Restic) *restic.Repository {
+	repository := openRepository(values)
+	repository.WaitForLock(lockLimit)
+
+	return repository
+}
+
+func hostName() (string, error) {
+	name, err := os.Hostname()
+	if err != nil {
+		return "", fmt.Errorf("get the host name: %w", err)
+	}
+
+	return name, nil
 }

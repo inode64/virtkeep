@@ -208,10 +208,9 @@ func create(ctx context.Context, repository Repository, request DiskRequest, dis
 	}
 
 	// It reserves the name, because the conversion replaces whatever exists.
-	//nolint:gosec // The operator chooses the destination.
-	output, err := os.OpenFile(destination, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	output, err := createImage(destination)
 	if err != nil {
-		return fmt.Errorf("create the image: %w", err)
+		return err
 	}
 
 	temporary := destination + ".partial"
@@ -229,6 +228,16 @@ func create(ctx context.Context, repository Repository, request DiskRequest, dis
 	return nil
 }
 
+func createImage(destination string) (*os.File, error) {
+	//nolint:gosec // The operator chooses the destination, and O_EXCL never follows or replaces an existing path.
+	image, err := os.OpenFile(destination, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("create the image: %w", err)
+	}
+
+	return image, nil
+}
+
 func convert(ctx context.Context, source, destination string) error {
 	//nolint:gosec // Both paths are absolute, so they cannot be taken for options or for another protocol.
 	command := exec.CommandContext(ctx, "qemu-img", "convert", "-f", FormatRaw, "-O", FormatQCOW2, source, destination)
@@ -244,10 +253,9 @@ func convert(ctx context.Context, source, destination string) error {
 func createRaw(
 	ctx context.Context, repository Repository, snapshotID string, disk manifest.Disk, destination string,
 ) error {
-	//nolint:gosec // The operator chooses the destination, and O_EXCL never follows or replaces an existing path.
-	output, err := os.OpenFile(destination, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	output, err := createImage(destination)
 	if err != nil {
-		return fmt.Errorf("create the image: %w", err)
+		return err
 	}
 
 	err = fill(ctx, repository, snapshotID, disk, output)

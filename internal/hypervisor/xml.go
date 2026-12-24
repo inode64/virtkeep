@@ -234,35 +234,49 @@ func parseOwner(label string) (*Owner, error) {
 		return nil, fmt.Errorf("%w: %q", errOwner, label)
 	}
 
-	uid, err := strconv.Atoi(strings.TrimPrefix(userName, "+"))
-	if err != nil {
-		account, lookupErr := user.Lookup(userName)
-		if lookupErr != nil {
-			return nil, fmt.Errorf("%w: %q: %w", errOwner, label, lookupErr)
+	uid, userErr := parseID(userName, func() (string, error) {
+		account, err := user.Lookup(userName)
+		if err != nil {
+			return "", fmt.Errorf("find the user: %w", err)
 		}
 
-		uid, err = strconv.Atoi(account.Uid)
-	}
-
-	if err != nil {
-		return nil, fmt.Errorf("%w: %q: %w", errOwner, label, err)
-	}
-
-	gid, err := strconv.Atoi(strings.TrimPrefix(groupName, "+"))
-	if err != nil {
-		group, lookupErr := user.LookupGroup(groupName)
-		if lookupErr != nil {
-			return nil, fmt.Errorf("%w: %q: %w", errOwner, label, lookupErr)
+		return account.Uid, nil
+	})
+	gid, groupErr := parseID(groupName, func() (string, error) {
+		group, err := user.LookupGroup(groupName)
+		if err != nil {
+			return "", fmt.Errorf("find the group: %w", err)
 		}
 
-		gid, err = strconv.Atoi(group.Gid)
-	}
+		return group.Gid, nil
+	})
 
+	err := errors.Join(userErr, groupErr)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %q: %w", errOwner, label, err)
 	}
 
 	return &Owner{UID: uid, GID: gid}, nil
+}
+
+// parseID reads a number, or finds it when the text is a name.
+func parseID(text string, find func() (string, error)) (int, error) {
+	number, err := strconv.Atoi(strings.TrimPrefix(text, "+"))
+	if err == nil {
+		return number, nil
+	}
+
+	found, err := find()
+	if err != nil {
+		return 0, err
+	}
+
+	number, err = strconv.Atoi(found)
+	if err != nil {
+		return 0, fmt.Errorf("read the number: %w", err)
+	}
+
+	return number, nil
 }
 
 func parseBackupSocket(description string) (string, error) {

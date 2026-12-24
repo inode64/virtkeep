@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -122,12 +121,14 @@ func snapshotsCommand(ctx context.Context, arguments []string, stdout, stderr io
 	table := newTable(stdout, "SNAPSHOT", "TIME", "MACHINE", "HOST", "READ", "STATE")
 
 	for _, point := range points {
-		state := "complete"
-		if !point.Complete {
-			state = "incomplete"
-		}
-
-		table.row(point.Snapshot, formatTime(point.Time), point.Machine, point.Host, readKind(point.Full), state)
+		table.row(
+			point.Snapshot,
+			formatTime(point.Time),
+			point.Machine,
+			point.Host,
+			readKind(point.Full),
+			stateName(point.Complete),
+		)
 	}
 
 	return table.flush()
@@ -210,9 +211,9 @@ func (s *settings) status(ctx context.Context) ([]catalog.Status, error) {
 		return catalog.Check(points, catalog.Everything(points, s.Backup.MaxAge), time.Now()), nil
 	}
 
-	host, err := os.Hostname()
+	host, err := hostName()
 	if err != nil {
-		return nil, fmt.Errorf("get the host name: %w", err)
+		return nil, err
 	}
 
 	expected := make([]catalog.Expected, 0, len(s.Machines))
@@ -257,6 +258,14 @@ func readKind(full bool) string {
 	}
 
 	return "incremental"
+}
+
+func stateName(complete bool) string {
+	if complete {
+		return "complete"
+	}
+
+	return "incomplete"
 }
 
 func formatTime(moment time.Time) string {

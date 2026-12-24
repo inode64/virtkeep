@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"os"
 	"runtime/debug"
 	"strings"
 	"sync"
@@ -137,9 +136,9 @@ func (s *settings) backUp(
 func (s *settings) runBackup(
 	ctx context.Context, slots *job.Slots, logger *slog.Logger, request job.Request,
 ) (job.Result, error) {
-	host, err := os.Hostname()
+	host, err := hostName()
 	if err != nil {
-		return job.Result{}, fmt.Errorf("get the host name: %w", err)
+		return job.Result{}, err
 	}
 
 	client, err := s.connect()
@@ -147,8 +146,7 @@ func (s *settings) runBackup(
 		return job.Result{}, err
 	}
 
-	repository := s.repository()
-	repository.WaitForLock(lockLimit)
+	repository := openShared(s.Restic)
 
 	staging := s.Backup.Staging
 	if staging == job.StagingAuto && repository.Local() {
