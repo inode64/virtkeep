@@ -168,8 +168,11 @@ func (l *lab) loggedBackup(binary, path string) []string {
 
 	process := l.process(binary, "backup", "-config", path)
 	process.Stderr = &log
+
 	output, err := process.Output()
-	check(l.t, err)
+	if err != nil {
+		l.t.Fatalf("back up: %v\n%s", err, &log)
+	}
 
 	lines := strings.Split(strings.TrimSpace(log.String()), "\n")
 	run := regexp.MustCompile(` run=[0-9a-f-]{36} `).FindString(lines[0])

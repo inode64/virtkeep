@@ -215,18 +215,30 @@ func (c *Client) Busy(ctx context.Context, domain Domain) (bool, error) {
 
 // EndBackup stops the export and removes the scratch files. The checkpoint is kept.
 func (c *Client) EndBackup(ctx context.Context, domain Domain) error {
-	err := c.ready(ctx)
+	socket, err := c.ActiveBackup(ctx, domain)
 	if err != nil {
 		return err
 	}
 
-	abortErr := c.connection.DomainAbortJob(domain.handle)
+	ctx, cancel := context.WithTimeoutCause(ctx, endTimeout, errStillRunning)
+	defer cancel()
 
-	// libvirt answers before QEMU has closed the export, and until then the domain rejects another backup. The wait
-	// also covers a job that ended on its own, which makes the abort fail.
-	err = c.waitBackupEnd(ctx, domain)
-	if err != nil {
-		return errors.Join(err, abortErr)
+	// Libvirt answers before QEMU has closed the export, and until then the domain rejects another backup. The order is
+	// repeated because a killed run can have left another job waiting for its turn, which begins as soon as this one
+	// ends and looks the same. The order fails when the job has just ended on its own.
+	for active := socket; active != "" && active == socket; {
+		abortErr := c.connection.DomainAbortJob(domain.handle)
+
+		select {
+		case <-ctx.Done():
+			return errors.Join(fmt.Errorf("end the backup of %s: %w", domain.Name, context.Cause(ctx)), abortErr)
+		case <-time.After(endPoll):
+		}
+
+		active, err = c.ActiveBackup(ctx, domain)
+		if err != nil {
+			return fmt.Errorf("check the end of the backup: %w", err)
+		}
 	}
 
 	return nil
@@ -273,36 +285,6 @@ func (c *Client) DiscardCheckpoint(ctx context.Context, domain Domain, name stri
 	}
 
 	return nil
-}
-
-func (c *Client) waitBackupEnd(ctx context.Context, domain Domain) error {
-	ctx, cancel := context.WithTimeoutCause(ctx, endTimeout, errStillRunning)
-	defer cancel()
-
-	ticker := time.NewTicker(endPoll)
-	defer ticker.Stop()
-
-	for {
-		err := c.ready(ctx)
-		if err != nil {
-			return fmt.Errorf("end the backup of %s: %w", domain.Name, err)
-		}
-
-		_, err = c.connection.DomainBackupGetXMLDesc(domain.handle, 0)
-		if hasCode(err, libvirt.ErrNoDomainBackup) {
-			return nil
-		}
-
-		if err != nil {
-			return fmt.Errorf("check the end of the backup of %s: %w", domain.Name, err)
-		}
-
-		select {
-		case <-ctx.Done():
-			return fmt.Errorf("end the backup of %s: %w", domain.Name, context.Cause(ctx))
-		case <-ticker.C:
-		}
-	}
 }
 
 func (c *Client) removeCheckpoint(
