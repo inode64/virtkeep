@@ -89,7 +89,8 @@ Por eso tiene un límite de tiempo.
 - ✔ No se puede escribir, no se puede borrar el snapshot abierto, y al terminar no queda nada montado aunque alguien siga
   dentro.
 - ✔ Un Linux real con particiones, en una copia `crash-consistent` (con `guestmount` y `VIRTKEEP_GUEST_IMAGE`).
-- XFS, Btrfs, NTFS y LVM.
+- ✔ Un disco NTFS creado con `mkntfs`, con un nombre de archivo con tildes (con `guestmount`).
+- XFS, Btrfs, LVM y el disco de un Windows en marcha.
 - Latencia con un repositorio remoto.
 
 ## 5. Prueba de restauración

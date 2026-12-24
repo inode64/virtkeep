@@ -58,3 +58,10 @@ discos con cadena de backing files y otras arquitecturas.
 | Checkpoint con un disco raw o qcow2 antiguo | Lo rechaza; una copia sin checkpoint, no |
 | Incremental desde un checkpoint que no incluye un disco | Error 109, salvo con `backupmode='full'` en ese disco |
 | Fallo al borrar un checkpoint | El siguiente se queda sin padre, y la lista pierde el orden |
+
+## Otras herramientas de copia
+
+virtkeep solo mira y borra sus checkpoints, que empiezan por `virtkeep-`. Al revés no siempre es así: virtnbdbackup 2.53
+se niega a copiar una VM que tenga checkpoints ajenos, salvo con `--level copy` (visto en su código, sin probar). Las
+dos no pueden copiar a la vez la misma VM: para volver a virtnbdbackup hay que borrar antes los de virtkeep con
+`virsh checkpoint-delete`.

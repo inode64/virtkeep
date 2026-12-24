@@ -38,40 +38,44 @@ exec fuse2fs -f -o ro "$copy" "$previous"
 `
 )
 
-// browsable returns a machine with a file system in its first disk, and the offset of the file in the disk.
-func browsable(t *testing.T) (*lab, int) {
+// requirePrograms skips the test if any of them is missing.
+func requirePrograms(t *testing.T, programs ...string) {
 	t.Helper()
 
-	for _, program := range []string{"mke2fs", "debugfs"} {
+	for _, program := range programs {
 		_, err := exec.LookPath(program)
 		if err != nil {
 			t.Skip(err)
 		}
 	}
+}
 
-	directory := t.TempDir()
-	content, raw := filepath.Join(directory, "content"), filepath.Join(directory, "raw")
-	check(t, os.Mkdir(content, 0o700))
-	check(t, os.WriteFile(filepath.Join(content, browsedFile), bytes.Repeat([]byte{firstLetter}, block), 0o600))
+func toolOutput(t *testing.T, name string, arguments ...string) string {
+	t.Helper()
 
-	run := func(name string, arguments ...string) string {
-		output, err := exec.CommandContext(t.Context(), name, arguments...).Output() //nolint:gosec // Fixed programs.
-		check(t, err)
-
-		return strings.TrimSpace(string(output))
-	}
-
-	// Old versions of mke2fs do not create the file.
-	check(t, os.WriteFile(raw, nil, 0o600))
-	check(t, os.Truncate(raw, diskSize))
-	run("mke2fs", "-q", "-t", "ext4", "-b", strconv.Itoa(fileSystemBlock), "-d", content, raw,
-		strconv.Itoa(diskSize/fileSystemBlock))
-
-	position, err := strconv.Atoi(run("debugfs", "-R", "bmap /"+browsedFile+" 0", raw))
+	output, err := exec.CommandContext(t.Context(), name, arguments...).Output() //nolint:gosec // Fixed programs.
 	check(t, err)
 
-	image := filepath.Join(directory, "qcow2")
-	run("qemu-img", "convert", "-O", "qcow2", raw, image)
+	return strings.TrimSpace(string(output))
+}
+
+// emptyDisk returns the path of a raw image.
+func emptyDisk(t *testing.T) string {
+	t.Helper()
+
+	raw := filepath.Join(t.TempDir(), "raw")
+	check(t, os.WriteFile(raw, nil, 0o600))
+	check(t, os.Truncate(raw, diskSize))
+
+	return raw
+}
+
+// newLabFrom returns a machine whose first disk is a copy of a raw image.
+func newLabFrom(t *testing.T, raw string) *lab {
+	t.Helper()
+
+	image := filepath.Join(t.TempDir(), "qcow2")
+	toolOutput(t, "qemu-img", "convert", "-O", "qcow2", raw, image)
 
 	machine := newLabWith(t, parts{attributes: "", system: "", devices: "", image: image, script: "", memory: 32})
 
@@ -80,7 +84,25 @@ func browsable(t *testing.T) (*lab, int) {
 
 	machine.disks["vda"] = disk
 
-	return machine, position * fileSystemBlock
+	return machine
+}
+
+// browsable returns a machine with a file system in its first disk, and the offset of the file in the disk.
+func browsable(t *testing.T) (*lab, int) {
+	t.Helper()
+	requirePrograms(t, "mke2fs", "debugfs")
+
+	content, raw := t.TempDir(), emptyDisk(t)
+	check(t, os.WriteFile(filepath.Join(content, browsedFile), bytes.Repeat([]byte{firstLetter}, block), 0o600))
+
+	// Old versions of mke2fs do not create the image.
+	toolOutput(t, "mke2fs", "-q", "-t", "ext4", "-b", strconv.Itoa(fileSystemBlock), "-d", content, raw,
+		strconv.Itoa(diskSize/fileSystemBlock))
+
+	position, err := strconv.Atoi(toolOutput(t, "debugfs", "-R", "bmap /"+browsedFile+" 0", raw))
+	check(t, err)
+
+	return newLabFrom(t, raw), position * fileSystemBlock
 }
 
 // session is a running browse command.
@@ -211,10 +233,7 @@ func TestBrowseGuest(t *testing.T) {
 		t.Skip("VIRTKEEP_GUEST_IMAGE is not set")
 	}
 
-	_, err := exec.LookPath("guestmount")
-	if err != nil {
-		t.Skip(err)
-	}
+	requirePrograms(t, "guestmount")
 
 	machine := newLabWith(t, guest(image, writerScript, ""))
 	machine.waitConsole(`guest: stored 5\b`)
@@ -227,6 +246,35 @@ func TestBrowseGuest(t *testing.T) {
 
 	if !strings.Contains(string(release), "Alpine") {
 		t.Errorf("os-release is:\n%s", release)
+	}
+
+	opened.end(syscall.SIGINT)
+}
+
+// TestBrowseNTFS reads a file system of Windows. The machine does not have Windows, only a disk like the ones that it
+// uses.
+func TestBrowseNTFS(t *testing.T) {
+	t.Parallel()
+	requirePrograms(t, "mkntfs", "ntfscp", "guestmount")
+
+	const accented = "Año nuevo.txt"
+
+	content, raw := filepath.Join(t.TempDir(), "content"), emptyDisk(t)
+	check(t, os.WriteFile(content, bytes.Repeat([]byte{firstLetter}, block), 0o600))
+
+	toolOutput(t, "mkntfs", "--quick", "--quiet", "--force", raw)
+	toolOutput(t, "ntfscp", "--quiet", raw, content, browsedFile)
+	toolOutput(t, "env", "LC_ALL=C.UTF-8", "ntfscp", "--quiet", raw, content, accented)
+
+	machine := newLabFrom(t, raw)
+	machine.run(machine.backup())
+
+	opened := machine.browse("-mount", "/dev/sda", machine.name)
+	opened.requireLetter(firstLetter)
+
+	information, err := os.Stat(filepath.Join(opened.directory, accented))
+	if err != nil || information.Size() != block {
+		t.Errorf("the file with an accent is %v, %v", information, err)
 	}
 
 	opened.end(syscall.SIGINT)
