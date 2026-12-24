@@ -161,19 +161,29 @@ Con un repositorio de solo añadir, el hipervisor puede crear snapshots pero no 
 ## 9. Consolidación y mantenimiento
 
 Cada snapshot ya es un FULL sintético, así que consolidar no reconstruye nada: solo borra puntos. `virtkeep consolidate`
-hace, en este orden:
+solo usa el repositorio y hace, en este orden:
 
-1. Olvidar los snapshots incompletos. Tiene que ser lo primero: Restic no los distingue y puede conservar uno a costa de
-   las copias válidas (apartado 4).
-2. Aplicar la política de cada VM con `restic forget` (`--keep-last`, `--keep-hourly`, `--keep-daily`…), filtrando por
-   la etiqueta `vm=<uuid>`. No agrupar por etiquetas: `run` es distinta en cada copia y cada una formaría su propio
-   grupo.
-3. Liberar el espacio con `restic prune` si toca según su propia frecuencia: bloquea el repositorio y es lo más costoso.
+1. Quitar los bloqueos de procesos que ya no existen (`restic unlock`).
+2. Elegir qué sobra. La retención se calcula en virtkeep y no con `restic forget --keep-*`, porque Restic no distingue
+   los snapshots incompletos y puede conservar uno a costa de las copias válidas (apartado 4). Además `run` es distinta
+   en cada copia, así que al agrupar por etiquetas cada una formaría su propio grupo.
+3. Borrar por identificador, con un solo `restic forget`, los incompletos y los que sobran.
+4. Liberar el espacio con `restic prune`. Bloquea el repositorio y es lo más costoso: con `-prune=false` se deja para
+   otro momento.
 
 Reglas:
 
-- No olvidar una copia en curso: un snapshot incompleto reciente solo se borra si ha pasado un margen configurable.
+- La retención cuenta por periodos con alguna copia (`last`, `hourly`, `daily`, `weekly`, `monthly`, `yearly`), en la
+  hora local. Una VM que lleva meses apagada no pierde sus copias.
+- Sin una retención configurada no se borra nada.
 - Conservar siempre el último snapshot completo de cada VM: es el padre del siguiente incremental. Si falta, el
   siguiente será un FULL.
-- Mostrar qué se va a borrar con `--dry-run`.
+- Solo se borra como incompleto el snapshot al que con seguridad le faltan ficheros. Si otro programa cambió sus
+  etiquetas y no se puede saber, se conserva.
+- Con VM en la configuración, solo se tocan esas, y solo las copias que hizo este hipervisor. Sin ellas, por ejemplo en
+  una máquina de mantenimiento, se aplica a todas.
+- No hay que cuidar las copias en curso: `forget` y `prune` necesitan el repositorio en exclusiva. Copias y
+  mantenimiento se esperan hasta media hora. Aun así, conviene no lanzarlos a la vez: una copia que espera para subir
+  mantiene abierto el job de la VM.
+- `-dry-run` muestra lo que se borraría.
 - `restic check` periódico, con lectura parcial de datos. No sustituye a una prueba de restauración.

@@ -97,6 +97,11 @@ func TestDecodeRejects(t *testing.T) {
 		"wrong freeze":          "backup: {freeze: sometimes}",
 		"wrong notifier":        "notifiers: {ops: {type: slack}}",
 		"negative age":          "machines: [{name: web, max_age: -1h}]",
+		"negative retention":    "retention: {daily: -1}",
+		"wrong own retention":   "machines: [{name: web, retention: {last: -1}}]",
+		"unknown period":        "retention: {minutely: 1}",
+		"unknown command":       "healthchecks: {backup: 'https://hc.example.org/ping/x'}",
+		"wrong command check":   "healthchecks: {consolidate: hc.example.org/ping/x}",
 	}
 
 	for name, data := range cases {

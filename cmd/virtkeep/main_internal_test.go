@@ -24,6 +24,7 @@ const (
 	configOption = "-config"
 	socketOption = "-socket"
 	missingFile  = "/nonexistent"
+	webName      = "web"
 )
 
 // configure writes a configuration file. Every test needs its own one: the default file can describe real machines.
@@ -187,7 +188,7 @@ func TestReport(t *testing.T) {
 	reports := []string{<-received, <-received}
 	slices.Sort(reports)
 
-	for index, machine := range []string{"db", "web"} {
+	for index, machine := range []string{"db", webName} {
 		if !strings.HasPrefix(reports[index], "/ping/"+machine+"/fail ") ||
 			!strings.Contains(reports[index], "connect to libvirt") {
 			t.Errorf("the check of %s received %q", machine, reports[index])

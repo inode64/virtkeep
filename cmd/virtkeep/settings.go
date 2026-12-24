@@ -16,6 +16,7 @@ import (
 	"github.com/inode64/virtkeep/internal/job"
 	"github.com/inode64/virtkeep/internal/region"
 	"github.com/inode64/virtkeep/internal/restic"
+	"github.com/inode64/virtkeep/internal/retention"
 )
 
 const (
@@ -66,7 +67,7 @@ func defaults() *config.Config {
 		Libvirt: config.Libvirt{
 			URI: uri, Socket: filepath.Join(runtime, "libvirt", "virtqemud-sock"), TPMDirectory: tpm,
 		},
-		Machines: nil, Notifiers: nil,
+		Machines: nil, Notifiers: nil, Healthchecks: nil, Retention: retention.Policy{},
 		Backup: config.Backup{
 			Directory: state, RegionSize: config.Size(region.DefaultSize), ScratchReserve: defaultReserve,
 			Timeout: defaultTimeout, MaxAge: defaultMaxAge, Freeze: job.FreezeTry,

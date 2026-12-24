@@ -11,13 +11,10 @@ import (
 	"runtime/debug"
 	"strings"
 	"sync"
-	"uuid"
 
 	"github.com/inode64/virtkeep/internal/config"
-	"github.com/inode64/virtkeep/internal/healthchecks"
 	"github.com/inode64/virtkeep/internal/hypervisor"
 	"github.com/inode64/virtkeep/internal/job"
-	"github.com/inode64/virtkeep/internal/post"
 	"github.com/inode64/virtkeep/internal/recovery"
 )
 
@@ -119,46 +116,16 @@ func (s *settings) summarize(ctx context.Context, machines []config.Machine, fai
 func (s *settings) backUp(
 	ctx context.Context, machine config.Machine, slots *job.Slots, stdout, stderr io.Writer,
 ) error {
-	check := healthchecks.New(machine.Healthchecks, post.Sender{Transport: nil})
-	run := uuid.New()
-	base := slog.New(slog.NewTextHandler(io.MultiWriter(stderr, check), nil))
-	logger := base.With("domain", machine.Name, "run", run)
+	reports := newReporter(machine.Healthchecks, stderr, slog.String("domain", machine.Name))
 
-	result, err := s.runBackup(ctx, slots, base, job.Request{
-		Machine: machine.Name, Exclude: machine.Exclude, Run: run, Freeze: cmp.Or(machine.Freeze, s.Backup.Freeze),
-		Started: func(ctx context.Context) {
-			startErr := check.Start(ctx)
-			if startErr != nil {
-				logger.WarnContext(ctx, "Healthchecks does not know that the backup has started", "error", startErr)
-			}
-		},
+	result, err := s.runBackup(ctx, slots, reports.base, job.Request{
+		Machine: machine.Name, Exclude: machine.Exclude, Run: reports.run, Started: reports.start,
+		Freeze: cmp.Or(machine.Freeze, s.Backup.Freeze),
 	})
 
-	// The report is needed most when the program is being stopped.
-	ctx = context.WithoutCancel(ctx)
-
-	var reportErr error
-
-	switch {
-	case err == nil:
-		reportErr = check.Succeed(ctx)
-	case errors.Is(err, job.ErrBusy):
-		// The backup that is running will send its own report.
-		logger.WarnContext(ctx, "the backup was skipped", "error", err)
-
-		reportErr = check.Skip(ctx)
-	default:
-		logger.ErrorContext(ctx, "the backup failed", "error", err)
-
-		reportErr = check.Fail(ctx)
-	}
-
-	if reportErr != nil {
-		logger.ErrorContext(ctx, "Healthchecks does not know the result", "error", reportErr)
-	}
-
+	err = reports.finish(ctx, err)
 	if err != nil {
-		return errors.Join(err, reportErr)
+		return err
 	}
 
 	kind := "incremental"
@@ -166,8 +133,8 @@ func (s *settings) backUp(
 		kind = "full"
 	}
 
-	return errors.Join(reportErr, write(stdout, "%s %s %s read=%d files=%d\n",
-		machine.Name, result.SnapshotID, kind, result.Read, result.Files))
+	return write(stdout, "%s %s %s read=%d files=%d\n",
+		machine.Name, result.SnapshotID, kind, result.Read, result.Files)
 }
 
 // runBackup uses its own connection, so that a restart of libvirt only affects one machine.
@@ -184,9 +151,12 @@ func (s *settings) runBackup(
 		return job.Result{}, err
 	}
 
+	repository := s.repository()
+	repository.WaitForLock(lockLimit)
+
 	backup := job.Backup{
 		Hypervisor:     client,
-		Repository:     s.repository(),
+		Repository:     repository,
 		Logger:         logger,
 		Directory:      s.Backup.Directory,
 		Host:           host,

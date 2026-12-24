@@ -56,14 +56,16 @@ virtkeep backup web     # copia solo esa
 virtkeep list           # VM del hipervisor y qué discos se pueden copiar
 virtkeep snapshots web  # copias que hay en el repositorio
 virtkeep status         # última copia de cada VM; falla si alguna es más antigua que max_age
+virtkeep consolidate    # borra las copias que la retención no conserva; admite -dry-run
 ```
 
-`list`, `snapshots` y `status` admiten `-json`. Los dos últimos no necesitan libvirt: funcionan desde cualquier máquina
-con acceso al repositorio.
+`list`, `snapshots` y `status` admiten `-json`. Todos menos `doctor`, `backup` y `list` funcionan sin libvirt, desde
+cualquier máquina con acceso al repositorio.
 
 ### Avisos
 
-- `healthchecks`, en cada VM: la dirección de un check que recibe el resultado de cada copia.
+- `healthchecks`, en cada VM: la dirección de un check que recibe el resultado de cada copia. La consolidación tiene el
+  suyo.
 - `notifiers`: correo, Slack, Telegram o un webhook. Reciben las copias que fallan. `virtkeep status -notify` avisa
   además de las atrasadas; se puede lanzar una vez al día.
 

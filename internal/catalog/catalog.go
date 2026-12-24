@@ -39,6 +39,8 @@ type Point struct {
 	Full bool `json:"full"`
 	// Complete is false when the backup was interrupted. Such a point is useless.
 	Complete bool `json:"complete"`
+	// Partial is true when it is certain that files are missing, so the point can be deleted.
+	Partial bool `json:"-"`
 }
 
 // EscapeName returns the name of a machine as it is stored in a tag, where restic does not allow commas.
@@ -62,8 +64,17 @@ func Points(ctx context.Context, repository Repository) ([]Point, error) {
 		}
 
 		points = append(points, Point{
-			Time: snapshot.Time, Snapshot: snapshot.ID, Machine: name, UUID: identifier, Host: snapshot.Host,
-			Run: snapshot.Tag(RunTag), Full: snapshot.Parent == "", Complete: snapshot.Complete(),
+			Time:     snapshot.Time,
+			Snapshot: snapshot.ID,
+			Machine:  name,
+			UUID:     identifier,
+			Host:     snapshot.Host,
+			Run: snapshot.Tag(
+				RunTag,
+			),
+			Full:     snapshot.Parent == "",
+			Complete: snapshot.Complete(),
+			Partial:  snapshot.Partial(),
 		})
 	}
 
@@ -117,21 +128,40 @@ type Status struct {
 	Incomplete int   `json:"incomplete"`
 }
 
-// Everything expects a backup of each machine that has ever had one.
-func Everything(points []Point, maxAge time.Duration) []Expected {
-	seen := make(map[string]struct{})
+// Machines groups the points by machine. In each group the last point is the newest one, which has the current name.
+func Machines(points []Point) [][]Point {
+	var identifiers []string
 
-	var machines []Expected
+	machines := make(map[string][]Point)
 
-	// The newest backup has the current name.
-	for _, point := range slices.Backward(points) {
-		if _, found := seen[point.UUID]; found {
+	for _, point := range points {
+		if point.UUID == "" || point.Run == "" {
+			// It has the tag of this program, but another one made it.
 			continue
 		}
 
-		seen[point.UUID] = struct{}{}
+		if _, found := machines[point.UUID]; !found {
+			identifiers = append(identifiers, point.UUID)
+		}
 
-		machines = append(machines, Expected{Name: point.UUID, Host: "", MaxAge: maxAge})
+		machines[point.UUID] = append(machines[point.UUID], point)
+	}
+
+	groups := make([][]Point, 0, len(identifiers))
+	for _, identifier := range identifiers {
+		groups = append(groups, machines[identifier])
+	}
+
+	return groups
+}
+
+// Everything expects a backup of each machine that has ever had one.
+func Everything(points []Point, maxAge time.Duration) []Expected {
+	groups := Machines(points)
+	machines := make([]Expected, 0, len(groups))
+
+	for _, group := range groups {
+		machines = append(machines, Expected{Name: group[0].UUID, Host: "", MaxAge: maxAge})
 	}
 
 	return machines

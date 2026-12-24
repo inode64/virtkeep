@@ -18,6 +18,7 @@ import (
 	"github.com/inode64/virtkeep/internal/healthchecks"
 	"github.com/inode64/virtkeep/internal/job"
 	"github.com/inode64/virtkeep/internal/notify"
+	"github.com/inode64/virtkeep/internal/retention"
 )
 
 const (
@@ -39,12 +40,16 @@ var (
 
 // Config contains every setting.
 type Config struct {
-	Restic  Restic  `yaml:"restic"`
-	Libvirt Libvirt `yaml:"libvirt"`
+	// Healthchecks holds the ping addresses of the checks of the commands that do not work on a single machine.
+	Healthchecks map[string]string `yaml:"healthchecks"`
 	// Notifiers are the channels that receive the warnings, by name.
 	Notifiers map[string]notify.Channel `yaml:"notifiers"`
+	Restic    Restic                    `yaml:"restic"`
+	Libvirt   Libvirt                   `yaml:"libvirt"`
 	Machines  []Machine                 `yaml:"machines"`
 	Backup    Backup                    `yaml:"backup"`
+	// Retention is the general one. Nothing is deleted without it.
+	Retention retention.Policy `yaml:"retention"`
 }
 
 // Restic selects the repository. What is not set comes from the environment.
@@ -95,6 +100,8 @@ type Machine struct {
 	Freeze job.Freeze `yaml:"freeze"`
 	// Exclude names the disks that are not backed up, by their target, such as vdb.
 	Exclude []string `yaml:"exclude"`
+	// Retention replaces the whole general one.
+	Retention retention.Policy `yaml:"retention"`
 	// MaxAge replaces the general one.
 	MaxAge time.Duration `yaml:"max_age"`
 }
@@ -129,7 +136,7 @@ func (c *Config) Machine(name string) Machine {
 		}
 	}
 
-	return Machine{Name: name, Exclude: nil, MaxAge: 0, Healthchecks: "", Freeze: ""}
+	return Machine{Name: name, Exclude: nil, MaxAge: 0, Healthchecks: "", Freeze: "", Retention: retention.Policy{}}
 }
 
 // Configured reports whether the file lists the machine.
@@ -163,7 +170,37 @@ func (c *Config) decode(data []byte) error {
 
 	return errors.Join(
 		c.validatePaths(), c.Restic.validate(), validateMachines(c.Machines), validateNotifiers(c.Notifiers),
+		validateChecks(c.Healthchecks), c.validateRetention(),
 	)
+}
+
+func (c *Config) validateRetention() error {
+	err := c.Retention.Validate()
+	if err != nil {
+		return fmt.Errorf("%w: %w", errInvalid, err)
+	}
+
+	return nil
+}
+
+// The names of the commands that can have a check.
+const (
+	Consolidate = "consolidate"
+)
+
+func validateChecks(checks map[string]string) error {
+	for command, address := range checks {
+		if command != Consolidate {
+			return fmt.Errorf("%w: healthchecks has an unknown command, %s", errInvalid, command)
+		}
+
+		err := healthchecks.Validate(address)
+		if err != nil {
+			return fmt.Errorf("%w: healthchecks of %s: %w", errInvalid, command, err)
+		}
+	}
+
+	return nil
 }
 
 func validateNotifiers(channels map[string]notify.Channel) error {
@@ -286,11 +323,16 @@ func validateMachines(machines []Machine) error {
 
 		seen[machine.Name] = struct{}{}
 
+		err := machine.Retention.Validate()
+		if err != nil {
+			return fmt.Errorf("%w: %s: %w", errInvalid, machine.Name, err)
+		}
+
 		if machine.Healthchecks == "" {
 			continue
 		}
 
-		err := healthchecks.Validate(machine.Healthchecks)
+		err = healthchecks.Validate(machine.Healthchecks)
 		if err != nil {
 			return fmt.Errorf("%w: healthchecks of %s: %w", errInvalid, machine.Name, err)
 		}

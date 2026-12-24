@@ -38,7 +38,7 @@ webhook), la definición de la VM restaurada con las rutas nuevas y MCP, solo co
 
 ## Fase 3 — Consolidar y navegar
 
-- `virtkeep consolidate`, también desde otra máquina.
+- ✔ `virtkeep consolidate`, también desde otra máquina.
 - `virtkeep browse`.
 
 **Salida:** criterios 8 y 10. Con esta fase queda completo el objetivo del proyecto.

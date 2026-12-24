@@ -49,6 +49,11 @@ func New(binary string, environment []string) *Repository {
 	return &Repository{binary: binary, environment: environment, options: nil}
 }
 
+// WaitForLock makes every command wait this time for the others that are using the repository, instead of failing.
+func (r *Repository) WaitForLock(limit time.Duration) {
+	r.options = append(r.options, "--retry-lock", limit.String())
+}
+
 // Limit sets the largest number of bytes per second that each process of restic sends and receives. Zero means that
 // there is no limit.
 func (r *Repository) Limit(upload, download uint64) {
@@ -101,6 +106,14 @@ func (s Snapshot) Tag(key string) string {
 	}
 
 	return ""
+}
+
+// Partial reports whether files are missing for certain. A snapshot that was changed by another program can be neither
+// complete nor partial.
+func (s Snapshot) Partial() bool {
+	expected, err := strconv.Atoi(s.Tag(FilesTag))
+
+	return err == nil && s.Summary.Total > 0 && s.Summary.Total < expected
 }
 
 // Complete reports whether the snapshot contains the number of files announced in its tag.
@@ -222,6 +235,20 @@ func (r *Repository) Forget(ctx context.Context, snapshotIDs ...string) error {
 	}
 
 	_, err := r.output(ctx, append([]string{"forget"}, snapshotIDs...)...)
+
+	return err
+}
+
+// Unlock removes the locks of programs that no longer exist. Restic never removes the others.
+func (r *Repository) Unlock(ctx context.Context) error {
+	_, err := r.output(ctx, "unlock")
+
+	return err
+}
+
+// Prune frees the space that no snapshot uses. Meanwhile nobody else can use the repository.
+func (r *Repository) Prune(ctx context.Context) error {
+	_, err := r.output(ctx, "prune")
 
 	return err
 }

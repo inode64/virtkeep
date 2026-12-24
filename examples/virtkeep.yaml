@@ -60,12 +60,27 @@ machines:
     # Replace the general ones.
     max_age: 2h
     freeze: require
+    retention: {hourly: 48, daily: 14}
     # Ping address of a check of Healthchecks, which receives the start, the result and the end of the log of every
     # backup. Give each machine its own one. Its grace time must be longer than a full backup.
     # healthchecks: https://healthchecks.example.org/ping/00000000-0000-0000-0000-000000000000
 
-# Channels that receive the failed backups, and the late ones that "virtkeep status -notify" finds. They have no memory:
-# every run that finds a problem sends a message. "virtkeep doctor -notify" sends a test. Empty by default.
+# How many backups of each machine "virtkeep consolidate" keeps: the last ones, and the newest one of each of the last
+# hours, days, weeks, months and years that have any. The newest one is always kept. Nothing is deleted without this
+# setting, which is empty by default.
+retention:
+  last: 3
+  daily: 7
+  weekly: 4
+  monthly: 6
+
+# Ping addresses of the checks of Healthchecks for the commands that are not about a single machine, such as
+# consolidate: https://healthchecks.example.org/ping/00000000-0000-0000-0000-000000000000
+healthchecks: {}
+
+# Channels that receive the failed backups and maintenance, and the late backups that "virtkeep status -notify" finds.
+# They have no memory: every run that finds a problem sends a message. "virtkeep doctor -notify" sends a test. Empty by
+# default.
 notifiers:
   # team-slack:
   #   type: slack

@@ -1,0 +1,165 @@
+package main
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"slices"
+	"time"
+
+	"github.com/inode64/virtkeep/internal/catalog"
+	"github.com/inode64/virtkeep/internal/config"
+)
+
+// The backups and the maintenance of the same repository wait for each other this long.
+const lockLimit = 30 * time.Minute
+
+var (
+	errNoRetention = errors.New("the configuration does not say how many backups to keep")
+	errNoBackups   = errors.New("the repository has no backups of these machines")
+)
+
+// consolidateCommand deletes the backups that the retention does not keep. It only uses the repository, so any computer
+// that has access to it can do it.
+func consolidateCommand(ctx context.Context, arguments []string, stdout, stderr io.Writer) error {
+	values := newSettings(config.Consolidate, stderr)
+	simulate := values.flags.Bool("dry-run", false, "show what would be deleted, without deleting it")
+	prune := values.flags.Bool("prune", true, "free the space of the deleted backups, which locks the repository")
+
+	err := values.parse(arguments)
+	if err != nil {
+		return err
+	}
+
+	if *simulate {
+		excess, excessErr := values.excess(ctx, values.repository(), slog.New(slog.DiscardHandler))
+		if excessErr != nil {
+			return excessErr
+		}
+
+		return writePoints(stdout, excess)
+	}
+
+	return values.maintain(ctx, config.Consolidate, stderr, func(ctx context.Context, logger *slog.Logger) error {
+		return values.consolidate(ctx, logger, *prune, stdout)
+	})
+}
+
+func (s *settings) consolidate(ctx context.Context, logger *slog.Logger, prune bool, stdout io.Writer) error {
+	repository := s.repository()
+	repository.WaitForLock(lockLimit)
+
+	err := repository.Unlock(ctx)
+	if err != nil {
+		return fmt.Errorf("remove the old locks: %w", err)
+	}
+
+	excess, err := s.excess(ctx, repository, logger)
+	if err != nil {
+		return err
+	}
+
+	identifiers := make([]string, 0, len(excess))
+	for _, point := range excess {
+		identifiers = append(identifiers, point.Snapshot)
+	}
+
+	err = repository.Forget(ctx, identifiers...)
+	if err != nil {
+		return fmt.Errorf("delete the backups: %w", err)
+	}
+
+	err = writePoints(stdout, excess)
+	if err != nil || !prune {
+		return err
+	}
+
+	logger.InfoContext(ctx, "freeing the space")
+
+	err = repository.Prune(ctx)
+	if err != nil {
+		return fmt.Errorf("free the space: %w", err)
+	}
+
+	return nil
+}
+
+// excess returns the backups to delete: the ones of the machines in the arguments, the ones of the configured machines
+// of this host or, without any of them, the ones of all the machines.
+func (s *settings) excess(
+	ctx context.Context, repository catalog.Repository, logger *slog.Logger,
+) ([]catalog.Point, error) {
+	points, err := catalog.Points(ctx, repository)
+	if err != nil {
+		return nil, fmt.Errorf("find the backups: %w", err)
+	}
+
+	host, err := os.Hostname()
+	if err != nil {
+		return nil, fmt.Errorf("get the host name: %w", err)
+	}
+
+	var excess []catalog.Point
+
+	pending := slices.Clone(s.flags.Args())
+
+	for _, group := range catalog.Machines(points) {
+		current := group[len(group)-1]
+		if !s.consolidates(current, host) {
+			continue
+		}
+
+		pending = slices.DeleteFunc(pending, func(name string) bool {
+			return name == current.Machine || name == current.UUID
+		})
+
+		policy := cmp.Or(s.Machine(current.Machine).Retention, s.Retention)
+		if policy.IsZero() {
+			return nil, fmt.Errorf("%w: %s", errNoRetention, current.Machine)
+		}
+
+		//nolint:gosmopolitan // The days of the retention are the ones of the administrator.
+		unwanted := policy.Excess(group, time.Local)
+		excess = append(excess, unwanted...)
+
+		logger.InfoContext(ctx, "applying the retention", "domain", current.Machine, "uuid", current.UUID,
+			"kept", len(group)-len(unwanted), "deleted", len(unwanted))
+	}
+
+	if len(pending) != 0 {
+		return nil, fmt.Errorf("%w: %q", errNoBackups, pending)
+	}
+
+	return excess, nil
+}
+
+func (s *settings) consolidates(newest catalog.Point, host string) bool {
+	switch {
+	case s.flags.NArg() != 0:
+		return slices.Contains(s.flags.Args(), newest.Machine) || slices.Contains(s.flags.Args(), newest.UUID)
+	case len(s.Machines) != 0:
+		// Another host can use the same repository with another retention.
+		return s.Configured(newest.Machine) && newest.Host == host
+	default:
+		return true
+	}
+}
+
+func writePoints(output io.Writer, points []catalog.Point) error {
+	table := newTable(output, "SNAPSHOT", "TIME", "MACHINE", "HOST", "STATE")
+
+	for _, point := range points {
+		state := "complete"
+		if !point.Complete {
+			state = "incomplete"
+		}
+
+		table.row(point.Snapshot, formatTime(point.Time), point.Machine, point.Host, state)
+	}
+
+	return table.flush()
+}

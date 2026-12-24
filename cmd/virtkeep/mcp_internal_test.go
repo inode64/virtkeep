@@ -122,7 +122,7 @@ func TestAssistantQueries(t *testing.T) {
 		Total int `json:"total"`
 	}
 
-	text, _ := ask(t, session, toolSnapshots, map[string]any{"machines": []string{"web"}, "limit": 1})
+	text, _ := ask(t, session, toolSnapshots, map[string]any{"machines": []string{webName}, "limit": 1})
 
 	err = json.Unmarshal([]byte(text), &answer)
 	if err != nil || answer.Total != 2 || len(answer.Snapshots) != 1 || answer.Snapshots[0].Snapshot != "s2" {
