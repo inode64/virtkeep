@@ -50,6 +50,8 @@ func TestBackupDryRun(t *testing.T) {
 		t.Errorf("comparison:\n%s", report)
 	}
 
+	machine.checkRegionOverride(preview)
+
 	machine.command("virsh", "destroy", machine.name, "--graceful")
 
 	report = preview("-powered-off", "start")
@@ -64,5 +66,17 @@ func TestBackupDryRun(t *testing.T) {
 	points := machine.command(machine.binary, "snapshots", configFlag, machine.file)
 	if strings.Count(points, " complete") != 1 || !strings.Contains(points, first) {
 		t.Errorf("snapshots after the simulations:\n%s", points)
+	}
+}
+
+func (l *configuredLab) checkRegionOverride(preview func(...string) string) {
+	t := l.t
+	t.Helper()
+
+	data := strings.Replace(string(readFile(t, l.file)), "exclude:", "region_size: 2MiB, exclude:", 1)
+	check(t, os.WriteFile(l.file, []byte(data), 0o600))
+
+	if !strings.Contains(preview(), kindFull) || !strings.Contains(preview("-region-size", "1MiB"), kindIncremental) {
+		t.Error("machine region size or command-line override ignored")
 	}
 }

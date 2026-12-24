@@ -164,7 +164,7 @@ func (s *settings) runBackup(
 		return job.Result{}, err
 	}
 
-	backup := s.newBackup(client, host, slots, logger)
+	backup := s.newBackup(client, host, request.Machine, slots, logger)
 	result, err := backup.Run(ctx, request)
 
 	err = errors.Join(err, client.Close())
@@ -176,8 +176,9 @@ func (s *settings) runBackup(
 }
 
 func (s *settings) newBackup(
-	client *hypervisor.Client, host string, slots *job.Slots, logger *slog.Logger,
+	client *hypervisor.Client, host, name string, slots *job.Slots, logger *slog.Logger,
 ) *job.Backup {
+	machine := s.Machine(name)
 	repository := openShared(s.Restic)
 
 	staging := s.Backup.Staging
@@ -192,7 +193,7 @@ func (s *settings) newBackup(
 		Logger:         logger,
 		Directory:      s.Backup.Directory,
 		Host:           host,
-		RegionSize:     uint64(s.Backup.RegionSize),
+		RegionSize:     uint64(*cmp.Or(machine.RegionSize, &s.Backup.RegionSize)),
 		ScratchReserve: uint64(s.Backup.ScratchReserve),
 		Staging:        staging,
 		StagingLimit:   uint64(s.Backup.StagingLimit),

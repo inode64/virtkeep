@@ -171,11 +171,17 @@ func (s *settings) parse(arguments []string) error {
 		return fmt.Errorf("%w: the scratch reserve must be positive", errUsage)
 	}
 
-	return s.selectSecondary()
+	return s.applyOverrides()
 }
 
-func (s *settings) selectSecondary() error {
+func (s *settings) applyOverrides() error {
 	s.flags.Visit(func(option *flag.Flag) {
+		if option.Name == "region-size" {
+			for index := range s.Machines {
+				s.Machines[index].RegionSize = nil
+			}
+		}
+
 		if option.Name != resticProgram {
 			return
 		}

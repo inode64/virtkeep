@@ -325,6 +325,9 @@ func TestInspectSnapshot(t *testing.T) {
 
 	machine := newConfiguredLab(t)
 	machine.configure()
+
+	data := strings.Replace(string(readFile(t, machine.file)), "exclude:", "region_size: 2MiB, exclude:", 1)
+	check(t, os.WriteFile(machine.file, []byte(data), 0o600))
 	snapshot := machine.backUp(kindFull)
 
 	text := machine.command(machine.binary, "inspect", configFlag, machine.file, snapshot[:catalog.MinIdentifier])
@@ -335,14 +338,16 @@ func TestInspectSnapshot(t *testing.T) {
 	var detail struct {
 		Snapshot string `json:"snapshot"`
 		Disks    []struct {
-			Name string `json:"name"`
+			Name       string `json:"name"`
+			RegionSize uint64 `json:"region_size"`
 		} `json:"disks"`
 	}
 
 	output := machine.command(machine.binary, "inspect", configFlag, machine.file, "-json", snapshot)
 	check(t, json.Unmarshal([]byte(output), &detail))
 
-	if detail.Snapshot != snapshot || len(detail.Disks) == 0 || detail.Disks[0].Name != "vda" {
+	if detail.Snapshot != snapshot || len(detail.Disks) == 0 || detail.Disks[0].Name != "vda" ||
+		detail.Disks[0].RegionSize != 2<<20 {
 		t.Errorf("inspect: %s", output)
 	}
 

@@ -107,7 +107,8 @@ type Backup struct {
 // Machine is a virtual machine to back up.
 type Machine struct {
 	// Retention replaces the whole general one. An empty one keeps every backup.
-	Retention *retention.Policy `yaml:"retention"`
+	Retention  *retention.Policy `yaml:"retention"`
+	RegionSize *Size             `yaml:"region_size"`
 
 	Name string `yaml:"name"`
 	// Healthchecks is the ping address of the check that receives the result of every backup.
@@ -158,7 +159,7 @@ func (c *Config) Machine(name string) Machine {
 		Healthchecks: "",
 		Freeze:       "",
 		PoweredOff:   "",
-		Retention:    nil,
+		Retention:    nil, RegionSize: nil,
 	}
 }
 
@@ -400,9 +401,9 @@ func (r Restic) validate() error {
 
 // Validate checks the values that the command line can also set.
 func (b Backup) Validate() error {
-	if b.RegionSize < minRegionSize || b.RegionSize > capture.MaxRead {
-		return fmt.Errorf("%w: the region size must be between %s and %s", errInvalid, minRegionSize,
-			Size(capture.MaxRead))
+	err := validateRegionSize(b.RegionSize)
+	if err != nil {
+		return err
 	}
 
 	if b.Timeout <= 0 {
@@ -419,6 +420,15 @@ func (b Backup) Validate() error {
 
 	if b.MaxAge <= 0 {
 		return fmt.Errorf("%w: the maximum age must be positive", errInvalid)
+	}
+
+	return nil
+}
+
+func validateRegionSize(size Size) error {
+	if size < minRegionSize || size > capture.MaxRead {
+		return fmt.Errorf("%w: the region size must be between %s and %s", errInvalid, minRegionSize,
+			Size(capture.MaxRead))
 	}
 
 	return nil
@@ -456,6 +466,13 @@ func validateMachines(machines []Machine, excluded []string) error {
 }
 
 func (m Machine) validate() error {
+	if m.RegionSize != nil {
+		err := validateRegionSize(*m.RegionSize)
+		if err != nil {
+			return err
+		}
+	}
+
 	if m.MaxAge < 0 {
 		return errNegativeAge
 	}

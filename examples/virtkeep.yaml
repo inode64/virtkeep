@@ -84,6 +84,8 @@ machines:
     # next backup a full one.
     exclude: [vdb]
     # Replace the general ones. "retention: {}" keeps every backup.
+    # Override the region size just for this machine. A size change requires one full backup.
+    # region_size: 1MiB
     max_age: 2h
     freeze: require
     powered_off: start

@@ -84,6 +84,8 @@ func TestDecodeRejects(t *testing.T) {
 		"repeated key":          "backup: {timeout: 1h, timeout: 2h}",
 		"two documents":         "backup: {}\n---\nbackup: {}",
 		"time without unit":     "backup: {timeout: 5}",
+		"small machine region":  "machines: [{name: db, region_size: 0}]",
+		"large machine region":  "machines: [{name: db, region_size: 33MiB}]",
 		"unknown unit":          "backup: {region_size: 4MB}",
 		"negative size":         "backup: {region_size: -1}",
 		"relative directory":    "backup: {directory: work}",
