@@ -18,6 +18,10 @@ El estado cuenta las copias locales de ese UUID. El mantenimiento selecciona el 
 y usa el nombre configurado para aplicar la retención. Dos nombres configurados para el mismo UUID impiden elegir
 una política sin ambigüedad, por lo que se interrumpe el mantenimiento.
 
+Las consultas de snapshots por nombre listan todos los UUID que lo han usado. Para navegar se exige un solo
+UUID y se aplica el límite de fecha a su historial completo. La búsqueda de un snapshot para navegar o verificar
+requiere las etiquetas `vm` y `run`, también al indicar su identificador directamente.
+
 ## Consecuencias
 
 Se conservan los nombres históricos de los snapshots y el formato de la configuración. Sin acceso a libvirt,

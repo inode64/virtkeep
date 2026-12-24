@@ -128,6 +128,10 @@ Si cambias el nombre de una VM, actualízalo también en `machines`. Estas cuatr
 libvirt y tienen en cuenta las copias anteriores, incluso si la VM está apagada. Sin acceso a libvirt, necesitan
 que el nombre ya aparezca en alguna copia de este hipervisor y que identifique un único UUID.
 
+`snapshots` y la consulta MCP `list_snapshots` muestran todo el historial de los UUID que han usado el nombre
+solicitado. Para `browse -at` también sirve un nombre posterior a la fecha buscada. Si el nombre aparece con
+varios UUID, elige uno por UUID. La navegación requiere las etiquetas `vm` y `run` del snapshot.
+
 ### Avisos
 
 - `healthchecks`, en cada VM: la dirección de un check que recibe el resultado de cada copia. `consolidate`,

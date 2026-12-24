@@ -90,7 +90,7 @@ func TestPoints(t *testing.T) {
 		t.Errorf("points = %+v\nwant %+v", points, want)
 	}
 
-	if got := catalog.Select(points, "web", databaseID); !slices.Equal(got, want[:2]) {
+	if got := catalog.Select(points, "web", databaseID); !slices.Equal(got, want) {
 		t.Errorf("selected %+v", got)
 	}
 
@@ -182,6 +182,7 @@ func TestFind(t *testing.T) {
 			var point catalog.Point
 
 			point.Snapshot = machine[:8] + strconv.Itoa(index)
+			point.Run = "run-" + point.Snapshot
 			point.Machine, point.UUID, point.Time, point.Complete = "vm-"+machine[:1], machine, at(index), complete
 			points = append(points, point)
 		}
@@ -334,4 +335,47 @@ func wrongClock(t *testing.T, snapshots ...restic.Snapshot) []catalog.Point {
 	}
 
 	return points
+}
+
+func TestFindRenamedMachine(t *testing.T) {
+	t.Parallel()
+
+	points := samplePoints(t)
+
+	got, err := catalog.Find(points, renamed, at(2))
+	if err != nil || got.Snapshot != "s1" {
+		t.Errorf("before the rename: %v, %v", got, err)
+	}
+
+	got, err = catalog.Find(points, "web", time.Time{})
+	if err != nil || got.Snapshot != "s3" {
+		t.Errorf("by the original name: %v, %v", got, err)
+	}
+
+	if history := catalog.Select(points, renamed); !slices.Equal(history, catalog.Select(points, webID)) {
+		t.Errorf("incomplete history: %v", history)
+	}
+}
+
+func TestFindRequiresIdentity(t *testing.T) {
+	t.Parallel()
+
+	point := samplePoints(t)[0]
+	point.Snapshot = "abcdefgh12345678"
+
+	for _, missing := range []string{"run", "uuid"} {
+		incomplete := point
+		if missing == "run" {
+			incomplete.Run = ""
+		} else {
+			incomplete.UUID = ""
+		}
+
+		for _, reference := range []string{point.Machine, point.UUID, point.Snapshot} {
+			_, err := catalog.Find([]catalog.Point{incomplete}, reference, time.Time{})
+			if err == nil {
+				t.Errorf("found %q without %s", reference, missing)
+			}
+		}
+	}
 }

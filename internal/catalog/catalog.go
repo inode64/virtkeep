@@ -113,34 +113,42 @@ func (p Point) Matches(name string) bool {
 	return name == p.Machine || name == p.UUID
 }
 
-// Select returns the points of the machines with these names or UUIDs. Without any, it returns all of them.
+func (p Point) identified() bool { return p.UUID != "" && p.Run != "" }
+
+// Select includes the whole history of every UUID that used one of the names. Without filters it lists all points.
 func Select(points []Point, machines ...string) []Point {
 	if len(machines) == 0 {
 		return points
 	}
 
+	identifiers := make(map[string]bool)
+
+	for _, point := range points {
+		if point.identified() && slices.ContainsFunc(machines, point.Matches) {
+			identifiers[point.UUID] = true
+		}
+	}
+
 	return slices.DeleteFunc(slices.Clone(points), func(point Point) bool {
-		return !slices.ContainsFunc(machines, point.Matches)
+		return !point.identified() || !identifiers[point.UUID]
 	})
 }
 
 // Find returns the newest complete backup of a machine that was made before a moment, which can be zero for the last
 // one. Instead of a machine, the reference can be the start of the identifier of a snapshot.
 func Find(points []Point, reference string, before time.Time) (Point, error) {
-	selected := Select(points, reference)
-	if len(selected) == 0 && before.IsZero() {
+	identifier, err := Resolve(points, reference, "")
+	if err != nil {
+		return Point{}, err
+	}
+
+	if identifier == "" && before.IsZero() {
 		return FindSnapshot(points, reference)
 	}
 
-	for _, point := range slices.Backward(selected) {
-		if point.UUID != selected[0].UUID {
-			return Point{}, fmt.Errorf("%w: %s and %s are called %s",
-				errAmbiguous, selected[0].UUID, point.UUID, reference)
-		}
-	}
-
-	for _, point := range slices.Backward(selected) {
-		if point.Complete && (before.IsZero() || !point.Time.After(before)) {
+	for _, point := range slices.Backward(points) {
+		if point.identified() && point.UUID == identifier && point.Complete &&
+			(before.IsZero() || !point.Time.After(before)) {
 			return point, nil
 		}
 	}
@@ -163,6 +171,8 @@ func FindSnapshot(points []Point, start string) (Point, error) {
 		return Point{}, fmt.Errorf("%w: %s", errNotFound, start)
 	case len(matches) > 1:
 		return Point{}, fmt.Errorf("%w: several snapshots start with %s", errAmbiguous, start)
+	case !matches[0].identified():
+		return Point{}, fmt.Errorf("%w: %s", errNotFound, start)
 	case !matches[0].Complete:
 		return Point{}, fmt.Errorf("%w: %s", errIncomplete, start)
 	default:
@@ -245,7 +255,7 @@ func Machines(points []Point) [][]Point {
 	machines := make(map[string][]Point)
 
 	for _, point := range points {
-		if point.UUID == "" || point.Run == "" {
+		if !point.identified() {
 			// It has the tag of this program, but another one made it.
 			continue
 		}
@@ -270,7 +280,7 @@ func Resolve(points []Point, name, host string) (string, error) {
 	var identifier string
 
 	for _, point := range points {
-		if point.UUID == "" || point.Run == "" || (host != "" && point.Host != host) || !point.Matches(name) {
+		if !point.identified() || (host != "" && point.Host != host) || !point.Matches(name) {
 			continue
 		}
 
@@ -317,7 +327,7 @@ func summarize(points []Point, machine Expected, now time.Time) Status {
 	}
 
 	for _, point := range points {
-		if point.UUID == "" || point.Run == "" || point.UUID != machine.UUID ||
+		if !point.identified() || point.UUID != machine.UUID ||
 			(machine.Host != "" && point.Host != machine.Host) {
 			continue
 		}
