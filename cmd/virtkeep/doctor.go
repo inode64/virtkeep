@@ -149,6 +149,13 @@ func (s *settings) checkMachine(ctx context.Context, machine config.Machine) (st
 		return "", fmt.Errorf("inspect it: %w", err)
 	}
 
+	if !off {
+		err = s.checkAccess(ctx, domain)
+		if err != nil {
+			return "", err
+		}
+	}
+
 	parts := append([]string{"disks " + strings.Join(domain.Disks, ", ")}, domain.Omitted...)
 	report := strings.Join(parts, "; without ")
 
@@ -166,6 +173,16 @@ func (s *settings) checkMachine(ctx context.Context, machine config.Machine) (st
 	}
 
 	return report + "; scratch " + scratch, nil
+}
+
+func (s *settings) checkAccess(ctx context.Context, domain hypervisor.Domain) error {
+	var access error
+
+	if owner := domain.Owner; owner != nil {
+		access = workdir.CheckTraversal(s.Backup.Directory, owner.UID, owner.GID)
+	}
+
+	return errors.Join(access, job.CheckState(ctx, domain))
 }
 
 func (s *settings) checkScratch(directory string) (string, error) {

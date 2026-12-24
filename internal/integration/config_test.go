@@ -143,3 +143,22 @@ func requireDisks(t *testing.T, repository *restic.Repository, snapshotID string
 		t.Errorf("the snapshot has %v without %v, want %v", names, description.Omitted, want)
 	}
 }
+
+func TestDoctorDetectsPrivateParent(t *testing.T) {
+	t.Parallel()
+
+	if !isSystem() {
+		t.Skip("the system daemon runs QEMU as a different user")
+	}
+
+	machine := newLab(t)
+	binary := buildCommand(t)
+	path := machine.listMachines(machine.name)
+	private := filepath.Join(machine.directory, "work")
+	check(t, os.Mkdir(private, 0o700))
+
+	output, err := machine.process(binary, "doctor", configFlag, path).CombinedOutput()
+	if err == nil || !strings.Contains(string(output), "cannot traverse "+private) {
+		t.Errorf("doctor missed the private parent: %v, %s", err, output)
+	}
+}

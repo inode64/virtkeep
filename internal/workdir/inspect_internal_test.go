@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"golang.org/x/sys/unix"
 )
 
 func TestInspectBeforeFirstBackup(t *testing.T) {
@@ -53,5 +55,40 @@ func TestInspectPermissions(t *testing.T) {
 	_, _, err = Inspect(path)
 	if !errors.Is(err, fs.ErrPermission) {
 		t.Errorf("read-only directory: %v", err)
+	}
+}
+
+func TestTraversal(t *testing.T) {
+	t.Parallel()
+
+	var stat unix.Stat_t
+
+	stat.Uid, stat.Gid, stat.Mode = 1, 2, 0o710
+	if !canTraverse(&stat, 1, 3) || !canTraverse(&stat, 3, 2) || canTraverse(&stat, 3, 3) {
+		t.Error("unexpected traversal rights for mode 0710")
+	}
+
+	stat.Mode = 0o001
+	if canTraverse(&stat, 1, 3) || canTraverse(&stat, 3, 2) || !canTraverse(&stat, 3, 3) {
+		t.Error("other permissions overrode the owner or group")
+	}
+
+	directory := filepath.Join(t.TempDir(), "private")
+
+	err := os.Mkdir(directory, 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	path := filepath.Join(directory, "new", "work")
+
+	err = CheckTraversal(path, os.Geteuid()+1, os.Getegid()+1)
+	if err == nil || !errors.Is(err, fs.ErrPermission) || !strings.Contains(err.Error(), directory) {
+		t.Errorf("inaccessible parent: %v", err)
+	}
+
+	err = CheckTraversal(path, os.Geteuid(), os.Getegid())
+	if err != nil {
+		t.Error(err)
 	}
 }

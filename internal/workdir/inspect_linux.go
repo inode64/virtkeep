@@ -96,3 +96,52 @@ func existingDirectory(path string) (string, error) {
 
 	return resolved, nil
 }
+
+// CheckTraversal checks the existing parents of a workspace. Backup creates the remaining directories with
+// traversal permission and prepares the private workspace itself for this user.
+func CheckTraversal(path string, uid, gid int) error {
+	directory, err := existingDirectory(path)
+	if err != nil {
+		return err
+	}
+
+	// Check the path to the link as well as the resolved path to its target.
+	err = checkParents(directory, uid, gid)
+	if err != nil || directory == path {
+		return err
+	}
+
+	return checkParents(filepath.Clean(path), uid, gid)
+}
+
+func checkParents(path string, uid, gid int) error {
+	for current := path; ; current = filepath.Dir(current) {
+		var stat unix.Stat_t
+
+		err := unix.Stat(current, &stat)
+		if err == nil && !canTraverse(&stat, uid, gid) {
+			return fmt.Errorf("QEMU user %d:%d cannot traverse %s: %w", uid, gid, current, fs.ErrPermission)
+		}
+
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("inspect %s: %w", current, err)
+		}
+
+		if current == "/" {
+			return nil
+		}
+	}
+}
+
+func canTraverse(stat *unix.Stat_t, uid, gid int) bool {
+	switch {
+	case uid == 0:
+		return true
+	case uid == int(stat.Uid):
+		return stat.Mode&unix.S_IXUSR != 0
+	case gid == int(stat.Gid):
+		return stat.Mode&unix.S_IXGRP != 0
+	default:
+		return stat.Mode&unix.S_IXOTH != 0
+	}
+}

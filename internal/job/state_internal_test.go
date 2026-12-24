@@ -33,7 +33,7 @@ func TestReadState(t *testing.T) {
 	writeFile(t, domain.TPM, "tpm2", ".lock")
 	writeFile(t, domain.TPM, "tpm2", "TMP2-00.permall")
 
-	files, err := readState(domain)
+	files, err := readState(t.Context(), domain)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestReadState(t *testing.T) {
 
 	domain.TPM = permanent
 
-	files, err = readState(domain)
+	files, err = readState(t.Context(), domain)
 	if err != nil || len(files) != 3 || files[2].name != "meta/tpm/tpm2-00.permall" {
 		t.Errorf("a TPM in a single file gave %v, %v", files, err)
 	}
@@ -72,7 +72,7 @@ func TestReadStateDoesNotLeaveTheDirectory(t *testing.T) {
 	domain := testDomain(testDisk)
 	domain.Firmware = link
 
-	_, err = readState(domain)
+	err = CheckState(t.Context(), domain)
 	if !errors.Is(err, errStateFile) {
 		t.Errorf("error = %v, want errStateFile", err)
 	}

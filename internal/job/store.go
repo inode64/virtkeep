@@ -131,7 +131,7 @@ func (b *Backup) plan(
 	tree.cache.directory = request.space.path
 	tree.cache.reserve = b.ScratchReserve
 
-	state, err := readState(request.domain)
+	state, err := readState(ctx, request.domain)
 	if err != nil {
 		return tree, err
 	}

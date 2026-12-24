@@ -1,6 +1,7 @@
 package job
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -26,9 +27,20 @@ type stateFile struct {
 	data []byte
 }
 
+// CheckState exercises the same file and size checks as a backup without retaining the contents.
+func CheckState(ctx context.Context, domain hypervisor.Domain) error {
+	_, err := readState(ctx, domain)
+
+	return err
+}
+
 // readState reads the UEFI variables and the TPM. They are not part of the instant that libvirt freezes, so they are
 // read as soon as the backup has started.
-func readState(domain hypervisor.Domain) ([]stateFile, error) {
+func readState(ctx context.Context, domain hypervisor.Domain) ([]stateFile, error) {
+	if ctx.Err() != nil {
+		return nil, fmt.Errorf("read the state: %w", context.Cause(ctx))
+	}
+
 	files := []stateFile{{name: manifest.DomainPath, data: []byte(domain.XML)}}
 
 	if domain.Firmware != "" {
@@ -50,6 +62,10 @@ func readState(domain hypervisor.Domain) ([]stateFile, error) {
 	}
 
 	for _, name := range names {
+		if ctx.Err() != nil {
+			return nil, fmt.Errorf("read the TPM: %w", context.Cause(ctx))
+		}
+
 		data, err := readStateFile(directory, name)
 		if err != nil {
 			return nil, fmt.Errorf("read the state of the TPM: %w", err)
