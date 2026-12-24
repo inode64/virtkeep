@@ -85,3 +85,61 @@ func TestGuard(t *testing.T) {
 		})
 	}
 }
+
+type refreshedMachine struct {
+	Hypervisor
+
+	domain hypervisor.Domain
+}
+
+func (h refreshedMachine) Domain(context.Context, string, ...string) (hypervisor.Domain, error) {
+	return h.domain, nil
+}
+
+func (refreshedMachine) Idle(context.Context, hypervisor.Domain) (bool, error) {
+	return false, errFake
+}
+
+func TestRefreshedOwner(t *testing.T) {
+	t.Parallel()
+
+	backup, _ := testBackup(nil, nil)
+	domain := testDomain(testDisk)
+
+	space, err := openWorkspace(t.TempDir(), domain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer space.close(t.Context(), backup.Logger)
+
+	var request Request
+
+	for _, owner := range []*hypervisor.Owner{{UID: os.Geteuid(), GID: os.Getegid()}, nil} {
+		current := domain
+		current.Owner = owner
+		backup.Hypervisor = refreshedMachine{Hypervisor: nil, domain: current}
+
+		_, _, err = backup.attempt(t.Context(), request, domain, space, nil)
+		if !errors.Is(err, errFake) {
+			t.Fatalf("attempt: %v", err)
+		}
+
+		want := os.FileMode(privateMode)
+		if owner != nil {
+			want = groupMode
+		}
+
+		for _, path := range []string{space.path, space.scratch()} {
+			info, statErr := os.Stat(path)
+			if statErr != nil {
+				t.Fatal(statErr)
+			}
+
+			if info.Mode().Perm() != want {
+				t.Errorf("mode of %s = %o, want %o", path, info.Mode().Perm(), want)
+			}
+		}
+
+		domain = current
+	}
+}

@@ -381,7 +381,7 @@ func (b *Backup) attempt(
 		order.Incremental = base.checkpoint
 	}
 
-	err = errors.Join(space.clean(), b.checkScratch(space.scratch()))
+	err = errors.Join(space.clean(domain.Owner), b.checkScratch(space.scratch()))
 	if err != nil {
 		return Result{}, "", err
 	}

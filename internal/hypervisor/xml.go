@@ -71,6 +71,7 @@ type sourceXML struct {
 }
 
 type labelXML struct {
+	Type  string `xml:"type,attr"`
 	Model string `xml:"model,attr"`
 	Label string `xml:"label"`
 }
@@ -202,7 +203,7 @@ func (d *Domain) parse(tpmDirectory string, exclude []string) error {
 
 	for _, label := range definition.Labels {
 		// Libvirt chooses the user when the machine starts. A definition taken from a running one has an empty label.
-		if label.Model != "dac" || definition.ID == "" {
+		if label.Model != "dac" || definition.ID == "" || label.Type == "none" {
 			continue
 		}
 

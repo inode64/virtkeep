@@ -442,3 +442,17 @@ func TestBackingIdentity(t *testing.T) {
 		t.Error("the replacement of the base image was missed")
 	}
 }
+
+func TestDisabledDAC(t *testing.T) {
+	t.Parallel()
+
+	domain, err := parseDomain("", "", "<seclabel type='none' model='dac'/>")
+	if err != nil || domain.Owner != nil {
+		t.Errorf("disabled DAC: owner = %v, %v", domain.Owner, err)
+	}
+
+	_, err = parseDomain("", "", "<seclabel type='static' model='dac'/>")
+	if !errors.Is(err, errOwner) {
+		t.Errorf("missing static label: %v, want errOwner", err)
+	}
+}

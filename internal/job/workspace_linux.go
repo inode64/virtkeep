@@ -75,15 +75,15 @@ func (w *workspace) prepare(owner *hypervisor.Owner) error {
 		}
 	}
 
-	if owner == nil {
-		return nil
+	uid, gid, mode := os.Geteuid(), os.Getegid(), fs.FileMode(privateMode)
+	if owner != nil {
+		uid, gid, mode = owner.UID, owner.GID, groupMode
 	}
 
-	err := os.Chown(filepath.Dir(w.socket()), owner.UID, owner.GID)
+	err := os.Chown(filepath.Dir(w.socket()), uid, gid)
 
 	for _, directory := range []string{w.path, w.scratch()} {
-		//nolint:gosec // QEMU has to go through them, and nobody outside its group can.
-		err = errors.Join(err, os.Chown(directory, os.Geteuid(), owner.GID), os.Chmod(directory, groupMode))
+		err = errors.Join(err, os.Chown(directory, os.Geteuid(), gid), os.Chmod(directory, mode))
 	}
 
 	if err != nil {
@@ -110,7 +110,13 @@ func (w *workspace) tree() string { return filepath.Join(w.path, restic.Root) }
 
 // clean deletes the files of a killed QEMU process or of a computer that lost its power: libvirt does not replace the
 // scratch files, and the socket would block the new one.
-func (w *workspace) clean() error {
+func (w *workspace) clean(owner *hypervisor.Owner) error {
+	// A paused machine may have been restarted under a different user while it waited.
+	err := w.prepare(owner)
+	if err != nil {
+		return err
+	}
+
 	scratch, err := os.ReadDir(w.scratch())
 	if err != nil {
 		return fmt.Errorf("look for old scratch files: %w", err)
