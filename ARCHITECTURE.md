@@ -116,6 +116,16 @@ Restauración y navegación por archivos (ver `RECOVERY_DESIGN.md`).
 Si algo falla entre los pasos 5 y 12, se borra el checkpoint **nuevo**: libvirt fusiona sus cambios con el anterior y el
 siguiente incremental los recoge.
 
+### Avisos
+
+Cada VM puede tener su propio check de Healthchecks (`internal/healthchecks`). Recibe el inicio, el resultado y el final
+del log de cada copia:
+
+- Una copia omitida porque otra sigue en marcha no se notifica como fallo: el resultado lo dará la que está en curso.
+- Si la copia termina bien pero no se puede notificar, la ejecución falla: el check dará una alarma falsa y hay que
+  saber por qué. El aviso de inicio solo se intenta una vez y no detiene la copia.
+- La dirección de un check no aparece en los logs ni en los errores: quien la conoce puede usarla.
+
 ## 5. Estado
 
 No se guarda ninguno. Cada dato tiene un único origen:
@@ -141,10 +151,12 @@ internal/
   capture/             # NBD, mapa de bloques, staging
   catalog/             # copias que hay en el repositorio y su antigüedad
   config/
+  healthchecks/
   hypervisor/          # go-libvirt
   integration/         # pruebas con libvirt, QEMU, FUSE y Restic reales
   job/                 # flujo, bloqueo y reconciliación
   manifest/            # descripción de un snapshot
+  post/                # envío de mensajes por HTTP
   recovery/
   region/              # división de un disco en regiones
   regionfs/            # FUSE

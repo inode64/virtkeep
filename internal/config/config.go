@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"go.yaml.in/yaml/v4"
+
+	"github.com/inode64/virtkeep/internal/healthchecks"
 )
 
 const (
@@ -71,6 +73,8 @@ type Backup struct {
 // Machine is a virtual machine to back up.
 type Machine struct {
 	Name string `yaml:"name"`
+	// Healthchecks is the ping address of the check that receives the result of every backup.
+	Healthchecks string `yaml:"healthchecks"`
 	// Exclude names the disks that are not backed up, by their target, such as vdb.
 	Exclude []string `yaml:"exclude"`
 	// MaxAge replaces the general one.
@@ -107,7 +111,7 @@ func (c *Config) Machine(name string) Machine {
 		}
 	}
 
-	return Machine{Name: name, Exclude: nil, MaxAge: 0}
+	return Machine{Name: name, Exclude: nil, MaxAge: 0, Healthchecks: ""}
 }
 
 // Configured reports whether the file lists the machine.
@@ -244,6 +248,15 @@ func validateMachines(machines []Machine) error {
 		}
 
 		seen[machine.Name] = struct{}{}
+
+		if machine.Healthchecks == "" {
+			continue
+		}
+
+		err := healthchecks.Validate(machine.Healthchecks)
+		if err != nil {
+			return fmt.Errorf("%w: healthchecks of %s: %w", errInvalid, machine.Name, err)
+		}
 	}
 
 	return nil

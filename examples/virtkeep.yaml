@@ -45,3 +45,6 @@ machines:
     exclude: [vdb]
     # Replaces the general limit.
     max_age: 2h
+    # Ping address of a check of Healthchecks, which receives the start, the result and the end of the log of every
+    # backup. Give each machine its own one. Its grace time must be longer than a full backup.
+    # healthchecks: https://healthchecks.example.org/ping/00000000-0000-0000-0000-000000000000

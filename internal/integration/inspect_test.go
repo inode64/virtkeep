@@ -6,6 +6,9 @@ import (
 	"bytes"
 	"encoding/json/v2"
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -100,7 +103,25 @@ func TestBackupStatus(t *testing.T) {
 
 	machine.requireStatus(binary, path, catalog.StateNever)
 
-	first := machine.loggedBackup(binary, path)
+	pings := make(chan string, 2)
+	checks := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, request *http.Request) {
+		body, err := io.ReadAll(request.Body)
+		if err != nil {
+			t.Error(err)
+		}
+
+		pings <- request.URL.Path + " " + string(body)
+	}))
+	t.Cleanup(checks.Close)
+
+	first := machine.loggedBackup(binary, machine.listMachines(machine.name+", healthchecks: '"+checks.URL+"/key'"))
+
+	if start, end := <-pings, <-pings; start != "/key/start " || !strings.HasPrefix(end, "/key ") ||
+		!strings.Contains(end, "snapshot="+first[1]) {
+		t.Errorf("Healthchecks received %q and %q", start, end)
+	}
+
+	path = machine.listMachines(machine.name)
 	second := strings.Fields(machine.command(binary, "backup", "-config", path))
 
 	got := machine.requireStatus(binary, path, catalog.StateRecent)[0]

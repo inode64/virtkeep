@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -148,5 +150,36 @@ func TestPrecedence(t *testing.T) {
 
 	if values.file != path || values.flags.NArg() != 1 {
 		t.Errorf("file = %q, arguments = %q", values.file, values.flags.Args())
+	}
+}
+
+// TestReport checks that a check hears about a backup that cannot even start, and that it receives the reason.
+func TestReport(t *testing.T) {
+	t.Parallel()
+
+	received := make(chan string, 2)
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, request *http.Request) {
+		body, err := io.ReadAll(request.Body)
+		if err != nil {
+			t.Error(err)
+		}
+
+		received <- request.URL.Path + " " + string(body)
+	}))
+	t.Cleanup(server.Close)
+
+	path := configure(t, "machines: [{name: web, healthchecks: '"+server.URL+"/ping/key'}]")
+
+	var stderr bytes.Buffer
+
+	code := run(t.Context(), []string{backupName, configOption, path, socketOption, missingFile}, io.Discard, &stderr)
+	if code != exitFailure {
+		t.Errorf("exit code = %d", code)
+	}
+
+	start, end := <-received, <-received
+	if start != "/ping/key/start " || !strings.HasPrefix(end, "/ping/key/fail ") ||
+		!strings.Contains(end, "connect to libvirt") || strings.Contains(stderr.String(), "/ping/key") {
+		t.Errorf("received %q and %q; stderr:\n%s", start, end, &stderr)
 	}
 }

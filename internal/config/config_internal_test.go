@@ -80,6 +80,7 @@ func TestDecodeRejects(t *testing.T) {
 		"unnamed machine":       "machines: [{exclude: [vdb]}]",
 		"repeated machine":      "machines: [{name: web}, {name: web}]",
 		"machine without key":   "machines: [web]",
+		"wrong check":           "machines: [{name: web, healthchecks: hc.example.org/ping/x}]",
 		"negative age":          "machines: [{name: web, max_age: -1h}]",
 	}
 

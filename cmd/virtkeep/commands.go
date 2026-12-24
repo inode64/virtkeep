@@ -12,8 +12,10 @@ import (
 	"uuid"
 
 	"github.com/inode64/virtkeep/internal/config"
+	"github.com/inode64/virtkeep/internal/healthchecks"
 	"github.com/inode64/virtkeep/internal/hypervisor"
 	"github.com/inode64/virtkeep/internal/job"
+	"github.com/inode64/virtkeep/internal/post"
 	"github.com/inode64/virtkeep/internal/recovery"
 )
 
@@ -55,17 +57,12 @@ func backupCommand(ctx context.Context, arguments []string, stdout, stderr io.Wr
 		return fmt.Errorf("%w: name a machine, or list them in the configuration file", errUsage)
 	}
 
-	logger := slog.New(slog.NewTextHandler(stderr, nil))
-
 	var failed []string
 
 	// One machine that fails must not leave the others without a backup.
 	for _, machine := range machines {
-		run := uuid.New()
-
-		result, runErr := backupMachine(ctx, values, machine, run, logger)
+		result, runErr := values.backUp(ctx, machine, stderr)
 		if runErr != nil {
-			logger.ErrorContext(ctx, "the backup failed", "domain", machine.Name, "run", run, "error", runErr)
 			failed = append(failed, machine.Name)
 
 			continue
@@ -87,32 +84,73 @@ func backupCommand(ctx context.Context, arguments []string, stdout, stderr io.Wr
 	return err
 }
 
-// backupMachine uses its own connection, so that a restart of libvirt only affects one machine.
-func backupMachine(
-	ctx context.Context, values *settings, machine config.Machine, run uuid.UUID, logger *slog.Logger,
+// backUp copies a machine and reports it to its check. A check that does not hear about a good backup will raise an
+// alarm, so that is a failure too.
+func (s *settings) backUp(ctx context.Context, machine config.Machine, stderr io.Writer) (job.Result, error) {
+	check := healthchecks.New(machine.Healthchecks, post.Sender{Transport: nil})
+	run := uuid.New()
+	base := slog.New(slog.NewTextHandler(io.MultiWriter(stderr, check), nil))
+	logger := base.With("domain", machine.Name, "run", run)
+
+	err := check.Start(ctx)
+	if err != nil {
+		logger.WarnContext(ctx, "Healthchecks does not know that the backup has started", "error", err)
+	}
+
+	result, err := s.runBackup(ctx, machine, run, base)
+
+	// The report is needed most when the program is being stopped.
+	ctx = context.WithoutCancel(ctx)
+
+	var reportErr error
+
+	switch {
+	case err == nil:
+		reportErr = check.Succeed(ctx)
+	case errors.Is(err, job.ErrBusy):
+		// The backup that is running will send its own report.
+		logger.WarnContext(ctx, "the backup was skipped", "error", err)
+
+		reportErr = check.Skip(ctx)
+	default:
+		logger.ErrorContext(ctx, "the backup failed", "error", err)
+
+		reportErr = check.Fail(ctx)
+	}
+
+	if reportErr != nil {
+		logger.ErrorContext(ctx, "Healthchecks does not know the result", "error", reportErr)
+	}
+
+	return result, errors.Join(err, reportErr)
+}
+
+// runBackup uses its own connection, so that a restart of libvirt only affects one machine.
+func (s *settings) runBackup(
+	ctx context.Context, machine config.Machine, run uuid.UUID, logger *slog.Logger,
 ) (job.Result, error) {
 	host, err := os.Hostname()
 	if err != nil {
 		return job.Result{}, fmt.Errorf("get the host name: %w", err)
 	}
 
-	client, err := values.connect()
+	client, err := s.connect()
 	if err != nil {
 		return job.Result{}, err
 	}
 
 	backup := job.Backup{
 		Hypervisor:     client,
-		Repository:     values.repository(),
+		Repository:     s.repository(),
 		Logger:         logger,
-		Directory:      values.Backup.Directory,
+		Directory:      s.Backup.Directory,
 		Host:           host,
-		RegionSize:     uint64(values.Backup.RegionSize),
-		ScratchReserve: uint64(values.Backup.ScratchReserve),
+		RegionSize:     uint64(s.Backup.RegionSize),
+		ScratchReserve: uint64(s.Backup.ScratchReserve),
 	}
 
 	// Restic insists for a long time when a remote repository disappears.
-	ctx, cancel := context.WithTimeoutCause(ctx, values.Backup.Timeout, errTimeout)
+	ctx, cancel := context.WithTimeoutCause(ctx, s.Backup.Timeout, errTimeout)
 	defer cancel()
 
 	result, err := backup.Run(ctx, job.Request{Machine: machine.Name, Exclude: machine.Exclude, Run: run})
