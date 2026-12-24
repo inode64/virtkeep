@@ -68,8 +68,9 @@ func TestExcess(t *testing.T) {
 		points []catalog.Point
 		policy retention.Policy
 	}{
-		"last":    {"de", series(every(day, 5)...), policy(func(p *retention.Policy) { p.Last = 2 })},
-		"nothing": {"e", series(every(day, 5)...), policy(func(*retention.Policy) {})},
+		"last":         {"de", series(every(day, 5)...), policy(func(p *retention.Policy) { p.Last = 2 })},
+		"same instant": {"bc", series(every(0, 3)...), policy(func(p *retention.Policy) { p.Last = 2 })},
+		"nothing":      {"e", series(every(day, 5)...), policy(func(*retention.Policy) {})},
 		// Two backups an hour, the first of them at half past.
 		"hourly": {"acef", series(every(30*time.Minute, 6)...), policy(func(p *retention.Policy) { p.Hourly = 4 })},
 		"daily":  {"fh", series(every(12*time.Hour, 8)...), policy(func(p *retention.Policy) { p.Daily = 2 })},

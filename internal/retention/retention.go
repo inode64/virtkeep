@@ -68,15 +68,16 @@ func (p Policy) Excess(points []catalog.Point, location *time.Location) []catalo
 	slices.Reverse(newest)
 
 	rules := p.rules()
-	first := true
+	complete := 0
 
 	return slices.DeleteFunc(newest, func(point catalog.Point) bool {
 		if !point.Complete {
 			return !point.Partial
 		}
 
-		keep := first
-		first = false
+		// Different snapshots can have the same timestamp.
+		complete++
+		keep := complete <= max(1, p.Last)
 
 		for index := range rules {
 			// Every rule has to see it, also when another one already keeps it.
@@ -97,7 +98,6 @@ func (p Policy) rules() []rule {
 	}
 
 	return []rule{
-		{period: func(moment time.Time) string { return moment.Format(time.RFC3339Nano) }, last: "", count: p.Last},
 		{period: format("2006-01-02 15 -0700"), last: "", count: p.Hourly},
 		{period: format(time.DateOnly), last: "", count: p.Daily},
 		{period: week, last: "", count: p.Weekly},
