@@ -347,3 +347,38 @@ func TestPausedDomain(t *testing.T) {
 	machine.write("vda", 2*regionSize, block, 5)
 	requireIncremental(machine, backup, 1)
 }
+
+// TestInterruptedCheckpointWithoutBitmap loses the bitmap of one disk while the other can still use the old parent.
+func TestInterruptedCheckpointWithoutBitmap(t *testing.T) {
+	t.Parallel()
+
+	machine, backup := prepared(t)
+	checkpoint := hypervisor.CheckpointPrefix + "interrupted"
+	machine.command("virsh", "checkpoint-create-as", machine.name, checkpoint)
+	machine.write("vda", 2*regionSize, block, 8)
+	machine.reformat("vdb", "raw")
+
+	before := machine.checkpoints()
+	failing := *backup
+	failing.Repository = failingRepository{
+		Repository: machine.repository,
+		backup: func(_ context.Context, request restic.BackupRequest) (restic.Summary, error) {
+			if request.Parent != "" {
+				t.Errorf("the backup used the unmerged parent %s", request.Parent)
+			}
+
+			return restic.Summary{}, errInjected
+		},
+	}
+
+	_, err := failing.Run(t.Context(), machine.request())
+	if !errors.Is(err, errInjected) {
+		t.Fatalf("error = %v, want the injected one", err)
+	}
+
+	if got := machine.checkpoints(); !slices.Equal(got, before) {
+		t.Fatalf("checkpoints after the failed full backup = %v, want %v", got, before)
+	}
+
+	requireFull(machine, backup)
+}

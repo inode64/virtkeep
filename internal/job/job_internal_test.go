@@ -38,6 +38,7 @@ var errFake = errors.New("fake failure")
 type fakeHypervisor struct {
 	Hypervisor
 
+	mergeErr    error
 	checkpoints []string
 	capacity    uint64
 }
@@ -48,6 +49,14 @@ func (h *fakeHypervisor) DiskSize(context.Context, hypervisor.Domain, string) (u
 
 func (h *fakeHypervisor) Checkpoints(context.Context, hypervisor.Domain) ([]string, error) {
 	return slices.Clone(h.checkpoints), nil
+}
+
+func (h *fakeHypervisor) DeleteCheckpoint(ctx context.Context, domain hypervisor.Domain, name string) error {
+	if h.mergeErr != nil {
+		return h.mergeErr
+	}
+
+	return h.DiscardCheckpoint(ctx, domain, name)
 }
 
 func (h *fakeHypervisor) DiscardCheckpoint(_ context.Context, _ hypervisor.Domain, name string) error {
@@ -143,7 +152,7 @@ func testRepository(t *testing.T, snapshots ...restic.Snapshot) fakeRepository {
 }
 
 func testBackup(checkpoints []string, repository Repository) (*Backup, *fakeHypervisor) {
-	machine := &fakeHypervisor{Hypervisor: nil, checkpoints: checkpoints, capacity: testSize}
+	machine := &fakeHypervisor{Hypervisor: nil, checkpoints: checkpoints, capacity: testSize, mergeErr: nil}
 
 	return &Backup{
 		CompareEvery: 0,
@@ -197,7 +206,7 @@ func TestReconcile(t *testing.T) {
 
 			backup, machine := testBackup(test.checkpoints, testRepository(t, test.snapshots...))
 
-			base, err := backup.reconcile(t.Context(), testDomain(test.disk))
+			base, _, err := backup.reconcile(t.Context(), testDomain(test.disk))
 
 			got := ""
 			if base != nil {
@@ -223,7 +232,7 @@ func TestReconcileWithoutRecord(t *testing.T) {
 	domain := testDomain(testDisk)
 	domain.Whole = domain.Disks
 
-	_, err := backup.reconcile(t.Context(), domain)
+	_, _, err := backup.reconcile(t.Context(), domain)
 	if !errors.Is(err, errNoParent) || len(machine.checkpoints) != 0 {
 		t.Errorf("error = %v with checkpoints %v, want neither parent nor checkpoints", err, machine.checkpoints)
 	}
@@ -236,7 +245,7 @@ func TestReconcileKeepsCheckpointsWithoutRepository(t *testing.T) {
 	repository.err = errFake
 	backup, machine := testBackup([]string{older}, repository)
 
-	_, err := backup.reconcile(t.Context(), testDomain(testDisk))
+	_, _, err := backup.reconcile(t.Context(), testDomain(testDisk))
 	if !errors.Is(err, errFake) || len(machine.checkpoints) != 1 {
 		t.Errorf("error = %v with checkpoints %v, want both untouched", err, machine.checkpoints)
 	}
@@ -305,7 +314,7 @@ func TestReconcileUnusableParent(t *testing.T) {
 
 			backup, machine := testBackup([]string{older}, repository)
 
-			_, err := backup.reconcile(t.Context(), testDomain(testDisk))
+			_, _, err := backup.reconcile(t.Context(), testDomain(testDisk))
 			if errors.Is(err, errNoParent) == test.kept || (len(machine.checkpoints) == 1) != test.kept {
 				t.Errorf("error = %v with checkpoints %v", err, machine.checkpoints)
 			}
@@ -466,7 +475,7 @@ func TestParentWithoutMatchingImage(t *testing.T) {
 		domain := testDomain(testDisk)
 		domain.Images[testDisk] = identity
 
-		base, err := backup.reconcile(t.Context(), domain)
+		base, _, err := backup.reconcile(t.Context(), domain)
 		if err != nil || base == nil || base.fullReason != "cannot confirm image identity for "+testDisk ||
 			!slices.Equal(machine.checkpoints, []string{older}) {
 			t.Errorf("image %q: parent %+v, %v, checkpoints %v", identity, base, err, machine.checkpoints)
@@ -527,7 +536,7 @@ func TestCaptureTime(t *testing.T) {
 		snapshot.Time = now.Add(offset)
 		backup, _ := testBackup([]string{older}, testRepository(t, snapshot))
 
-		base, err := backup.reconcile(t.Context(), testDomain(testDisk))
+		base, _, err := backup.reconcile(t.Context(), testDomain(testDisk))
 		if err != nil || base == nil {
 			t.Fatalf("parent: %v", err)
 		}
@@ -540,5 +549,22 @@ func TestCaptureTime(t *testing.T) {
 		if !got.After(snapshot.Time) || (offset < 0 && !got.Equal(now)) {
 			t.Errorf("after %v: got %v at %v", snapshot.Time, got, now)
 		}
+	}
+}
+
+func TestReconcileRequiresMerge(t *testing.T) {
+	t.Parallel()
+
+	repository := testRepository(t, testSnapshot("1", 3), testSnapshot("2", 1))
+	backup, machine := testBackup([]string{older, newer}, repository)
+	machine.mergeErr = errFake
+
+	base, pending, err := backup.reconcile(t.Context(), testDomain(testDisk))
+	if base != nil || !errors.Is(err, errNoParent) || !errors.Is(err, errFake) {
+		t.Errorf("parent = %+v, error = %v, want a full backup", base, err)
+	}
+
+	if !slices.Equal(pending, []string{older, newer}) || !slices.Equal(machine.checkpoints, pending) {
+		t.Errorf("pending = %v, remaining = %v, want both", pending, machine.checkpoints)
 	}
 }

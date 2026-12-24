@@ -173,9 +173,15 @@ func (b *Backup) advance(
 		return Result{}, err
 	}
 
-	base, err := b.reconcile(ctx, domain)
+	base, pending, err := b.reconcile(ctx, domain)
 	if err != nil && !errors.Is(err, errNoParent) {
 		return Result{}, err
+	}
+
+	if len(pending) != 0 {
+		b.Logger.WarnContext(ctx, "cannot merge a checkpoint, making a full backup", "error", err)
+
+		return b.replace(ctx, request, domain, space, pending...)
 	}
 
 	if base != nil && base.fullReason != "" {
@@ -211,18 +217,21 @@ func (b *Backup) advance(
 	return b.wait(ctx, request, domain, space, nil)
 }
 
-// replace keeps the previous checkpoint until the full backup of the new disks is confirmed.
+// replace keeps the previous checkpoints until the full backup is confirmed.
 func (b *Backup) replace(
-	ctx context.Context, request Request, domain hypervisor.Domain, space *workspace, previous string,
+	ctx context.Context, request Request, domain hypervisor.Domain, space *workspace, previous ...string,
 ) (Result, error) {
 	result, err := b.wait(ctx, request, domain, space, nil)
 	if err != nil {
 		return result, err
 	}
 
-	err = b.Hypervisor.DiscardCheckpoint(context.WithoutCancel(ctx), domain, previous)
-	if err != nil {
-		b.Logger.WarnContext(ctx, "the previous checkpoint remains until the next run", "error", err)
+	cleanup := context.WithoutCancel(ctx)
+	for _, checkpoint := range slices.Backward(previous) {
+		err = b.Hypervisor.DiscardCheckpoint(cleanup, domain, checkpoint)
+		if err != nil {
+			b.Logger.WarnContext(ctx, "the previous checkpoint remains until the next run", "error", err)
+		}
 	}
 
 	return result, nil

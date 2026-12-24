@@ -42,8 +42,9 @@ Reglas:
 - No crear el checkpoint en una llamada separada de `DomainBackupBegin`.
 - No borrar C1 hasta que el snapshot esté verificado. Borrarlo es lo que confirma la copia.
 - Al fallar, borrar C2 con la API normal, que fusiona sus cambios con C1. La opción de «solo metadatos» los pierde.
-- Excepción: si falta el bitmap, libvirt rechaza el borrado normal y hay que usar «solo metadatos». Los cambios ya
-  estaban perdidos, así que la copia siguiente es siempre un FULL.
+- Si libvirt rechaza la fusión de C2 con C1, se conservan ambos y se hace un FULL. Solo después de verificarlo se
+  pueden borrar sus metadatos. Si el FULL falla o se interrumpe, el siguiente intento vuelve a encontrar C2.
+  Un checkpoint anterior al padre confirmado sí se puede descartar porque sus cambios ya están en el snapshot.
 - `DomainAbortJob` cierra el job y conserva C2, pero responde antes de que QEMU termine. Esperar a que
   `DomainBackupGetXMLDesc` diga que no hay job antes de tocar los checkpoints o empezar otra copia.
 - No tocar los bitmaps con `qemu-img` ni con QMP.
@@ -178,7 +179,7 @@ pasó, sin guardar nada más. Al empezar, con la VM bloqueada:
 | C1 | Completo | Incremental desde C1 |
 | C1 | Falta, está incompleto o ha perdido datos | Borrar C1 y hacer un FULL |
 | C1 → C2 | Completo | Borrar C1; incremental desde C2 |
-| C1 → C2 | Falta, está incompleto o ha perdido datos | Borrar C2 y volver a evaluar C1 |
+| C1 → C2 | Falta, está incompleto o ha perdido datos | Fusionar C2 con C1. Si falla, FULL antes de borrarlos |
 | Cualquiera | El repositorio no responde | No tocar nada y terminar con error |
 
 El más reciente se decide por la fecha de creación. libvirt los da en orden, pero lo pierde si falla al borrar uno.

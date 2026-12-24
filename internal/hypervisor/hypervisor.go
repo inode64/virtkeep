@@ -294,8 +294,8 @@ func (c *Client) DeleteCheckpoint(ctx context.Context, domain Domain, name strin
 	return c.removeCheckpoint(ctx, domain, name, 0)
 }
 
-// DiscardCheckpoint removes a checkpoint whose bitmaps are lost, which libvirt refuses to delete normally. The
-// changes that it recorded are forgotten, so the next backup must be full.
+// DiscardCheckpoint may remove only the metadata. It is safe only when no older checkpoint will be continued.
+// DeleteCheckpoint must be used instead when the changes need to reach a parent.
 func (c *Client) DiscardCheckpoint(ctx context.Context, domain Domain, name string) error {
 	err := c.removeCheckpoint(ctx, domain, name, 0)
 	if err == nil {

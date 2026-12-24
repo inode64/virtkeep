@@ -33,28 +33,42 @@ type parent struct {
 	compare bool
 }
 
-// reconcile finds the newest checkpoint with a complete snapshot and removes the others. It returns errNoParent when
-// the next backup must be full.
-func (b *Backup) reconcile(ctx context.Context, domain hypervisor.Domain) (*parent, error) {
+// reconcile returns the usable parent or errNoParent. Any returned checkpoints must survive until a full
+// backup succeeds, so an interruption cannot make a gap in the history look like a usable incremental.
+func (b *Backup) reconcile(ctx context.Context, domain hypervisor.Domain) (*parent, []string, error) {
 	base, checkpoints, err := b.findParent(ctx, domain)
-	if err != nil && !errors.Is(err, errNoParent) {
-		return nil, err
+	if checkpoints == nil || (err != nil && !errors.Is(err, errNoParent)) {
+		return nil, nil, err
 	}
 
-	for _, checkpoint := range slices.Backward(checkpoints) {
+	merge := base != nil
+
+	for index, checkpoint := range slices.Backward(checkpoints) {
 		if base != nil && base.checkpoint == checkpoint {
+			merge = false
+
 			continue
 		}
 
 		b.Logger.InfoContext(ctx, "removing a checkpoint that is not needed", "checkpoint", checkpoint)
 
+		if merge {
+			// Only a normal deletion transfers later writes to the selected parent.
+			mergeErr := b.Hypervisor.DeleteCheckpoint(ctx, domain, checkpoint)
+			if mergeErr != nil {
+				return nil, checkpoints[:index+1], fmt.Errorf("%w: merge %s: %w", errNoParent, checkpoint, mergeErr)
+			}
+
+			continue
+		}
+
 		removeErr := b.Hypervisor.DiscardCheckpoint(ctx, domain, checkpoint)
 		if removeErr != nil {
-			return nil, fmt.Errorf("remove the checkpoint %s: %w", checkpoint, removeErr)
+			return nil, nil, fmt.Errorf("remove the checkpoint %s: %w", checkpoint, removeErr)
 		}
 	}
 
-	return base, err
+	return base, nil, err
 }
 
 // findParent does not clean up checkpoints, so a preview can make the same choice without changing the domain.
