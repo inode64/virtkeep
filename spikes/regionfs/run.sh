@@ -33,7 +33,7 @@ umount_tree() {
 	wait "$pid"
 	pid=
 }
-backup() { (cd "$w/m" && restic backup -q --no-scan --ignore-inode --tag "files=$n" "$@" . 2>/dev/null); }
+backup() { (cd "$w" && restic backup -q --no-scan --ignore-inode --tag "files=$n" "$@" m 2>/dev/null); }
 last() { restic snapshots --json | jq -r ".[-1]|$1"; }
 
 mount_tree

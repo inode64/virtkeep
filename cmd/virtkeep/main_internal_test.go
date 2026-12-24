@@ -20,8 +20,6 @@ import (
 )
 
 const (
-	backupName   = "backup"
-	doctorName   = "doctor"
 	statusName   = "status"
 	resticOption = "-restic"
 	configOption = "-config"
@@ -188,6 +186,35 @@ func TestPrecedence(t *testing.T) {
 
 	if values.file != path || values.flags.NArg() != 1 {
 		t.Errorf("file = %q, arguments = %q", values.file, values.flags.Args())
+	}
+}
+
+func TestScratchReserveCannotBeDisabled(t *testing.T) {
+	t.Parallel()
+
+	path := configure(t, "backup: {scratch_reserve: 0}")
+
+	for _, command := range []string{backupName, doctorName} {
+		values := newSettings(command, io.Discard)
+
+		err := values.parse([]string{configOption, path})
+		if err == nil || !errors.Is(err, errUsage) || !strings.Contains(err.Error(), "scratch") {
+			t.Errorf("%s accepted a disabled reserve: %v", command, err)
+		}
+	}
+
+	values := newSettings(backupName, io.Discard)
+	values.addBackup()
+
+	err := values.parse([]string{configOption, configure(t, "{}"), "-scratch-reserve", "0"})
+	if !errors.Is(err, errUsage) {
+		t.Errorf("the command line disabled the reserve: %v", err)
+	}
+
+	// A broken backup configuration must not block recovery.
+	err = newSettings("restore", io.Discard).parse([]string{configOption, path})
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 

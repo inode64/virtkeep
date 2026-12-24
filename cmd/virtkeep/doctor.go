@@ -22,7 +22,7 @@ type check struct {
 }
 
 func doctorCommand(ctx context.Context, arguments []string, stdout, stderr io.Writer) error {
-	values := newSettings("doctor", stderr)
+	values := newSettings(doctorName, stderr)
 	values.addLibvirt()
 	warn := values.flags.Bool("notify", false, "send a test message through every notifier")
 

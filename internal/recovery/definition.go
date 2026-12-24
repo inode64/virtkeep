@@ -76,10 +76,9 @@ func (l layout) relocate(definition string) (string, []string, error) {
 }
 
 func (l layout) moveDisks(devices *etree.Element) ([]string, error) {
-	var (
-		missing []string
-		found   int
-	)
+	var missing []string
+
+	found := make(map[string]bool, len(l.disks))
 
 	for _, disk := range devices.SelectElements("disk") {
 		name := ""
@@ -91,8 +90,11 @@ func (l layout) moveDisks(devices *etree.Element) ([]string, error) {
 
 		switch kind := disk.SelectAttrValue("device", "disk"); {
 		case slices.Contains(l.disks, name):
-			found++
+			if found[name] {
+				return nil, fmt.Errorf("%w: repeated disk %q", errDefinition, name)
+			}
 
+			found[name] = true
 			l.moveDisk(disk, name)
 		case kind == "cdrom" || kind == "floppy":
 			// The drive stays, without the medium.
@@ -106,8 +108,8 @@ func (l layout) moveDisks(devices *etree.Element) ([]string, error) {
 		}
 	}
 
-	if found != len(l.disks) {
-		return nil, fmt.Errorf("%w: it has %d of the %d disks", errDefinition, found, len(l.disks))
+	if len(found) != len(l.disks) {
+		return nil, fmt.Errorf("%w: it has %d of the %d disks", errDefinition, len(found), len(l.disks))
 	}
 
 	return missing, nil

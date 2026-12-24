@@ -273,12 +273,19 @@ func TestInspect(t *testing.T) {
 		return restic.File{ModTime: time.Time{}, Path: "/" + region.Path(disk, index), Size: size}
 	}
 	metadata := restic.File{ModTime: time.Time{}, Path: "/" + manifest.Path, Size: 1}
+	definition := restic.File{ModTime: time.Time{}, Path: "/" + manifest.DomainPath, Size: 1}
+	malformed := restic.File{ModTime: time.Time{}, Path: "/disks/vda/00000/2", Size: 2}
 
 	cases := map[string]struct {
 		message string
 		files   []restic.File
 	}{
-		"complete":     {"", []restic.File{metadata, file("vda", 0, 4), file("vda", 2, 2)}},
+		"complete":      {"", []restic.File{metadata, definition, file("vda", 0, 4), file("vda", 2, 2)}},
+		"no definition": {manifest.DomainPath, []restic.File{metadata, file("vda", 0, 4), file("vda", 2, 2)}},
+		"malformed": {
+			"invalid region path",
+			[]restic.File{metadata, definition, file("vda", 0, 4), file("vda", 2, 2), malformed},
+		},
 		"missing":      {complete, []restic.File{metadata, file("vda", 0, 4)}},
 		"empty":        {complete, nil},
 		"short":        {"has 1 bytes", []restic.File{file("vda", 0, 4), file("vda", 2, 1)}},
@@ -294,6 +301,35 @@ func TestInspect(t *testing.T) {
 		if (err == nil) != (test.message == "") || (err != nil && !strings.Contains(err.Error(), test.message)) {
 			t.Errorf("%s: error = %v, want %q", name, err, test.message)
 		}
+	}
+}
+
+func TestTrialRejectsSizeOverflow(t *testing.T) {
+	t.Parallel()
+
+	var description manifest.Manifest
+
+	description.Version = manifest.Version
+
+	for _, disk := range []struct {
+		name string
+		size uint64
+	}{{"vda", math.MaxInt64}, {"vdb", math.MaxInt64}, {"vdc", 2}} {
+		layout := region.Layout{DiskSize: disk.size, RegionSize: disk.size}
+		description.Disks = append(description.Disks, manifest.NewDisk(disk.name, layout, region.Set{0: {}}))
+	}
+
+	data, err := description.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	source := repository(t, nil)
+	source.manifest = data
+
+	_, err = recovery.Trial(t.Context(), source, "snapshot", t.TempDir(), 0)
+	if err == nil || !strings.Contains(err.Error(), "not enough free space") {
+		t.Errorf("error = %v, want a failure before writing disks", err)
 	}
 }
 
@@ -313,8 +349,8 @@ func TestTrial(t *testing.T) {
 	}
 
 	size, err := recovery.Trial(t.Context(), source, "snapshot", base, 0)
-	if err != nil || size != 8 {
-		t.Errorf("size = %d, error = %v, want 8 bytes", size, err)
+	if err != nil || size != 6 {
+		t.Errorf("size = %d, error = %v, want 6 bytes", size, err)
 	}
 
 	_, err = recovery.Trial(t.Context(), source, "snapshot", base, math.MaxUint64)

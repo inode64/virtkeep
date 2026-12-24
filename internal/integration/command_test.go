@@ -166,6 +166,6 @@ func TestClosedOutput(t *testing.T) {
 func (l *lab) backupArguments() []string {
 	return []string{
 		"backup", "-region-size", strconv.Itoa(regionSize), "-directory", filepath.Join(l.directory, "work"),
-		"-scratch-reserve", "0", l.name,
+		"-scratch-reserve", "1MiB", l.name,
 	}
 }

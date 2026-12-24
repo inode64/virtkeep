@@ -72,6 +72,27 @@ func TestRoundTrip(t *testing.T) {
 	}
 }
 
+func TestDecodeRequiresDistinctDisks(t *testing.T) {
+	t.Parallel()
+
+	description := sample()
+	disk := description.Disks[0]
+
+	for _, disks := range [][]manifest.Disk{nil, {disk, disk}} {
+		description.Disks = disks
+
+		data, err := description.Encode()
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		_, err = manifest.Decode(data)
+		if err == nil {
+			t.Errorf("accepted disks %v", disks)
+		}
+	}
+}
+
 func TestDecodeRejectsInvalidManifests(t *testing.T) {
 	t.Parallel()
 

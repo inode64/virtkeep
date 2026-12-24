@@ -131,7 +131,7 @@ fill "$work/vda.raw" first
 fill "$work/vdb.raw" second
 machine keep
 machine nbd
-printf 'libvirt: {uri: "qemu:///session", socket: %s}\nbackup: {directory: %s, scratch_reserve: 0}\n' \
+printf 'libvirt: {uri: "qemu:///session", socket: %s}\nbackup: {directory: %s, scratch_reserve: 1MiB}\n' \
 	"$runtime/libvirt/virtqemud-sock" "$work/keep" >"$work/keep.yaml"
 chmod 600 "$work/keep.yaml"
 

@@ -104,12 +104,12 @@ func testSnapshot(run string, total int) restic.Snapshot {
 		Time:    time.Unix(0, 0),
 		Host:    "",
 		Parent:  "",
-		Tags:    []string{catalog.ProductTag, catalog.RunTag + "=" + run, "files=2"},
+		Tags:    []string{catalog.ProductTag, catalog.RunTag + "=" + run, "files=3"},
 		Summary: restic.Summary{SnapshotID: "", New: 0, Changed: 0, Unmodified: 0, Total: total},
 	}
 }
 
-// testRepository contains the given snapshots, all with one region of vda and the manifest.
+// testRepository contains the given snapshots, all with one region of vda, the manifest and the definition.
 func testRepository(t *testing.T, snapshots ...restic.Snapshot) fakeRepository {
 	t.Helper()
 
@@ -130,6 +130,7 @@ func testRepository(t *testing.T, snapshots ...restic.Snapshot) fakeRepository {
 		files: []restic.File{
 			{ModTime: time.Unix(100, 0), Path: "/" + region.Path(testDisk, 3), Size: testRegion},
 			{ModTime: time.Unix(200, 0), Path: "/" + manifest.Path, Size: uint64(len(data))},
+			{ModTime: time.Unix(200, 0), Path: "/" + manifest.DomainPath, Size: 1},
 		},
 	}
 }
@@ -148,7 +149,7 @@ func testBackup(checkpoints []string, repository Repository) (*Backup, *fakeHype
 func TestReconcile(t *testing.T) {
 	t.Parallel()
 
-	const complete, incomplete = 2, 1
+	const complete, incomplete = 3, 1
 
 	cases := []struct {
 		name        string
@@ -211,7 +212,7 @@ func TestReconcile(t *testing.T) {
 func TestReconcileWithoutRecord(t *testing.T) {
 	t.Parallel()
 
-	backup, machine := testBackup([]string{older}, testRepository(t, testSnapshot("1", 2)))
+	backup, machine := testBackup([]string{older}, testRepository(t, testSnapshot("1", 3)))
 	domain := testDomain(testDisk)
 	domain.Whole = domain.Disks
 
@@ -272,17 +273,22 @@ func TestReconcileUnusableParent(t *testing.T) {
 		"lost manifest":  {func(r *fakeRepository) { r.unreadable = failure(t, "exit 1") }, false, false},
 		"other manifest": {func(r *fakeRepository) { r.manifest = []byte(`{"version":99}`) }, false, false},
 		"short region":   {func(r *fakeRepository) { r.files[0].Size-- }, false, false},
-		"other region":   {func(r *fakeRepository) { r.files[0].Path = "/" + region.Path(testDisk, 2) }, false, false},
-		"no repository":  {func(r *fakeRepository) { r.unreadable = failure(t, "exit 1") }, true, true},
-		"locked":         {func(r *fakeRepository) { r.unreadable = failure(t, "exit 11") }, false, true},
-		"killed":         {func(r *fakeRepository) { r.unreadable = failure(t, "kill -9 $$") }, false, true},
+		"other region": {
+			func(r *fakeRepository) { r.files[0].Path = "/" + region.Path(testDisk, 2) },
+			false,
+			false,
+		},
+		"empty definition": {func(r *fakeRepository) { r.files[2].Size = 0 }, false, false},
+		"no repository":    {func(r *fakeRepository) { r.unreadable = failure(t, "exit 1") }, true, true},
+		"locked":           {func(r *fakeRepository) { r.unreadable = failure(t, "exit 11") }, false, true},
+		"killed":           {func(r *fakeRepository) { r.unreadable = failure(t, "kill -9 $$") }, false, true},
 	}
 
 	for name, test := range cases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			fake := testRepository(t, testSnapshot("1", 2))
+			fake := testRepository(t, testSnapshot("1", 3))
 			test.change(&fake)
 
 			var repository Repository = fake

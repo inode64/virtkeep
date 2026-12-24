@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/inode64/virtkeep/internal/manifest"
 	"github.com/inode64/virtkeep/internal/region"
@@ -40,12 +42,24 @@ func Inspect(ctx context.Context, repository Listing, snapshotID string) error {
 // Check compares the files of a snapshot with its manifest, which says which regions it has and their sizes.
 func Check(description manifest.Manifest, files []restic.File) error {
 	stored := make(map[string][]restic.File)
+	definition := false
 
 	for _, file := range files {
-		name, _, parseErr := region.ParsePath(file.Path)
-		if parseErr == nil {
-			stored[name] = append(stored[name], file)
+		path := strings.TrimPrefix(file.Path, "/")
+		if path == manifest.DomainPath && file.Size > 0 {
+			definition = true
 		}
+
+		if !strings.HasPrefix(path, region.Root+"/") {
+			continue
+		}
+
+		name, _, err := region.ParsePath(file.Path)
+		if err != nil {
+			return fmt.Errorf("%w: %w", errContent, err)
+		}
+
+		stored[name] = append(stored[name], file)
 	}
 
 	for _, disk := range description.Disks {
@@ -59,6 +73,10 @@ func Check(description manifest.Manifest, files []restic.File) error {
 
 	for name := range stored {
 		return fmt.Errorf("%w: unexpected disk %s", errContent, name)
+	}
+
+	if !definition {
+		return fmt.Errorf("%w: missing or empty %s", errContent, manifest.DomainPath)
 	}
 
 	return nil
@@ -90,7 +108,18 @@ func Trial(ctx context.Context, repository Repository, snapshotID, base string, 
 	var size uint64
 
 	for _, disk := range description.Disks {
-		size += min(disk.Size, disk.Present()*disk.RegionSize)
+		length := disk.Present() * disk.RegionSize
+
+		last := disk.Layout().Count() - 1
+		if !disk.IsAbsent(last) {
+			length -= disk.RegionSize - disk.Layout().Length(last)
+		}
+
+		if length > math.MaxUint64-size {
+			return 0, fmt.Errorf("%w: the total size of the disks overflows", errSpace)
+		}
+
+		size += length
 	}
 
 	err = workdir.Create(base)

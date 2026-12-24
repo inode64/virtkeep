@@ -107,6 +107,9 @@ func TestWrongClock(t *testing.T) {
 	)
 
 	request.base = base
+	tree.disks = []manifest.Disk{
+		manifest.NewDisk(testDisk, region.Layout{DiskSize: testSize, RegionSize: testRegion}, nil),
+	}
 
 	err := tree.addMetadata(request, nil, base.latest.Add(time.Second))
 	if err == nil {

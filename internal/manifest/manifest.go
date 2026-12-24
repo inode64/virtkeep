@@ -144,7 +144,18 @@ func Decode(data []byte) (Manifest, error) {
 		return Manifest{}, fmt.Errorf("decode the manifest: %w", err)
 	}
 
+	if len(decoded.Disks) == 0 {
+		return Manifest{}, fmt.Errorf("%w: no disks", errLayout)
+	}
+
+	seen := make(map[string]bool, len(decoded.Disks))
 	for _, disk := range decoded.Disks {
+		if seen[disk.Name] {
+			return Manifest{}, fmt.Errorf("%w: repeated disk %q", errLayout, disk.Name)
+		}
+
+		seen[disk.Name] = true
+
 		err = disk.validate()
 		if err != nil {
 			return Manifest{}, err

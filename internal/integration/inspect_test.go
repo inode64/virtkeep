@@ -28,7 +28,7 @@ func (l *lab) listMachines(names ...string) string {
 
 	path := filepath.Join(l.directory, "virtkeep.yaml")
 	check(l.t, os.WriteFile(path, fmt.Appendf(nil,
-		"backup: {region_size: 1MiB, scratch_reserve: 0, directory: %s/work}\nmachines: [{name: %s}]\n",
+		"backup: {region_size: 1MiB, scratch_reserve: 1MiB, directory: %s/work}\nmachines: [{name: %s}]\n",
 		l.directory, strings.Join(names, "}, {name: ")), 0o600))
 
 	return path

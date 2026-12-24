@@ -19,6 +19,9 @@ const (
 	exitFailure = 1
 	exitUsage   = 2
 
+	backupName = "backup"
+	doctorName = "doctor"
+
 	usage = `Usage: virtkeep COMMAND [OPTIONS]
 
 Commands:
@@ -97,9 +100,9 @@ func dispatch(ctx context.Context, arguments []string, stdout, stderr io.Writer)
 	}
 
 	command, found := map[string]func(context.Context, []string, io.Writer, io.Writer) error{
-		"backup":           backupCommand,
+		backupName:         backupCommand,
 		"browse":           browseCommand,
-		"doctor":           doctorCommand,
+		doctorName:         doctorCommand,
 		"list":             listCommand,
 		"mcp":              mcpCommand,
 		"restore":          restoreCommand,

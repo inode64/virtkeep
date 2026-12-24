@@ -46,7 +46,7 @@ func (l *configuredLab) configure(exclude ...string) {
 	l.t.Helper()
 	check(l.t, os.WriteFile(l.file, fmt.Appendf(nil, `
 restic: {repository: %s, password_file: %s}
-backup: {directory: %s, region_size: 1MiB, scratch_reserve: 0}
+backup: {directory: %s, region_size: 1MiB, scratch_reserve: 1MiB}
 machines:
   - {name: missing}
   - {name: %s, exclude: [%s]}

@@ -163,6 +163,19 @@ func TestRelocateRejects(t *testing.T) {
 	}
 }
 
+func TestRepeatedDiskCannotStandInForAnother(t *testing.T) {
+	t.Parallel()
+
+	both := newLayout("")
+	both.disks = append(both.disks, "vdb")
+	duplicate := strings.Replace(original, "dev='vdb'", "dev='vda'", 1)
+
+	_, _, err := both.relocate(duplicate)
+	if err == nil {
+		t.Error("two references to vda hid the missing vdb")
+	}
+}
+
 // TestRelocateWithoutState checks that the machine gets new UEFI variables and TPM instead of the ones of the original.
 func TestRelocateWithoutState(t *testing.T) {
 	t.Parallel()

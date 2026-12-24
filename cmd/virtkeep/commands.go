@@ -42,7 +42,7 @@ func buildVersion() string {
 }
 
 func backupCommand(ctx context.Context, arguments []string, stdout, stderr io.Writer) error {
-	values := newSettings("backup", stderr)
+	values := newSettings(backupName, stderr)
 	values.addLibvirt()
 	values.addBackup()
 

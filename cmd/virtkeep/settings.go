@@ -165,6 +165,11 @@ func (s *settings) parse(arguments []string) error {
 		return fmt.Errorf("%w: %w", errUsage, err)
 	}
 
+	// With a zero threshold the scratch monitor could never stop a backup before guest writes fail.
+	if s.Backup.ScratchReserve == 0 && (s.flags.Name() == backupName || s.flags.Name() == doctorName) {
+		return fmt.Errorf("%w: the scratch reserve must be positive", errUsage)
+	}
+
 	return s.selectSecondary()
 }
 
