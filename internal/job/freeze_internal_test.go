@@ -213,6 +213,31 @@ func TestStoppedWhileFrozen(t *testing.T) {
 	})
 }
 
+// TestFrozenGuestIsReported checks that a full backup, which could end well, does not hide a guest that nobody thawed.
+func TestFrozenGuestIsReported(t *testing.T) {
+	t.Parallel()
+
+	for name, test := range map[string]struct {
+		thaw   reply
+		frozen bool
+	}{
+		"thawed":     {reply{nil, 1}, false},
+		"dead agent": {reply{hypervisor.ErrNoAgent, 0}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				machine := freezing(reply{nil, 1}, hypervisor.ErrBrokenCheckpoint, test.thaw)
+
+				_, err := begin(t.Context(), machine, FreezeTry)
+				if errors.Is(err, errFrozen) != test.frozen || needsFull(err) == test.frozen {
+					t.Errorf("error = %v, needs a full backup = %v", err, needsFull(err))
+				}
+			})
+		})
+	}
+}
+
 func TestFreezeInterval(t *testing.T) {
 	t.Parallel()
 

@@ -253,6 +253,11 @@ func (b *Backup) waitFull(ctx context.Context, domain hypervisor.Domain) error {
 }
 
 func needsFull(err error) bool {
+	// Somebody has to thaw the guest, and nobody would know it if the full backup ended well.
+	if errors.Is(err, errFrozen) {
+		return false
+	}
+
 	// When restic opens a region that it had to reuse, the parent has lost its content. If another program opens it,
 	// restic does not fail.
 	damaged := errors.Is(err, restic.ErrIncomplete) && errors.Is(err, regionfs.ErrUnchanged)

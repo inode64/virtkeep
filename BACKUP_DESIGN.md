@@ -227,7 +227,8 @@ La política `freeze` es general o de cada VM: `never`, `try` (por defecto; si n
 - El freeze dura solo lo que tarda `DomainBackupBegin`, nunca la lectura de datos.
 - El thaw se ejecuta siempre, con un contexto propio que no herede la cancelación del job.
 - Si el thaw falla, se repite durante dos minutos. Si sigue fallando, la copia se abandona con un error grave: el
-  invitado puede estar bloqueado, y se arregla con `virsh domfsthaw`.
+  invitado puede estar bloqueado, y se arregla con `virsh domfsthaw`. Tampoco se intenta un FULL, aunque el checkpoint
+  esté roto: si terminase bien, nadie sabría que hay que descongelarlo.
 - El freeze espera como mucho un minuto. Si falla o no responde también se hace thaw, porque el invitado puede obedecer
   tarde. Eso libera además a un invitado que quedó congelado porque mataron a virtkeep entre las dos órdenes. Si el
   agente rechaza las dos órdenes, o no responde a ninguna, no ha congelado nada y se aplica la política.
