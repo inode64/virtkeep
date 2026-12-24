@@ -316,19 +316,11 @@ func validateNotifiers(channels map[string]notify.Channel) error {
 
 // validatePaths rejects relative paths, because the working directory depends on who starts the program.
 func (c *Config) validatePaths() error {
-	paths := []struct{ key, value string }{
-		{"libvirt.socket", c.Libvirt.Socket},
-		{"libvirt.tpm_directory", c.Libvirt.TPMDirectory},
-		{"backup.directory", c.Backup.Directory},
-	}
-
-	failures := make([]error, 0, len(paths))
-
-	for _, path := range paths {
-		failures = append(failures, requireAbsolute(path.key, path.value))
-	}
-
-	return errors.Join(failures...)
+	return errors.Join(
+		requireAbsolute("libvirt.socket", c.Libvirt.Socket),
+		requireAbsolute("libvirt.tpm_directory", c.Libvirt.TPMDirectory),
+		requireAbsolute("backup.directory", c.Backup.Directory),
+	)
 }
 
 func requireAbsolute(key, path string) error {
