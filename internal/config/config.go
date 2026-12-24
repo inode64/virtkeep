@@ -69,7 +69,10 @@ type Backup struct {
 	// Directory holds the scratch files, among others.
 	Directory string `yaml:"directory"`
 	// Freeze says if the file systems of the guest are frozen at the instant of the backup.
-	Freeze         job.Freeze    `yaml:"freeze"`
+	Freeze job.Freeze `yaml:"freeze"`
+	// Staging says if the changes are copied to the directory before restic stores them.
+	Staging        job.Staging   `yaml:"staging"`
+	StagingLimit   Size          `yaml:"staging_limit"`
 	RegionSize     Size          `yaml:"region_size"`
 	ScratchReserve Size          `yaml:"scratch_reserve"`
 	Timeout        time.Duration `yaml:"timeout"`

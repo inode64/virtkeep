@@ -30,7 +30,6 @@ webhook), la definición de la VM restaurada con las rutas nuevas y MCP, solo co
 
 ## Fase 2 — Incrementales continuos
 
-- Staging.
 - Límites de concurrencia.
 - Medición de rendimiento frente a virtnbdbackup, con la misma VM, los mismos cambios y el mismo destino: duración del
   job, tiempo total, CPU, memoria, datos leídos y espacio ocupado. Publicar el método y los resultados, también si no

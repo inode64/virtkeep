@@ -55,10 +55,13 @@ type Backup struct {
 	Hypervisor Hypervisor
 	Repository Repository
 	Logger     *slog.Logger
+	Staging    Staging
 	// Directory holds the lock, the socket, the scratch files and the mount point of each domain.
 	Directory  string
 	Host       string
 	RegionSize uint64
+	// StagingLimit is the largest amount of changes that are copied to the working directory with StagingAuto.
+	StagingLimit uint64
 	// ScratchReserve is the free space that the scratch files must leave. If the file system fills up, the writes of
 	// the virtual machine fail, so the backup is abandoned before that.
 	ScratchReserve uint64
@@ -228,20 +231,10 @@ func (b *Backup) attempt(
 
 	b.Logger.InfoContext(ctx, "reading the machine", "full", base == nil, "consistency", consistency)
 
-	guarded, release := b.guard(ctx, domain, space.scratch())
-
-	result, err := b.store(guarded, storeRequest{
+	result, err := b.store(ctx, storeRequest{
 		domain: domain, space: space, base: base, run: request.Run, checkpoint: order.Checkpoint,
 		consistency: consistency,
 	})
-	if err != nil {
-		// What fails is a read or restic; the reason, if there is one, is why the context ended.
-		err = errors.Join(context.Cause(guarded), err)
-	}
-
-	release()
-
-	err = errors.Join(err, b.Hypervisor.EndBackup(cleanup, domain))
 	if err != nil {
 		b.rollback(cleanup, domain, order.Checkpoint, result.SnapshotID)
 

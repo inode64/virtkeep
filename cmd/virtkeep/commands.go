@@ -157,6 +157,8 @@ func (s *settings) runBackup(
 		Host:           host,
 		RegionSize:     uint64(s.Backup.RegionSize),
 		ScratchReserve: uint64(s.Backup.ScratchReserve),
+		Staging:        s.Backup.Staging,
+		StagingLimit:   uint64(s.Backup.StagingLimit),
 	}
 
 	// Restic insists for a long time when a remote repository disappears.

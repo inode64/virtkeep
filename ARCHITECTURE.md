@@ -164,7 +164,7 @@ UUID, que figura en el log como `next_run`: el intento fallido puede haber dejad
 ```text
 cmd/virtkeep/          # único binario
 internal/
-  capture/             # NBD, mapa de bloques, staging
+  capture/             # NBD y mapa de bloques
   catalog/             # copias que hay en el repositorio y su antigüedad
   config/
   healthchecks/

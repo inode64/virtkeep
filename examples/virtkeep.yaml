@@ -29,6 +29,10 @@ backup:
   # A backup is abandoned before its file system has less free space than this: if it filled up, the writes of the
   # machine would fail.
   scratch_reserve: 1GiB
+  # Whether the changes are copied to that directory before they are stored, so that a slow repository does not hold the
+  # machine: "never", "always", or "auto", which does it when they fit in the limit and in the free space.
+  staging: auto
+  staging_limit: 16GiB
   # Time limit for each machine.
   timeout: 24h
   # Whether the QEMU agent of the guest stops the file systems at the instant of the backup, usually for less than a

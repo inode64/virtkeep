@@ -71,10 +71,16 @@ problema: primero se copian las regiones a disco local, se cierra el job y despu
 
 El bitmap indica cuánto hay que leer **antes** de empezar, así que el modo por defecto (`auto`) decide así:
 
-- Si las regiones modificadas caben en el límite de staging, se usa staging.
+- Si las regiones modificadas caben en el límite (`staging_limit`, 16 GiB) y en el espacio libre, se usa staging.
 - Si no caben, como suele pasar en un FULL grande, se lee bajo demanda.
 
-El staging no está hecho: por ahora siempre se lee bajo demanda.
+Con `always` la copia falla si no hay espacio, y con `never` siempre se lee bajo demanda.
+
+- El fichero de staging se borra nada más abrirlo: desaparece con el proceso aunque lo maten, y no hay nada que limpiar.
+- El job de libvirt se cierra una sola vez, al terminar de leer. Durante la subida otro programa puede haber iniciado el
+  suyo, por ejemplo una migración, y `DomainAbortJob` lo cancelaría.
+- El checkpoint nuevo sigue sin confirmar hasta que el snapshot está verificado: si la subida falla, sus cambios se
+  fusionan con el anterior, como siempre.
 
 En ambos casos:
 
@@ -185,7 +191,9 @@ Las marcadas con ✔ están en `internal/integration` y se ejecutan con `make te
 - ✔ Repositorio remoto caído al empezar y a mitad de la subida.
 - ✔ Scratch a punto de llenarse mientras el invitado escribe: se abandona la copia y no falla ninguna escritura (solo
   con `make test-system`).
-- Staging lleno.
+- ✔ Staging: el job está cerrado al empezar la subida, lo que se escribe durante ella no entra en la copia y una subida
+  fallida no pierde cambios.
+- ✔ Staging sin espacio (prueba unitaria).
 - ✔ libvirt terminado con `SIGKILL` durante la captura: QEMU sigue con el job y la copia siguiente lo cierra.
 - ✔ Un Linux real que no deja de escribir en dos discos. La VM restaurada arranca con su UEFI, y ella misma comprueba
   sus sistemas de ficheros, las huellas de sus archivos y que los dos discos son del mismo instante (con

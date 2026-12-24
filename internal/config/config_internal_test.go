@@ -33,12 +33,18 @@ func TestExampleIsValid(t *testing.T) {
 		t.Error(err)
 	}
 
+	want := Backup{
+		Directory: "/var/lib/virtkeep", RegionSize: 4 << 20, ScratchReserve: 1 << 30, Timeout: 24 * time.Hour,
+		MaxAge: 26 * time.Hour, Freeze: job.FreezeTry, Staging: job.StagingAuto, StagingLimit: 16 << 30,
+	}
+	if got.Backup != want {
+		t.Errorf("the backup section was read as %+v", got.Backup)
+	}
+
 	database := got.Machine("database")
-	if got.Backup.Timeout != 24*time.Hour || got.Backup.ScratchReserve != 1<<30 || got.Backup.RegionSize != 4<<20 ||
-		len(got.Machines) != 2 || !slices.Equal(database.Exclude, []string{"vdb"}) ||
-		got.Backup.Freeze != job.FreezeTry || database.Freeze != job.FreezeRequire ||
-		got.Notifiers["ops-email"].Type != notify.TypeEmail || got.Backup.MaxAge != 26*time.Hour ||
-		database.MaxAge != 2*time.Hour {
+	if len(got.Machines) != 2 || !slices.Equal(database.Exclude, []string{"vdb"}) ||
+		database.Freeze != job.FreezeRequire || database.MaxAge != 2*time.Hour ||
+		got.Notifiers["ops-email"].Type != notify.TypeEmail {
 		t.Errorf("the example was read as %+v", got)
 	}
 }
@@ -86,6 +92,7 @@ func TestDecodeRejects(t *testing.T) {
 		"repeated machine":      "machines: [{name: web}, {name: web}]",
 		"machine without key":   "machines: [web]",
 		"wrong check":           "machines: [{name: web, healthchecks: hc.example.org/ping/x}]",
+		"wrong staging":         "backup: {staging: sometimes}",
 		"wrong freeze":          "backup: {freeze: sometimes}",
 		"wrong notifier":        "notifiers: {ops: {type: slack}}",
 		"negative age":          "machines: [{name: web, max_age: -1h}]",

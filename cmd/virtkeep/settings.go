@@ -23,6 +23,8 @@ const (
 	// One backup a day, with some margin.
 	defaultMaxAge              = 26 * time.Hour
 	defaultReserve config.Size = 1 << 30
+	// The changes of a day usually fit, and a full backup of a large machine does not.
+	defaultStaging config.Size = 16 << 30
 )
 
 // settings joins the default values, the configuration file and the options of a command.
@@ -67,6 +69,7 @@ func defaults() *config.Config {
 		Backup: config.Backup{
 			Directory: state, RegionSize: config.Size(region.DefaultSize), ScratchReserve: defaultReserve,
 			Timeout: defaultTimeout, MaxAge: defaultMaxAge, Freeze: job.FreezeTry,
+			Staging: job.StagingAuto, StagingLimit: defaultStaging,
 		},
 	}
 }
@@ -105,6 +108,10 @@ func (s *settings) addBackup() {
 		"abandon the backup when the working directory has less free space than this `size`")
 	s.flags.TextVar(&s.Backup.Freeze, "freeze", s.Backup.Freeze,
 		"freeze the guest at the instant of the backup: never, `try` or require, if the machine does not say it")
+	s.flags.TextVar(&s.Backup.Staging, "staging", s.Backup.Staging,
+		"copy the changes to the working directory before storing them: never, `auto` or always")
+	s.flags.TextVar(&s.Backup.StagingLimit, "staging-limit", s.Backup.StagingLimit,
+		"with auto, do not copy more than this `size`")
 	s.flags.DurationVar(&s.Backup.Timeout, "timeout", s.Backup.Timeout,
 		"abandon the backup of a machine after this `time`")
 }

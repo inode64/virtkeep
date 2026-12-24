@@ -136,6 +136,7 @@ func testBackup(checkpoints []string, repository Repository) (*Backup, *fakeHype
 	return &Backup{
 		Hypervisor: machine, Repository: repository, Logger: slog.New(slog.DiscardHandler),
 		Directory: "", Host: "", RegionSize: testRegion, ScratchReserve: 0,
+		Staging: StagingNever, StagingLimit: 0,
 	}, machine
 }
 

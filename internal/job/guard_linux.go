@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"syscall"
 	"time"
 
@@ -12,8 +13,8 @@ import (
 
 const scratchPoll = 200 * time.Millisecond
 
-// ErrScratch reports that the scratch files were about to fill their file system.
-var ErrScratch = errors.New("not enough free space for the scratch files")
+// ErrSpace reports that the backup was about to fill the file system of the working directory.
+var ErrSpace = errors.New("not enough free space in the working directory")
 
 // guard returns a context that ends when the scratch space runs low. However the context ends, the backup job is closed
 // at once: restic can need a while to stop, and the scratch files grow until the job is closed. The caller must call
@@ -40,14 +41,14 @@ func (b *Backup) guard(
 		}
 	})
 
-	return guarded, func() {
+	return guarded, sync.OnceFunc(func() {
 		if !stop() {
 			<-closed
 		}
 
 		cancel(nil)
 		<-watched
-	}
+	})
 }
 
 func (b *Backup) watchScratch(ctx context.Context, scratch string, cancel context.CancelCauseFunc) {
@@ -70,21 +71,29 @@ func (b *Backup) watchScratch(ctx context.Context, scratch string, cancel contex
 }
 
 func (b *Backup) checkScratch(scratch string) error {
-	var stat syscall.Statfs_t
-
-	err := syscall.Statfs(scratch, &stat)
+	free, err := freeSpace(scratch)
 	if err != nil {
-		return fmt.Errorf("check the scratch space: %w", err)
+		return err
 	}
 
-	if stat.Bsize <= 0 {
-		return fmt.Errorf("%w: unknown block size of %s", ErrScratch, scratch)
-	}
-
-	free := stat.Bavail * uint64(stat.Bsize)
 	if free < b.ScratchReserve {
-		return fmt.Errorf("%w: %d bytes left in %s, %d reserved", ErrScratch, free, scratch, b.ScratchReserve)
+		return fmt.Errorf("%w: %d bytes left in %s, %d reserved", ErrSpace, free, scratch, b.ScratchReserve)
 	}
 
 	return nil
+}
+
+func freeSpace(path string) (uint64, error) {
+	var stat syscall.Statfs_t
+
+	err := syscall.Statfs(path, &stat)
+	if err != nil {
+		return 0, fmt.Errorf("check the free space: %w", err)
+	}
+
+	if stat.Bsize <= 0 {
+		return 0, fmt.Errorf("%w: unknown block size of %s", ErrSpace, path)
+	}
+
+	return stat.Bavail * uint64(stat.Bsize), nil
 }

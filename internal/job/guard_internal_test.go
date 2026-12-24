@@ -32,7 +32,7 @@ func TestGuard(t *testing.T) {
 	}{
 		"normal end": {cause: nil, reserve: 0, closed: 0, cancel: false},
 		"cancelled":  {cause: context.Canceled, reserve: 0, closed: 1, cancel: true},
-		"no space":   {cause: ErrScratch, reserve: 1 << 62, closed: 1, cancel: false},
+		"no space":   {cause: ErrSpace, reserve: 1 << 62, closed: 1, cancel: false},
 	}
 
 	for name, test := range cases {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"strconv"
 	"time"
 	"uuid"
@@ -45,9 +46,62 @@ type plan struct {
 	read int
 }
 
-// store reads the exported disks and verifies the resulting snapshot. When it fails, the result only identifies the
-// snapshot to remove, if there is one.
+// store reads the exported disks, ends the backup job and verifies the resulting snapshot. When it fails, the result
+// only identifies the snapshot to remove, if there is one.
 func (b *Backup) store(ctx context.Context, request storeRequest) (Result, error) {
+	guarded, release := b.guard(ctx, request.domain, request.space.scratch())
+
+	sources, err := openSources(guarded, request)
+
+	var (
+		tree   plan
+		staged *os.File
+		result Result
+	)
+
+	if err == nil {
+		tree, err = b.plan(guarded, request, sources)
+	}
+
+	if err == nil {
+		staged, err = b.stage(guarded, request.space, tree)
+	}
+
+	if err == nil && staged == nil {
+		result, err = b.upload(guarded, request, tree)
+	}
+
+	err = explain(guarded, err)
+
+	closeSources(ctx, sources, b.Logger)
+	release()
+
+	// Another program can start its own job at any moment after this one, so it is ended only once.
+	err = errors.Join(err, b.Hypervisor.EndBackup(context.WithoutCancel(ctx), request.domain))
+	if staged == nil {
+		return result, err
+	}
+
+	if err == nil {
+		result, err = b.upload(ctx, request, tree)
+	}
+
+	return result, errors.Join(explain(ctx, err), staged.Close())
+}
+
+// explain adds why the context ended, because what fails then is a read or restic.
+func explain(ctx context.Context, err error) error {
+	if err == nil {
+		return nil
+	}
+
+	return errors.Join(context.Cause(ctx), err)
+}
+
+// plan decides which regions are read and which ones are reused.
+func (b *Backup) plan(ctx context.Context, request storeRequest, sources []*capture.Source) (plan, error) {
+	tree := plan{files: nil, disks: nil, read: 0}
+
 	created := time.Now().UTC()
 	if request.base != nil && !created.After(request.base.latest) {
 		// A clock that went back must not make a changed region look like the stored one.
@@ -56,42 +110,41 @@ func (b *Backup) store(ctx context.Context, request storeRequest) (Result, error
 
 	state, err := readState(request.domain)
 	if err != nil {
-		return Result{}, err
+		return plan{}, err
 	}
 
-	sources, err := openSources(ctx, request)
-	defer closeSources(ctx, sources, b.Logger)
-
-	if err != nil {
-		return Result{}, err
-	}
-
-	tree := plan{files: nil, disks: nil, read: 0}
 	for index, source := range sources {
 		err = tree.addDisk(ctx, request.domain.Disks[index], source, request.base, b.RegionSize, created)
 		if err != nil {
-			return Result{}, err
+			return plan{}, err
 		}
 	}
 
 	err = tree.addMetadata(request, state, created)
 	if err != nil {
-		return Result{}, err
+		return plan{}, err
 	}
 
-	summary, err := b.upload(ctx, request, tree)
-	result := Result{
-		Run: request.run, SnapshotID: summary.SnapshotID, Full: request.base == nil,
-		Files: len(tree.files), Read: tree.read,
-	}
-
-	return result, err
+	return tree, nil
 }
 
-func (b *Backup) upload(ctx context.Context, request storeRequest, tree plan) (restic.Summary, error) {
+// size returns how much has to be read.
+func (p *plan) size() uint64 {
+	var size uint64
+
+	for _, file := range p.files {
+		if file.Content != nil {
+			size += file.Size
+		}
+	}
+
+	return size
+}
+
+func (b *Backup) upload(ctx context.Context, request storeRequest, tree plan) (Result, error) {
 	mounted, err := regionfs.Mount(ctx, request.space.tree(), tree.files)
 	if err != nil {
-		return restic.Summary{}, fmt.Errorf("present the disks to restic: %w", err)
+		return Result{}, fmt.Errorf("present the disks to restic: %w", err)
 	}
 
 	upload := restic.BackupRequest{
@@ -112,12 +165,17 @@ func (b *Backup) upload(ctx context.Context, request storeRequest, tree plan) (r
 
 	summary, err := b.Repository.Backup(ctx, upload)
 
-	err = errors.Join(err, mounted.Err(), mounted.Close(ctx))
-	if err != nil {
-		return summary, fmt.Errorf("store the snapshot: %w", err)
+	result := Result{
+		Run: request.run, SnapshotID: summary.SnapshotID, Full: request.base == nil,
+		Files: len(tree.files), Read: tree.read,
 	}
 
-	return summary, verify(summary, tree, mounted.Read())
+	err = errors.Join(err, mounted.Err(), mounted.Close(ctx))
+	if err != nil {
+		return result, fmt.Errorf("store the snapshot: %w", err)
+	}
+
+	return result, verify(summary, tree, mounted.Read())
 }
 
 // verify checks that Restic read exactly the planned files and reused the others.

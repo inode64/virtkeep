@@ -110,8 +110,8 @@ func TestScratchReserveIsCheckedBeforeStarting(t *testing.T) {
 	huge.ScratchReserve = 1 << 62
 
 	_, err := huge.Run(t.Context(), machine.request())
-	if !errors.Is(err, job.ErrScratch) {
-		t.Fatalf("error = %v, want ErrScratch", err)
+	if !errors.Is(err, job.ErrSpace) {
+		t.Fatalf("error = %v, want ErrSpace", err)
 	}
 
 	requireIncremental(machine, backup, 1)
@@ -191,8 +191,8 @@ func TestScratchFillsUp(t *testing.T) {
 	}
 
 	_, err := filling.Run(t.Context(), machine.request())
-	if !errors.Is(err, job.ErrScratch) {
-		t.Fatalf("error = %v, want ErrScratch", err)
+	if !errors.Is(err, job.ErrSpace) {
+		t.Fatalf("error = %v, want ErrSpace", err)
 	}
 
 	result := machine.run(backup)
