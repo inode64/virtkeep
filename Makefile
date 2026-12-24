@@ -18,12 +18,12 @@ include tools/versions.mk
 
 .PHONY: check tools lint-config lint nilaway vuln retracted modules build test test-stress fmt yaml markdown fuzz
 .PHONY: check-static check-security tools-go tools-python tools-node
-.PHONY: fmt-check fix-check deadcode lint-shell lint-workflows secrets secrets-staged secrets-history vuln-binaries publication-check
+.PHONY: fmt-check fix-check deadcode lint-shell lint-workflows lint-units secrets secrets-staged secrets-history vuln-binaries publication-check
 .PHONY: privacy-check tools-integration test-integration test-system install release
 
 check: check-static check-security build test
 
-check-static: lint-config modules fmt-check fix-check lint nilaway deadcode lint-production lint-shell lint-workflows yaml markdown
+check-static: lint-config modules fmt-check fix-check lint nilaway deadcode lint-production lint-shell lint-workflows lint-units yaml markdown
 
 check-security: publication-check privacy-check vuln retracted vuln-binaries secrets secrets-staged secrets-history
 
@@ -85,11 +85,19 @@ deadcode:
 	sh tools/check-deadcode.sh
 
 lint-shell:
-	shellcheck --shell=sh tools/check-deadcode.sh tools/test-system.sh packaging/release.sh
-	shellcheck tools/benchmark.sh spikes/*/run.sh
+	git ls-files -z --cached --others --exclude-standard '*.sh' | xargs -0 shellcheck
 
 lint-workflows:
 	actionlint
+
+# The units do not say where the program is, and verify looks for it. Without systemd, the check is skipped.
+lint-units:
+	@set -eu; command -v systemd-analyze >/dev/null || { echo "lint-units: no systemd-analyze; skipped"; exit 0; }; \
+		scratch=$$(mktemp -d); trap 'rm -rf "$$scratch"' 0; \
+		for unit in packaging/systemd/*; do \
+			sed 's/^ExecStart=virtkeep /ExecStart=true /' "$$unit" > "$$scratch/$${unit##*/}"; \
+		done; \
+		systemd-analyze verify --man=no --recursive-errors=no "$$scratch"/*
 
 secrets:
 	gitleaks dir --redact --no-banner --config .gitleaks.toml .

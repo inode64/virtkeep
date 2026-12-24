@@ -31,7 +31,9 @@ def problems(path: Path) -> list[str]:
 
 
 def main() -> int:
-    listed = subprocess.run(["git", "ls-files", "-z", "*.md"], capture_output=True, check=True, text=True)
+    # The new documents count before they are added to Git, as they do for markdownlint.
+    command = ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "*.md"]
+    listed = subprocess.run(command, capture_output=True, check=True, text=True)
     failures = [problem for name in filter(None, listed.stdout.split("\0")) for problem in problems(Path(name))]
     print("\n".join(failures), end="\n" if failures else "", file=sys.stderr)
     return int(bool(failures))
