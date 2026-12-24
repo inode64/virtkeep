@@ -175,7 +175,7 @@ func requireNames(groups [][]catalog.Point, names []string) error {
 		var found []string
 
 		for _, group := range groups {
-			if isCalled(newest(group), name) {
+			if newest(group).Matches(name) {
 				found = append(found, newest(group).UUID)
 			}
 		}
@@ -196,17 +196,13 @@ func requireNames(groups [][]catalog.Point, names []string) error {
 	return nil
 }
 
-func isCalled(point catalog.Point, name string) bool {
-	return name == point.Machine || name == point.UUID
-}
-
 // newest returns the last backup of a machine, which has its current name.
 func newest(group []catalog.Point) catalog.Point { return group[len(group)-1] }
 
 func (s *settings) includes(last catalog.Point, host string) bool {
 	switch {
 	case s.flags.NArg() != 0:
-		return slices.ContainsFunc(s.flags.Args(), func(name string) bool { return isCalled(last, name) })
+		return slices.ContainsFunc(s.flags.Args(), last.Matches)
 	case len(s.Machines) != 0:
 		// Another host can use the same repository with another retention.
 		return s.Configured(last.Machine) && last.Host == host

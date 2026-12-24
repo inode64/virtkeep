@@ -107,6 +107,11 @@ func Points(ctx context.Context, repository Repository) ([]Point, error) {
 
 func isFuture(moment, now time.Time) bool { return moment.After(now.Add(clockError)) }
 
+// Matches reports whether the machine had this name or UUID when the backup was made.
+func (p Point) Matches(name string) bool {
+	return name == p.Machine || name == p.UUID
+}
+
 // Select returns the points of the machines with these names or UUIDs. Without any, it returns all of them.
 func Select(points []Point, machines ...string) []Point {
 	if len(machines) == 0 {
@@ -114,7 +119,7 @@ func Select(points []Point, machines ...string) []Point {
 	}
 
 	return slices.DeleteFunc(slices.Clone(points), func(point Point) bool {
-		return !slices.Contains(machines, point.Machine) && !slices.Contains(machines, point.UUID)
+		return !slices.ContainsFunc(machines, point.Matches)
 	})
 }
 
@@ -273,8 +278,8 @@ func summarize(points []Point, machine Expected, now time.Time) Status {
 		AgeSeconds: 0, Complete: 0, Incomplete: 0,
 	}
 
-	for _, point := range Select(points, machine.Name) {
-		if machine.Host != "" && point.Host != machine.Host {
+	for _, point := range points {
+		if !point.Matches(machine.Name) || (machine.Host != "" && point.Host != machine.Host) {
 			continue
 		}
 
