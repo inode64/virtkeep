@@ -152,8 +152,7 @@ func statusCommand(ctx context.Context, arguments []string, stdout, stderr io.Wr
 		return err
 	}
 
-	inventoryErr := values.warnUnlisted(ctx, stderr)
-	statuses, err := values.status(ctx)
+	statuses, err := values.status(ctx, stderr)
 
 	var warnErr error
 	if *warn {
@@ -170,7 +169,7 @@ func statusCommand(ctx context.Context, arguments []string, stdout, stderr io.Wr
 		err = writeStatus(stdout, statuses)
 	}
 
-	return errors.Join(inventoryErr, err, warnErr, requireRecent(statuses))
+	return errors.Join(err, warnErr, requireRecent(statuses))
 }
 
 func requireRecent(statuses []catalog.Status) error {
@@ -207,7 +206,12 @@ func writeStatus(output io.Writer, statuses []catalog.Status) error {
 
 // status checks the configured machines, or without them every machine of the repository, which is what another host
 // that has lost the first one can do.
-func (s *settings) status(ctx context.Context) ([]catalog.Status, error) {
+func (s *settings) status(ctx context.Context, warnings io.Writer) ([]catalog.Status, error) {
+	identifiers, err := s.domainIDs(ctx, warnings)
+	if err != nil {
+		return nil, err
+	}
+
 	points, err := s.points(ctx)
 	if err != nil {
 		return nil, err
@@ -222,7 +226,7 @@ func (s *settings) status(ctx context.Context) ([]catalog.Status, error) {
 		return nil, err
 	}
 
-	expected, err := s.expected(ctx, points, host)
+	expected, err := s.expected(points, host, identifiers)
 	if err != nil {
 		return nil, err
 	}

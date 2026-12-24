@@ -151,19 +151,17 @@ func (c *Client) domains(ctx context.Context) ([]libvirt.Domain, error) {
 	return handles, nil
 }
 
-// Names includes inactive domains and requires no access to their disks or XML.
-func (c *Client) Names(ctx context.Context) ([]string, error) {
+// DomainIDs includes inactive domains without reading their disks or XML.
+func (c *Client) DomainIDs(ctx context.Context) (map[string]string, error) {
 	handles, err := c.domains(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	names := make([]string, len(handles))
-	for index, handle := range handles {
-		names[index] = handle.Name
+	ids := make(map[string]string, len(handles))
+	for _, handle := range handles {
+		ids[handle.Name] = uuid.UUID(handle.UUID).String()
 	}
 
-	slices.Sort(names)
-
-	return names, nil
+	return ids, nil
 }

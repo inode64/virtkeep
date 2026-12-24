@@ -188,7 +188,12 @@ func (s *settings) selected(ctx context.Context, repository catalog.Repository) 
 		return nil, err
 	}
 
-	expected, err := s.expected(ctx, points, host)
+	identifiers, err := s.domainIDs(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	expected, err := s.expected(points, host, identifiers)
 	if err != nil {
 		return nil, err
 	}
