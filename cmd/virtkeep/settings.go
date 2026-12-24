@@ -73,7 +73,7 @@ func defaults() *config.Config {
 	return &config.Config{
 		Restic: config.Restic{
 			Environment: nil, Command: resticProgram, Repository: "", PasswordFile: "", PasswordCommand: "",
-			UploadLimit: nil, DownloadLimit: nil,
+			ProtectPending: nil, UploadLimit: nil, DownloadLimit: nil,
 		},
 		Libvirt: config.Libvirt{
 			URI: uri, Socket: filepath.Join(runtime, "libvirt", "virtqemud-sock"), TPMDirectory: tpm,

@@ -156,6 +156,9 @@ func (s *settings) pending(ctx context.Context, groups []machineBackups) (map[st
 
 	for _, name := range s.SecondaryNames() {
 		values, _ := s.Secondary(name)
+		if values.ProtectPending != nil && !*values.ProtectPending {
+			continue
+		}
 
 		copied, err := catalog.Points(ctx, openShared(values))
 		if err != nil {

@@ -138,10 +138,23 @@ func TestConsolidateBeforeReplication(t *testing.T) {
 
 	// One secondary has both backups, the other is now reachable but still empty.
 	machine.replicate(first, second)
+
+	original := readFile(t, machine.file)
+	offline := strings.Replace(string(original), "gone: {", "gone: {protect_pending: false, ", 1)
+	check(t, os.WriteFile(machine.file, []byte(offline), 0o600))
+
+	dryRun := []string{"-dry-run"}
+	preview := machine.command(machine.binary, slices.Concat(arguments, dryRun)...)
+
+	if !strings.Contains(preview, first) {
+		t.Errorf("offline retention: %s", preview)
+	}
+
+	check(t, os.WriteFile(machine.file, original, 0o600))
 	machine.command("restic", "init", "-q", "--repo", filepath.Join(machine.directory, "gone"),
 		"--password-file", machine.password)
 
-	for _, extra := range [][]string{{"-dry-run"}, nil} {
+	for _, extra := range [][]string{dryRun, nil} {
 		deleted := machine.command(machine.binary, slices.Concat(arguments, extra)...)
 		if strings.Contains(deleted, first) {
 			t.Fatalf("a pending snapshot would be deleted:\n%s", deleted)

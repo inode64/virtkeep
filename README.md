@@ -117,7 +117,8 @@ la captura se puede confirmar que el bitmap es utilizable y saber qué bloques h
 Para usar `consolidate` añade una política de retención. Para `replicate` configura los
 [repositorios secundarios](RESTIC_DESIGN.md#8-replicación). En el principal, `consolidate` conserva también las
 copias pendientes de envío a cualquiera de ellos. Si no puede consultar un secundario, falla antes de borrar.
-Programa la replicación antes de consolidar y vigila el espacio si algún destino se desconecta.
+Para un disco rotatorio puedes indicar `protect_pending: false` en ese secundario. El principal dejará de
+consultarlo al consolidar y podrá borrar copias antes de que lleguen al disco. `replicate` sigue usándolo.
 
 Con `machines` configurado, `doctor` y `status` avisan por stderr si falta alguna VM local, incluso apagada.
 Usa `exclude_machines: [laboratorio]` para silenciar ese aviso. La selección de copias se mantiene.

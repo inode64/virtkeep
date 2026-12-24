@@ -65,6 +65,7 @@ type Restic struct {
 	Environment map[string]string `yaml:"environment"`
 	// UploadLimit and DownloadLimit are bytes per second for each process. Zero means that there is no limit, also for
 	// a secondary repository when the main one has it.
+	ProtectPending  *bool  `yaml:"protect_pending"`
 	UploadLimit     *Size  `yaml:"upload_limit"`
 	DownloadLimit   *Size  `yaml:"download_limit"`
 	Command         string `yaml:"command"`
@@ -260,6 +261,10 @@ func requireRetention(data []byte) error {
 }
 
 func (c *Config) validateSecondaries() error {
+	if c.Restic.ProtectPending != nil {
+		return fmt.Errorf("%w: protect_pending is only for secondary repositories", errInvalid)
+	}
+
 	var failures []error
 
 	for _, name := range c.SecondaryNames() {

@@ -223,7 +223,9 @@ Reglas:
   periodos con alguna copia completa. Una VM que lleva meses apagada no pierde sus copias.
 - Basta con que una regla conserve una copia. Si alguna VM seleccionada carece de política propia y tampoco hay
   retención general, la orden falla antes de borrar nada.
-- En el principal, conservar también las copias pendientes de replicación a cualquier secundario configurado.
+- En el principal, conservar también las copias pendientes de replicación a cada secundario protegido.
+  Todos lo están por defecto. Con `protect_pending: false` se omite su consulta, incluso conectado, y se acepta que
+  la retención del principal pueda borrar copias antes de replicarlas.
   Se aplica el mismo criterio de fecha y ejecución que en [replicación](#8-replicación). Si el secundario ya avanzó
   y su propia retención eliminó puntos anteriores, esos puntos siguen sujetos a la retención del principal.
   Un fallo al consultar un destino interrumpe la orden antes de borrar. La simulación hace las mismas consultas.

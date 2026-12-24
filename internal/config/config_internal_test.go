@@ -94,6 +94,7 @@ func TestDecodeRejects(t *testing.T) {
 		"two passwords":         "restic: {password_file: /p, password_command: pass}",
 		"password in variables": "restic: {environment: {RESTIC_PASSWORD: x}}",
 		"wrong variable":        "restic: {environment: {A=B: x}}",
+		"unprotected primary":   "restic: {protect_pending: false}",
 		"unnamed machine":       "machines: [{exclude: [vdb]}]",
 		"excluded twice":        "exclude_machines: [a, a]",
 		"excluded configured":   "machines: [{name: a}]\nexclude_machines: [a]",
@@ -189,7 +190,7 @@ func TestEnviron(t *testing.T) {
 	}
 
 	configured := Restic{
-		UploadLimit: nil, DownloadLimit: nil,
+		UploadLimit: nil, DownloadLimit: nil, ProtectPending: nil,
 		Environment: map[string]string{"RESTIC_CACHE_DIR": "/cache"},
 		Command:     "", Repository: "/new", PasswordFile: "", PasswordCommand: "pass show x",
 	}
@@ -253,13 +254,19 @@ secondaries:
 
 	cases := map[string]Restic{
 		"usb": {
-			Environment: map[string]string{"A": "1", "B": "1"}, Command: main, Repository: "/usb",
-			PasswordFile: "/p", PasswordCommand: "", UploadLimit: new(Size(1 << 20)), DownloadLimit: nil,
+			Environment:     map[string]string{"A": "1", "B": "1"},
+			Command:         main,
+			Repository:      "/usb",
+			PasswordFile:    "/p",
+			PasswordCommand: "",
+			UploadLimit:     new(Size(1 << 20)),
+			DownloadLimit:   nil,
+			ProtectPending:  nil,
 		},
 		"offsite": {
 			Environment: map[string]string{"A": "1", "B": "2"}, Command: main,
 			Repository: "rest:https://backup.example.org/", PasswordFile: "", PasswordCommand: "pass",
-			UploadLimit: new(Size(0)), DownloadLimit: nil,
+			UploadLimit: new(Size(0)), DownloadLimit: nil, ProtectPending: nil,
 		},
 	}
 
