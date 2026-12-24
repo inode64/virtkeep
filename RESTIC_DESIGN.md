@@ -116,8 +116,9 @@ Se elige con `region_size`, y cambiarlo obliga a un FULL. Las medidas están en 
 2. Las regiones que Restic ha abierto son exactamente las que había que leer.
 3. En un incremental, el resumen JSON cuadra: ficheros modificados, nuevos y reutilizados suman los esperados.
 
-Después, cualquier máquina puede saber si un snapshot está completo sin estado local: la etiqueta `files` debe coincidir
-con `summary.total_files_processed` de `restic snapshots --json`. Antes de usarlo como padre, se comprueba además
+Después, cualquier máquina puede comprobar el recuento sin estado local. La etiqueta `files` debe coincidir con
+`summary.total_files_processed` de `restic snapshots --json`. El mínimo son dos ficheros, el manifiesto y la definición
+del dominio, incluso si todos los discos están vacíos. Antes de usarlo como padre, se comprueba además
 `restic ls --json` contra su manifiesto; es la misma lectura que da las fechas de las regiones. Al restaurar, se
 comprueba mientras se escribe.
 
@@ -163,22 +164,29 @@ Con un repositorio de solo añadir, el hipervisor puede crear snapshots pero no 
 las copias y solo usa los repositorios:
 
 - Solo se copian snapshots completos, de uno en uno y empezando por el más antiguo de cada VM.
-- No hay cola ni estado: lo pendiente son las copias de la VM más recientes que la última que tiene el secundario. Las
-  anteriores que falten las borró su retención, y no se vuelven a copiar. Por eso, si una falla, las siguientes de esa
-  VM esperan a la próxima vez.
+- Cada secundario marca el avance de una VM con su última copia completa que tenga etiqueta `run`. Una copia
+  incompleta no adelanta esa fecha. Se omiten las fechas que superan en más de una hora el reloj local.
+- Se copian las ejecuciones que faltan desde esa fecha, incluida la misma fecha y hora si el `run` es distinto.
+  Si la retención del secundario borró una de varias copias empatadas en la última fecha, puede volver a recibirla.
+  Las anteriores a esa fecha no se vuelven a copiar. Por eso, si una falla, las siguientes de esa VM esperan a la
+  próxima vez.
 - Un secundario que no responde no impide copiar a los demás, y se informa al terminar.
 - Lo que un secundario no define (contraseña, variables, límites) es como en el principal. Con `upload_limit: 0` no
   tiene límite aunque el principal sí.
 - Las VM se eligen como al consolidar (apartado 9): en otro equipo hay que usar una configuración sin `machines` o decir
   los nombres.
 
-El secundario se crea con los parámetros de troceado del principal; si no, no se podrá deduplicar entre lo que se copie
-y lo que se guarde directamente:
+Para poder deduplicar entre las copias replicadas y las que se guarden directamente, crea el secundario con los
+parámetros de troceado del principal. Restic necesita la contraseña de ambos repositorios. Con los nombres del
+[ejemplo](examples/virtkeep.yaml) y una contraseña propia para `usb`, la inicialización se hace una sola vez.
 
 ```sh
-restic init --repo /mnt/usb/copias --from-repo rest:https://backup.example.org/web01/ --copy-chunker-params
+restic init --repo /mnt/usb/virtkeep --password-file /etc/virtkeep/usb-password \
+  --from-repo rest:https://backup.example.org/web01/ --from-password-file /etc/virtkeep/password \
+  --copy-chunker-params
 ```
 
+En ese caso, activa también `password_file` en `secondaries.usb` antes de ejecutar `virtkeep replicate`.
 `snapshots`, `status`, `browse`, `restore`, `verify` y `consolidate` admiten `-secondary NOMBRE` para trabajar con uno.
 La retención no se aplica allí hasta que se ejecuta `virtkeep consolidate -secondary NOMBRE`.
 

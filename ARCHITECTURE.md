@@ -3,7 +3,8 @@
 ## 1. Principios
 
 1. libvirt y QEMU determinan qué bloques han cambiado.
-2. Restic almacena, cifra, deduplica, replica y aplica la retención. virtkeep no duplica nada de eso.
+2. Restic almacena, cifra, deduplica, copia entre repositorios y libera espacio. virtkeep decide qué snapshots
+   replicar y cuáles conservar para cada VM.
 3. Cada snapshot es completo. No hay cadenas, deltas ni recolección de objetos propia; consolidar es borrar snapshots.
 4. No depender de APIs internas ni del formato privado de Restic.
 5. Un solo binario, sin CGO. Una dependencia nueva debe respetarlo.
@@ -153,7 +154,7 @@ No se guarda ninguno. Cada dato tiene un único origen:
 | Snapshot que le corresponde | Repositorio, por la etiqueta `run=<uuid>` |
 | Si un snapshot está completo | Resumen que Restic guarda en el propio snapshot (`RESTIC_DESIGN.md`, apartado 5) |
 | Fecha de cada región | `restic ls` del snapshot padre |
-| Qué falta por replicar | Copias del primario más recientes que la última de esa VM en el secundario |
+| Qué falta por replicar | Fecha y etiquetas `run` de las copias completas de cada VM en el secundario |
 | Historial y errores | Logs del sistema |
 
 Todas las líneas del log de una copia llevan el nombre de la VM (`domain`) y el UUID de ejecución (`run`), el mismo que
