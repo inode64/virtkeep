@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/inode64/virtkeep/internal/manifest"
@@ -61,6 +62,74 @@ func Disk(ctx context.Context, repository Repository, request DiskRequest) error
 	return create(ctx, repository, request, disk)
 }
 
+// DisksRequest selects some disks of a snapshot and where to write them.
+type DisksRequest struct {
+	Snapshot string
+	// Directory must not exist.
+	Directory string
+	Format    string
+	Disks     []string
+}
+
+// Disks writes some disks of a snapshot to a new directory, with the names that they have in a restored machine.
+func Disks(ctx context.Context, repository Repository, request DisksRequest) error {
+	description, err := manifest.Read(ctx, repository, request.Snapshot)
+	if err != nil {
+		return err
+	}
+
+	for _, name := range request.Disks {
+		_, err = description.Disk(name)
+		if err != nil {
+			return fmt.Errorf("snapshot %s: %w", request.Snapshot, err)
+		}
+	}
+
+	selected := slices.DeleteFunc(description.Disks, func(disk manifest.Disk) bool {
+		return !slices.Contains(request.Disks, disk.Name)
+	})
+
+	return inNewDirectory(request.Directory, func() error {
+		return createAll(ctx, repository, request, selected)
+	})
+}
+
+func createAll(ctx context.Context, repository Repository, request DisksRequest, disks []manifest.Disk) error {
+	for _, disk := range disks {
+		err := create(ctx, repository, DiskRequest{
+			Snapshot: request.Snapshot, Disk: disk.Name, Format: request.Format,
+			Destination: filepath.Join(request.Directory, disk.Name+"."+request.Format),
+		}, disk)
+		if err != nil {
+			return fmt.Errorf("disk %s: %w", disk.Name, err)
+		}
+	}
+
+	return nil
+}
+
+// inNewDirectory removes the directory if it cannot be filled.
+func inNewDirectory(directory string, fill func() error) error {
+	err := os.Mkdir(directory, privateMode)
+	if err != nil {
+		return fmt.Errorf("create the destination: %w", err)
+	}
+
+	err = fill()
+	if err != nil {
+		// The directory is new, so everything in it comes from this unfinished restore.
+		return errors.Join(err, os.RemoveAll(directory))
+	}
+
+	// QEMU runs as another user and has to go through the directory. Its files are still private.
+	err = os.Chmod(directory, passMode) //nolint:gosec // See above.
+	if err != nil {
+		return fmt.Errorf("let QEMU use the destination: %w", err)
+	}
+
+	return nil
+}
+
 // MachineRequest selects a snapshot and where to write the machine.
 type MachineRequest struct {
 	Snapshot string
@@ -96,15 +165,15 @@ func Machine(ctx context.Context, repository Repository, request MachineRequest)
 		return Restored{}, err
 	}
 
-	err = os.Mkdir(directory, privateMode)
-	if err != nil {
-		return Restored{}, fmt.Errorf("create the destination: %w", err)
-	}
+	var restored Restored
 
-	restored, err := fillDirectory(ctx, repository, request, description)
+	err = inNewDirectory(directory, func() error {
+		restored, err = fillDirectory(ctx, repository, request, description)
+
+		return err
+	})
 	if err != nil {
-		// The directory is new, so everything in it comes from this unfinished restore.
-		return Restored{}, errors.Join(err, os.RemoveAll(directory))
+		return Restored{}, err
 	}
 
 	return restored, nil
@@ -117,14 +186,13 @@ func fillDirectory(
 
 	for _, disk := range description.Disks {
 		names = append(names, disk.Name)
+	}
 
-		err := create(ctx, repository, DiskRequest{
-			Snapshot: request.Snapshot, Disk: disk.Name, Format: request.Format,
-			Destination: filepath.Join(request.Directory, disk.Name+"."+request.Format),
-		}, disk)
-		if err != nil {
-			return Restored{}, fmt.Errorf("disk %s: %w", disk.Name, err)
-		}
+	err := createAll(ctx, repository, DisksRequest{
+		Snapshot: request.Snapshot, Disks: names, Directory: request.Directory, Format: request.Format,
+	}, description.Disks)
+	if err != nil {
+		return Restored{}, err
 	}
 
 	root, err := os.OpenRoot(request.Directory)
@@ -144,12 +212,6 @@ func fillDirectory(
 	err = errors.Join(err, root.Close())
 	if err != nil {
 		return Restored{}, err
-	}
-
-	// QEMU runs as another user and has to go through the directory. Its files are still private.
-	err = os.Chmod(request.Directory, passMode) //nolint:gosec // See above.
-	if err != nil {
-		return Restored{}, fmt.Errorf("let QEMU use the destination: %w", err)
 	}
 
 	return restored, nil

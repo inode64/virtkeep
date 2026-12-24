@@ -198,11 +198,12 @@ func restoreCommand(ctx context.Context, arguments []string, stdout, stderr io.W
 	values := newSettings("restore", stderr)
 	values.addSecondary()
 	values.addLibvirt()
-	disk := values.flags.String("disk", "", "restore only the disk with this `name`, to a new image")
 	format := values.flags.String("format", "",
-		"`format` of the images, qcow2 or raw (default qcow2 for a machine and raw for a disk)")
+		"`format` of the images, qcow2 or raw (default qcow2 for a machine and raw for its disks)")
 	name := values.flags.String("name", "", "give the machine this `name`, and a new UUID and MAC addresses")
 	define := values.flags.Bool("define", false, "define the restored machine in libvirt, without starting it")
+	disks := values.addList("disk",
+		"restore only the disk with this `name`, to a new image; repeat it to write several disks to a new directory")
 
 	err := values.parseExactly(restoreArguments, arguments)
 	if err != nil {
@@ -214,11 +215,18 @@ func restoreCommand(ctx context.Context, arguments []string, stdout, stderr io.W
 	switch {
 	case *format != "" && *format != recovery.FormatRaw && *format != recovery.FormatQCOW2:
 		return fmt.Errorf("%w: the format must be qcow2 or raw", errUsage)
-	case *disk != "" && (*name != "" || *define):
+	case len(*disks) != 0 && (*name != "" || *define):
 		return fmt.Errorf("%w: -name and -define are for a whole machine", errUsage)
-	case *disk != "":
+	case len(*disks) == 1:
 		err = recovery.Disk(ctx, values.repository(), recovery.DiskRequest{
-			Snapshot: snapshot, Disk: *disk, Destination: destination, Format: cmp.Or(*format, recovery.FormatRaw),
+			Snapshot:    snapshot,
+			Disk:        (*disks)[0],
+			Destination: destination,
+			Format:      cmp.Or(*format, recovery.FormatRaw),
+		})
+	case len(*disks) != 0:
+		err = recovery.Disks(ctx, values.repository(), recovery.DisksRequest{
+			Snapshot: snapshot, Disks: *disks, Directory: destination, Format: cmp.Or(*format, recovery.FormatRaw),
 		})
 	default:
 		err = values.restoreMachine(ctx, recovery.MachineRequest{

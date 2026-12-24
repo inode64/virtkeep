@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"time"
 
@@ -192,6 +193,22 @@ func (s *settings) selectSecondary() error {
 	s.Restic = secondary
 
 	return nil
+}
+
+// addList adds an option that can be repeated. The options are read twice, before and after the configuration file, but
+// each value counts once.
+func (s *settings) addList(name, usage string) *[]string {
+	list := new([]string)
+
+	s.flags.Func(name, usage, func(value string) error {
+		if !slices.Contains(*list, value) {
+			*list = append(*list, value)
+		}
+
+		return nil
+	})
+
+	return list
 }
 
 func (s *settings) parseOptions(arguments []string) error {

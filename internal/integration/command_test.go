@@ -73,6 +73,15 @@ func TestCommandLine(t *testing.T) {
 	if fileDigest(t, restored) != machine.digests()["vdb"] {
 		t.Error("the restored disk differs")
 	}
+
+	directory := filepath.Join(t.TempDir(), "disks")
+	machine.command(binary, "restore", "-disk", "vda", "-disk", "vdb", output[1], directory)
+
+	for disk, want := range machine.digests() {
+		if fileDigest(t, filepath.Join(directory, disk+".raw")) != want {
+			t.Errorf("the restored disk %s differs", disk)
+		}
+	}
 }
 
 // TestKilledProcess ends the real process at different moments. Whatever it was doing, the next run must be an

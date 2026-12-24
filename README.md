@@ -65,6 +65,7 @@ virtkeep browse -at 2026-01-31 web /mnt/web  # los de la √∫ltima copia de ese d√
 
 virtkeep restore 1a2b3c4d /srv/web                 # escribe la VM en un directorio nuevo; con -define, la da de alta
 virtkeep restore -disk vda 1a2b3c4d /srv/vda.raw   # solo un disco
+virtkeep restore -disk vda -disk vdb 1a2b3c4d /srv/discos   # varios, en un directorio nuevo
 ```
 
 `restore` recibe el identificador de una copia, que muestra `snapshots`, y nunca sobrescribe nada.

@@ -114,6 +114,11 @@ func TestRun(t *testing.T) {
 			name: "restore needs two names", stdout: "", stderr: "2 arguments",
 			arguments: []string{"restore", configOption, empty, "x"}, code: exitUsage,
 		},
+		{
+			name: "disks have no identity", stdout: "", stderr: "for a whole machine",
+			arguments: []string{"restore", configOption, empty, "-disk=a", "-disk=b", "-define", "x", "y"},
+			code:      exitUsage,
+		},
 	})
 }
 
@@ -209,6 +214,18 @@ func TestOptionsWinOverSecondary(t *testing.T) {
 }
 
 // TestReportWithoutTerminal checks that the reason of a failure arrives when nobody can read the log any more.
+func TestRepeatedOption(t *testing.T) {
+	t.Parallel()
+
+	values := newSettings("test", io.Discard)
+	list := values.addList("item", "")
+
+	err := values.parse([]string{"-item=a", "-item=b", configOption, configure(t, "{}")})
+	if want := []string{"a", "b"}; err != nil || !slices.Equal(*list, want) {
+		t.Errorf("list = %q, %v, want %q", *list, err, want)
+	}
+}
+
 func TestReportWithoutTerminal(t *testing.T) {
 	t.Parallel()
 

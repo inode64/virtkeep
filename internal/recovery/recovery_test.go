@@ -101,6 +101,14 @@ func rawDisk(destination string) recovery.DiskRequest {
 	}
 }
 
+func rawDisks(directory string, more ...string) recovery.DisksRequest {
+	disk := rawDisk(directory)
+
+	return recovery.DisksRequest{
+		Snapshot: disk.Snapshot, Disks: append(more, disk.Disk), Directory: directory, Format: disk.Format,
+	}
+}
+
 func rawMachine(directory string) recovery.MachineRequest {
 	return recovery.MachineRequest{Snapshot: "snapshot", Directory: directory, Format: recovery.FormatRaw, Name: ""}
 }
@@ -128,6 +136,45 @@ func TestDisk(t *testing.T) {
 	err = recovery.Disk(t.Context(), source, rawDisk(destination))
 	if !errors.Is(err, os.ErrExist) {
 		t.Errorf("error = %v, want one that protects the existing file", err)
+	}
+}
+
+func TestDisks(t *testing.T) {
+	t.Parallel()
+
+	first := entry{region.Path("vda", 0), firstRegion}
+	source := repository(t, nil, first, entry{region.Path("vda", 2), "yz"})
+	directory := filepath.Join(t.TempDir(), "disks")
+
+	err := recovery.Disks(t.Context(), source, rawDisks(directory))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := fs.ReadFile(os.DirFS(directory), "vda.raw")
+	if want := "abcd\x00\x00\x00\x00yz"; err != nil || string(got) != want {
+		t.Errorf("restored %q, %v, want %q", got, err, want)
+	}
+
+	err = recovery.Disks(t.Context(), source, rawDisks(directory))
+	if !errors.Is(err, os.ErrExist) {
+		t.Errorf("error = %v, want one that protects the existing directory", err)
+	}
+
+	directory = filepath.Join(t.TempDir(), "disks")
+
+	for name, err := range map[string]error{
+		"incomplete":   recovery.Disks(t.Context(), repository(t, nil, first), rawDisks(directory)),
+		"unknown disk": recovery.Disks(t.Context(), source, rawDisks(directory, "vdb")),
+	} {
+		if err == nil {
+			t.Errorf("%s: the restore succeeded", name)
+		}
+	}
+
+	_, err = os.Stat(directory)
+	if !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("an unfinished restore was left behind: %v", err)
 	}
 }
 

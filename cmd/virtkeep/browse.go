@@ -7,7 +7,6 @@ import (
 	"io"
 	"log/slog"
 	"path/filepath"
-	"slices"
 	"time"
 
 	"github.com/inode64/virtkeep/internal/browse"
@@ -29,18 +28,8 @@ func browseCommand(ctx context.Context, arguments []string, _, stderr io.Writer)
 	raw := values.flags.Bool("raw", false, "show the disks as image files, and not the files inside them")
 	limit := values.flags.Duration("limit", session,
 		"end after this `time`, because no backup can be deleted from the repository meanwhile")
-
-	var fileSystems []string
-
-	values.flags.Func("mount", "show only this `file system` of the machine, such as /dev/sda1, or /dev/sda1:/boot "+
-		"to choose its place; it can be repeated", func(value string) error {
-		// The options are read twice, before and after the configuration file.
-		if !slices.Contains(fileSystems, value) {
-			fileSystems = append(fileSystems, value)
-		}
-
-		return nil
-	})
+	fileSystems := values.addList("mount", "show only this `file system` of the machine, such as /dev/sda1, or "+
+		"/dev/sda1:/boot to choose its place; it can be repeated")
 
 	err := values.parseExactly(browseArguments, arguments)
 	if err != nil {
@@ -66,7 +55,7 @@ func browseCommand(ctx context.Context, arguments []string, _, stderr io.Writer)
 	defer cancel()
 
 	return values.browse(ctx, point, stderr, browse.Request{
-		FileSystems: fileSystems, Raw: *raw, Directory: values.flags.Arg(1), Diagnostics: stderr,
+		FileSystems: *fileSystems, Raw: *raw, Directory: values.flags.Arg(1), Diagnostics: stderr,
 		Snapshot: point.Snapshot, Tag: catalog.RunTag + "=" + point.Run, Ready: nil, Logger: nil, Disks: nil,
 	})
 }

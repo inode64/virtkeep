@@ -27,7 +27,7 @@ Commands:
   verify [MACHINE...]              look for errors in the repository and in the last backup of each machine
   replicate [MACHINE...]           copy to the secondary repositories the backups that they do not have
   browse MACHINE DIRECTORY         show the files of the last backup of a machine, or of another one, until Ctrl+C
-  restore SNAPSHOT DESTINATION     write a machine to a new directory, or one disk to a new image
+  restore SNAPSHOT DESTINATION     write a machine or some of its disks as new files
   list                             show the machines of this host and which disks can be backed up
   snapshots [MACHINE...]           show the backups in the repository
   status                           show the last backup of each machine, and fail if one is late

@@ -22,6 +22,9 @@ El formato de trabajo es raw. Para qcow2 (`-format qcow2`) se escribe un raw dis
 convert`, ya presente en el hipervisor: durante la conversión hace falta espacio para los dos. No implementar un parser
 qcow2.
 
+Con varios `-disk`, el destino es un directorio nuevo con `<disco>.raw` o `<disco>.qcow2`. Si falla uno, se borran todos:
+los discos de una copia son del mismo instante y sirven juntos.
+
 ## 3. Restaurar una VM
 
 `virtkeep restore <snapshot> <directorio>` crea el directorio con `<disco>.qcow2`, `nvram.fd`, `tpm/`, `domain.xml`,
