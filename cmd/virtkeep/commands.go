@@ -154,6 +154,12 @@ func (s *settings) runBackup(
 	repository := s.repository()
 	repository.WaitForLock(lockLimit)
 
+	staging := s.Backup.Staging
+	if staging == job.StagingAuto && repository.Local() {
+		// The repository does not hold the machine, and both copies would compete for the disks.
+		staging = job.StagingNever
+	}
+
 	backup := job.Backup{
 		Hypervisor:     client,
 		Repository:     repository,
@@ -162,7 +168,7 @@ func (s *settings) runBackup(
 		Host:           host,
 		RegionSize:     uint64(s.Backup.RegionSize),
 		ScratchReserve: uint64(s.Backup.ScratchReserve),
-		Staging:        s.Backup.Staging,
+		Staging:        staging,
 		StagingLimit:   uint64(s.Backup.StagingLimit),
 		Timeout:        s.Backup.Timeout,
 		Slots:          slots,

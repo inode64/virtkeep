@@ -183,3 +183,23 @@ func TestForgetNothingRunsNothing(t *testing.T) {
 		t.Errorf("Forget() without snapshots = %v", err)
 	}
 }
+
+func TestLocal(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]bool{
+		"/srv/restic": true, "restic": true, "local:/srv/restic": true, "/srv/a:b": true,
+		"rest:https://backup.example/": false, "sftp:backup:/srv": false, "s3:s3.example/bucket": false, "": false,
+	}
+
+	for location, want := range cases {
+		environment := []string{"RESTIC_REPOSITORY=rest:http://old/", "RESTIC_REPOSITORY=" + location}
+		if got := restic.New("restic", environment).Local(); got != want {
+			t.Errorf("Local(%q) = %t, want %t", location, got, want)
+		}
+	}
+
+	if restic.New("restic", []string{"RESTIC_REPOSITORY_FILE=/file"}).Local() {
+		t.Error("a repository that is not known was taken for a local one")
+	}
+}

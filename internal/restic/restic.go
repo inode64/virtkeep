@@ -66,6 +66,21 @@ func (r *Repository) Limit(upload, download uint64) {
 	}
 }
 
+// Local reports whether the repository is a directory. Restic calls the other ones by a scheme, such as sftp or rest.
+func (r *Repository) Local() bool {
+	location := ""
+
+	for _, variable := range r.environment {
+		if value, found := strings.CutPrefix(variable, "RESTIC_REPOSITORY="); found {
+			location = value
+		}
+	}
+
+	scheme, _, found := strings.Cut(location, ":")
+
+	return location != "" && (!found || scheme == "local" || strings.Contains(scheme, "/"))
+}
+
 // BackupRequest describes a new snapshot.
 type BackupRequest struct {
 	// Directory is the one that contains Root. It must not be inside a file system that this process serves: Go

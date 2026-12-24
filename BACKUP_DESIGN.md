@@ -71,6 +71,8 @@ problema: primero se copian las regiones a disco local, se cierra el job y despu
 
 El bitmap indica cuánto hay que leer **antes** de empezar, así que el modo por defecto (`auto`) decide así:
 
+- Si el repositorio es un directorio, se lee bajo demanda: no retiene a la VM, y copiar antes los cambios hizo la copia
+  entre dos y cuatro veces más lenta. Con un directorio montado por red conviene `always`.
 - Si las regiones modificadas caben en el límite (`staging_limit`, 16 GiB) y en el espacio libre, se usa staging.
 - Si no caben, como suele pasar en un FULL grande, se lee bajo demanda.
 
