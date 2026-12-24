@@ -45,7 +45,16 @@ Run "virtkeep COMMAND -h" to see the options of a command.
 var errUsage = errors.New("invalid arguments")
 
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	endings := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	// The end of the terminal, unless nohup protects the program from it.
+	if !signal.Ignored(syscall.SIGHUP) {
+		endings = append(endings, syscall.SIGHUP)
+	}
+
+	// If nobody reads the log any more, the program still has to end its work and to clean up.
+	signal.Ignore(syscall.SIGPIPE)
+
+	ctx, stop := signal.NotifyContext(context.Background(), endings...)
 	code := run(ctx, os.Args[1:], os.Stdout, os.Stderr)
 
 	stop()

@@ -121,6 +121,24 @@ func TestKilledProcess(t *testing.T) {
 	}
 }
 
+// TestClosedOutput loses the program that was reading the log, as when a connection ends.
+func TestClosedOutput(t *testing.T) {
+	t.Parallel()
+
+	machine, backup := prepared(t)
+
+	reader, writer, err := os.Pipe()
+	check(t, err)
+	check(t, reader.Close())
+
+	process := machine.process(buildCommand(t), machine.backupArguments()...)
+	process.Stderr = writer
+
+	check(t, process.Run())
+	check(t, writer.Close())
+	requireIncremental(machine, backup, 0)
+}
+
 func (l *lab) backupArguments() []string {
 	return []string{
 		"backup", "-region-size", strconv.Itoa(regionSize), "-directory", filepath.Join(l.directory, "work"),

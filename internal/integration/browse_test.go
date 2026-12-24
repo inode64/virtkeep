@@ -115,13 +115,13 @@ func (l *lab) browse(arguments ...string) *session {
 	return nil
 }
 
-// end finishes the session as Ctrl+C does and checks that nothing is left behind.
-func (s *session) end() {
+// end finishes the session as Ctrl+C or the end of the terminal do, and checks that nothing is left behind.
+func (s *session) end(signal syscall.Signal) {
 	s.machine.t.Helper()
 
 	started := time.Now()
 
-	check(s.machine.t, s.command.Process.Signal(syscall.SIGINT))
+	check(s.machine.t, s.command.Process.Signal(signal))
 	check(s.machine.t, s.command.Wait())
 
 	left, err := os.ReadDir(s.directory)
@@ -180,8 +180,8 @@ func TestBrowse(t *testing.T) {
 		t.Error("a snapshot was deleted while somebody was browsing it")
 	}
 
-	older.end()
-	newer.end()
+	older.end(syscall.SIGINT)
+	newer.end(syscall.SIGHUP)
 
 	machine.provideGuestmount()
 
@@ -196,8 +196,8 @@ func TestBrowse(t *testing.T) {
 
 	defer func() { check(t, inside.Close()) }()
 
-	older.end()
-	newer.end()
+	older.end(syscall.SIGINT)
+	newer.end(syscall.SIGHUP)
 
 	machine.command("restic", "forget", first)
 }
@@ -229,7 +229,7 @@ func TestBrowseGuest(t *testing.T) {
 		t.Errorf("os-release is:\n%s", release)
 	}
 
-	opened.end()
+	opened.end(syscall.SIGINT)
 }
 
 func (l *lab) provideGuestmount() {
