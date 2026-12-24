@@ -66,9 +66,10 @@ type Config struct {
 type Restic struct {
 	// Environment holds other variables of restic, such as the credentials of a remote repository.
 	Environment map[string]string `yaml:"environment"`
+	// ProtectPending defaults to true. Only a secondary can opt out of holding backups on the primary.
+	ProtectPending *bool `yaml:"protect_pending"`
 	// UploadLimit and DownloadLimit are bytes per second for each process. Zero means that there is no limit, also for
 	// a secondary repository when the main one has it.
-	ProtectPending  *bool  `yaml:"protect_pending"`
 	UploadLimit     *Size  `yaml:"upload_limit"`
 	DownloadLimit   *Size  `yaml:"download_limit"`
 	Command         string `yaml:"command"`
@@ -164,7 +165,9 @@ func (c *Config) Machine(name string) Machine {
 		Healthchecks: "",
 		Freeze:       "",
 		PoweredOff:   "",
-		Retention:    nil, RegionSize: nil, FreezeEvery: nil,
+		Retention:    nil,
+		RegionSize:   nil,
+		FreezeEvery:  nil,
 	}
 }
 

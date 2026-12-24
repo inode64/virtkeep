@@ -141,18 +141,14 @@ func (s *settings) backUp(
 ) (job.Result, error) {
 	reports := newReporter(machine.Healthchecks, stderr, slog.String("domain", machine.Name))
 
-	result, err := s.runBackup(ctx, slots, reports.base, job.Request{
-		Machine: machine.Name, Exclude: machine.Exclude, Run: reports.run, Started: reports.start,
-		Freeze: cmp.Or(machine.Freeze, s.Backup.Freeze), PoweredOff: cmp.Or(machine.PoweredOff, s.Backup.PoweredOff),
-		Compare: s.compare,
-	})
+	result, err := s.runBackup(ctx, machine, slots, reports)
 
 	return result, reports.finish(ctx, err)
 }
 
 // runBackup uses its own connection, so that a restart of libvirt only affects one machine.
 func (s *settings) runBackup(
-	ctx context.Context, slots *job.Slots, logger *slog.Logger, request job.Request,
+	ctx context.Context, machine config.Machine, slots *job.Slots, reports *reporter,
 ) (job.Result, error) {
 	host, err := hostName()
 	if err != nil {
@@ -164,8 +160,12 @@ func (s *settings) runBackup(
 		return job.Result{}, err
 	}
 
-	backup := s.newBackup(client, host, request.Machine, slots, logger)
-	result, err := backup.Run(ctx, request)
+	backup := s.newBackup(client, host, machine, slots, reports.base)
+	result, err := backup.Run(ctx, job.Request{
+		Machine: machine.Name, Exclude: machine.Exclude, Run: reports.run, Started: reports.start,
+		Freeze: cmp.Or(machine.Freeze, s.Backup.Freeze), PoweredOff: cmp.Or(machine.PoweredOff, s.Backup.PoweredOff),
+		Compare: s.compare,
+	})
 
 	err = errors.Join(err, client.Close())
 	if err != nil {
@@ -176,9 +176,8 @@ func (s *settings) runBackup(
 }
 
 func (s *settings) newBackup(
-	client *hypervisor.Client, host, name string, slots *job.Slots, logger *slog.Logger,
+	client *hypervisor.Client, host string, machine config.Machine, slots *job.Slots, logger *slog.Logger,
 ) *job.Backup {
-	machine := s.Machine(name)
 	repository := openShared(s.Restic)
 
 	staging := s.Backup.Staging

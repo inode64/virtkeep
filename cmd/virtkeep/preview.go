@@ -45,7 +45,7 @@ func (s *settings) previewMachine(ctx context.Context, machine config.Machine) (
 	var forecast job.Forecast
 
 	if err == nil {
-		backup := s.newBackup(client, "", machine.Name, nil, slog.New(slog.DiscardHandler))
+		backup := s.newBackup(client, "", machine, nil, slog.New(slog.DiscardHandler))
 		forecast, err = backup.Preview(ctx, domain, s.compare)
 
 		if off {
