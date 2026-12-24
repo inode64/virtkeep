@@ -35,13 +35,15 @@ type settings struct {
 	flags *flag.FlagSet
 	// file is the configuration file that was read, if there is one.
 	file string
+	// compare makes this backup read the whole machines.
+	compare bool
 }
 
 func newSettings(command string, stderr io.Writer) *settings {
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	flags.SetOutput(stderr)
 
-	values := &settings{flags: flags, file: "", Config: defaults()}
+	values := &settings{flags: flags, file: "", Config: defaults(), compare: false}
 	flags.StringVar(&values.file, "config", "",
 		"configuration `file` (default "+defaultFile()+", if it exists)")
 	flags.StringVar(&values.Restic.Command, "restic", values.Restic.Command, "restic `command`")
@@ -71,8 +73,8 @@ func defaults() *config.Config {
 		Backup: config.Backup{
 			Directory: state, RegionSize: config.Size(region.DefaultSize), ScratchReserve: defaultReserve,
 			Timeout: defaultTimeout, MaxAge: defaultMaxAge, Freeze: job.FreezeTry,
-			PoweredOff: job.PoweredOffFail,
-			Staging:    job.StagingAuto, StagingLimit: defaultStaging, Parallel: 1, ParallelFull: 1,
+			PoweredOff: job.PoweredOffFail, CompareEvery: 0,
+			Staging: job.StagingAuto, StagingLimit: defaultStaging, Parallel: 1, ParallelFull: 1,
 		},
 	}
 }
@@ -119,6 +121,8 @@ func (s *settings) addBackup() {
 		"with auto, do not copy more than this `size`")
 	s.flags.DurationVar(&s.Backup.Timeout, "timeout", s.Backup.Timeout,
 		"abandon the backup of a machine after this `time`")
+	s.flags.BoolVar(&s.compare, "compare", false,
+		"read the whole machines, to prove that every change since the previous backup was recorded")
 	s.flags.IntVar(&s.Backup.Parallel, "parallel", s.Backup.Parallel,
 		"back up this `number` of machines at the same time")
 	s.flags.IntVar(&s.Backup.ParallelFull, "parallel-full", s.Backup.ParallelFull,

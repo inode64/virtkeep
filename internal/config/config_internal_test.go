@@ -37,6 +37,7 @@ func TestExampleIsValid(t *testing.T) {
 		Directory: "/var/lib/virtkeep", RegionSize: 4 << 20, ScratchReserve: 1 << 30, Timeout: 24 * time.Hour,
 		MaxAge: 26 * time.Hour, Freeze: job.FreezeTry, PoweredOff: job.PoweredOffFail,
 		Staging: job.StagingAuto, StagingLimit: 16 << 30, Parallel: 1, ParallelFull: 1,
+		CompareEvery: 720 * time.Hour,
 	}
 	if got.Backup != want {
 		t.Errorf("the backup section was read as %+v", got.Backup)

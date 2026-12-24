@@ -67,7 +67,7 @@ func TestStage(t *testing.T) {
 
 	reads := 0
 	space := &workspace{path: t.TempDir(), lock: nil}
-	tree := plan{read: 2, disks: nil, files: []regionfs.File{
+	tree := plan{read: 2, disks: nil, clean: nil, files: []regionfs.File{
 		content("changed", "first", &reads), content("kept", "ignored", nil), content("last", "second!", &reads),
 	}}
 
@@ -109,7 +109,8 @@ func TestStageStops(t *testing.T) {
 	space := &workspace{path: t.TempDir(), lock: nil}
 
 	_, err := backup.stage(ctx, space, plan{
-		read: 1, disks: nil, files: []regionfs.File{content("changed", "x", &reads)},
+		clean: nil,
+		read:  1, disks: nil, files: []regionfs.File{content("changed", "x", &reads)},
 	})
 	if !errors.Is(err, errFake) || reads != 0 {
 		t.Errorf("error = %v after %d reads", err, reads)

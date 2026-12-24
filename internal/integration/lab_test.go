@@ -182,13 +182,14 @@ func (l *lab) backup() *job.Backup {
 		Hypervisor: l.client, Repository: l.repository, Logger: slog.New(slog.NewTextHandler(l.t.Output(), nil)),
 		Directory: filepath.Join(l.directory, "work"), Host: "lab", RegionSize: regionSize,
 		ScratchReserve: 0, Staging: job.StagingNever, StagingLimit: 0, Timeout: time.Hour, Slots: nil,
+		CompareEvery: 0,
 	}
 }
 
 func (l *lab) request() job.Request {
 	return job.Request{
 		Machine: l.name, Exclude: nil, Run: uuid.New(), Freeze: job.FreezeNever, Started: nil,
-		PoweredOff: job.PoweredOffFail,
+		PoweredOff: job.PoweredOffFail, Compare: false,
 	}
 }
 

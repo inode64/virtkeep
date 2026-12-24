@@ -49,6 +49,7 @@ type Repository interface {
 	Snapshots(ctx context.Context, tags ...string) ([]restic.Snapshot, error)
 	Files(ctx context.Context, snapshotID string) ([]restic.File, error)
 	Dump(ctx context.Context, snapshotID, path string, output io.Writer) error
+	Changed(ctx context.Context, older, newer string) ([]string, error)
 	Forget(ctx context.Context, snapshotIDs ...string) error
 }
 
@@ -72,6 +73,8 @@ type Backup struct {
 	// Timeout limits each backup, without the time that it waits for others. Restic insists for a long time when a
 	// remote repository disappears.
 	Timeout time.Duration
+	// CompareEvery is how often a machine is read whole. Zero means that it is only done on request.
+	CompareEvery time.Duration
 }
 
 // Request selects what to back up.
@@ -87,10 +90,14 @@ type Request struct {
 	Exclude []string
 	// Run identifies this backup in the log and in the repository.
 	Run uuid.UUID
+	// Compare reads the whole machine, although only its changes are needed.
+	Compare bool
 }
 
 // Result describes a confirmed backup.
 type Result struct {
+	// clean are the regions that were read again to compare them.
+	clean      map[string]struct{}
 	SnapshotID string
 	// Files is the number of files of the snapshot, and Read how many of them had to be read.
 	Files int
@@ -154,6 +161,11 @@ func (b *Backup) advance(
 		return Result{}, err
 	}
 
+	if base != nil {
+		base.compare = request.Compare ||
+			(b.CompareEvery > 0 && time.Since(base.manifest.WholeRead) >= b.CompareEvery)
+	}
+
 	result, err := b.wait(ctx, request, domain, space, base)
 	if base == nil || !needsFull(err) {
 		return result, err
@@ -177,7 +189,7 @@ func (b *Backup) advance(
 func (b *Backup) wait(
 	ctx context.Context, request Request, domain hypervisor.Domain, space *workspace, base *parent,
 ) (Result, error) {
-	if base == nil {
+	if base == nil || base.compare {
 		err := b.Slots.enterFull(ctx)
 		if err != nil {
 			return Result{}, err
@@ -303,7 +315,7 @@ func (b *Backup) attempt(
 	b.Logger.InfoContext(ctx, "the backup is stored", "snapshot", result.SnapshotID, "files", result.Files,
 		"read", result.Read, "duration", time.Since(started).Round(time.Millisecond))
 
-	return result, nil
+	return result, b.compare(ctx, base, result)
 }
 
 // confirm deletes the previous checkpoint. A failure is not fatal: the next run finds both checkpoints and finishes.

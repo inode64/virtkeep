@@ -107,7 +107,6 @@ En ambos casos:
 - Ha cambiado el tamaño de un disco, su identidad o su cadena de backing files de un modo no validado.
 - La VM se ha restaurado o recreado.
 - Ha cambiado el tamaño de región o la lista de discos excluidos.
-- Lo pide el usuario o la política de contraste.
 
 Un FULL relee el disco, pero Restic deduplica lo que ya estaba guardado: cuesta lectura y CPU, no tanto espacio.
 
@@ -119,9 +118,15 @@ Los límites son `parallel` y `parallel_full`, los dos 1 por defecto, y valen de
 backup`. Una VM que espera su turno para un FULL deja su sitio a las demás. El tiempo de espera no cuenta para `timeout`,
 y Healthchecks recibe el inicio cuando la lectura va a empezar.
 
-**Contraste periódico.** Una región mal capturada se heredaría en todos los snapshots siguientes. Una lectura completa
-periódica, configurable, detecta esas diferencias y las corrige. Debe avisar si encuentra una región distinta que el
-bitmap no había marcado.
+**Contraste periódico.** Una región mal capturada se heredaría en todos los snapshots siguientes. Cada cierto tiempo
+(`compare_every`, desactivado por defecto) o con `virtkeep backup -compare`, un incremental lee la VM entera:
+
+- Usa el checkpoint de siempre, así que sabe qué regiones no deberían haber cambiado. `restic diff` dice cuáles son
+  distintas en el repositorio, sin descargar datos.
+- Si hay alguna, la copia nueva ya es correcta y se conserva, pero la ejecución falla y avisa: las copias anteriores
+  tienen el contenido viejo de esas regiones.
+- La fecha de la última lectura completa va en el manifiesto y pasa de una copia a la siguiente. Un FULL también cuenta.
+- Ocupa un turno de FULL, porque cuesta la misma lectura.
 
 ## 6. Reconciliación tras una interrupción
 

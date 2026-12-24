@@ -49,7 +49,9 @@ const (
 
 // Manifest is stored in every snapshot.
 type Manifest struct {
-	Created     time.Time   `json:"created"`
+	Created time.Time `json:"created"`
+	// WholeRead is the last time that all the regions were read, by this backup or by one that it continues.
+	WholeRead   time.Time   `json:"whole_read"`
 	Domain      string      `json:"domain"`
 	Checkpoint  string      `json:"checkpoint"`
 	Consistency Consistency `json:"consistency"`

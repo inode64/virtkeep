@@ -113,7 +113,8 @@ func testRepository(t *testing.T, snapshots ...restic.Snapshot) fakeRepository {
 	layout := region.Layout{DiskSize: testSize, RegionSize: testRegion}
 
 	data, err := manifest.Manifest{
-		Created: time.Unix(0, 0), Domain: "vm", Checkpoint: "", Version: manifest.Version,
+		WholeRead: time.Time{},
+		Created:   time.Unix(0, 0), Domain: "vm", Checkpoint: "", Version: manifest.Version,
 		Omitted: nil, Disks: []manifest.Disk{manifest.NewDisk(testDisk, layout, region.Set{3: {}})},
 		Run: uuid.New(), DomainUUID: uuid.New(), Full: true, Consistency: manifest.CrashConsistent,
 	}.Encode()
@@ -134,7 +135,8 @@ func testBackup(checkpoints []string, repository Repository) (*Backup, *fakeHype
 	machine := &fakeHypervisor{Hypervisor: nil, checkpoints: checkpoints}
 
 	return &Backup{
-		Hypervisor: machine, Repository: repository, Logger: slog.New(slog.DiscardHandler),
+		CompareEvery: 0,
+		Hypervisor:   machine, Repository: repository, Logger: slog.New(slog.DiscardHandler),
 		Directory: "", Host: "", RegionSize: testRegion, ScratchReserve: 0,
 		Staging: StagingNever, StagingLimit: 0, Timeout: time.Hour, Slots: nil,
 	}, machine
@@ -221,7 +223,8 @@ func TestPlanReusesOnlyStoredCleanRegions(t *testing.T) {
 	stored, created := time.Unix(100, 0), time.Unix(200, 0)
 	layout := region.Layout{DiskSize: testSize, RegionSize: testRegion}
 	base := &parent{
-		latest: stored, regions: map[string]map[uint64]time.Time{testDisk: {0: stored, 1: stored, 2: stored}},
+		compare: false,
+		latest:  stored, regions: map[string]map[uint64]time.Time{testDisk: {0: stored, 1: stored, 2: stored}},
 		checkpoint: "", snapshotID: "", manifest: manifest.Manifest{},
 	}
 	base.manifest.Disks = []manifest.Disk{manifest.NewDisk(testDisk, layout, region.Set{0: {}, 1: {}, 2: {}})}
@@ -271,7 +274,7 @@ func TestPlanReusesOnlyStoredCleanRegions(t *testing.T) {
 func TestVerify(t *testing.T) {
 	t.Parallel()
 
-	tree := plan{files: make([]regionfs.File, 3), disks: nil, read: 1}
+	tree := plan{files: make([]regionfs.File, 3), disks: nil, clean: nil, read: 1}
 
 	cases := []struct {
 		total, unmodified, read int

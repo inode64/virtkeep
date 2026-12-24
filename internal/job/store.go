@@ -40,6 +40,8 @@ type disk interface {
 
 // plan is the tree that Restic will see.
 type plan struct {
+	// clean are the regions that are read although nobody has written to them since the parent.
+	clean map[string]struct{}
 	files []regionfs.File
 	disks []manifest.Disk
 	// read is the number of files with content.
@@ -100,7 +102,7 @@ func explain(ctx context.Context, err error) error {
 
 // plan decides which regions are read and which ones are reused.
 func (b *Backup) plan(ctx context.Context, request storeRequest, sources []*capture.Source) (plan, error) {
-	tree := plan{files: nil, disks: nil, read: 0}
+	tree := plan{files: nil, disks: nil, clean: make(map[string]struct{}), read: 0}
 
 	created := time.Now().UTC()
 	if request.base != nil && !created.After(request.base.latest) {
@@ -167,7 +169,7 @@ func (b *Backup) upload(ctx context.Context, request storeRequest, tree plan) (R
 
 	result := Result{
 		Run: request.run, SnapshotID: summary.SnapshotID, Full: request.base == nil,
-		Files: len(tree.files), Read: tree.read,
+		Files: len(tree.files), Read: tree.read, clean: tree.clean,
 	}
 
 	err = errors.Join(err, mounted.Err(), mounted.Close(ctx))
@@ -251,11 +253,17 @@ func (p *plan) addDisk(
 			Name: region.Path(name, index), Size: layout.Length(index), ModTime: modified, Content: nil,
 		}
 
+		clean := reusable && !dirty.Has(index)
+
 		switch {
-		case reusable && !dirty.Has(index):
-		case data.Has(index):
+		case clean && !base.compare:
+		case clean || data.Has(index):
 			file.ModTime, file.Content = created, reader(source, layout, index)
 			p.read++
+
+			if clean {
+				p.clean[file.Name] = struct{}{}
+			}
 		default:
 			continue
 		}
@@ -284,8 +292,14 @@ func reader(source disk, layout region.Layout, index uint64) func() ([]byte, err
 }
 
 func (p *plan) addMetadata(request storeRequest, state []stateFile, created time.Time) error {
+	wholeRead := created
+	if request.base != nil && !request.base.compare {
+		wholeRead = request.base.manifest.WholeRead
+	}
+
 	encoded, err := manifest.Manifest{
-		Version: manifest.Version, Run: request.run, Domain: request.domain.Name, DomainUUID: request.domain.UUID,
+		WholeRead: wholeRead,
+		Version:   manifest.Version, Run: request.run, Domain: request.domain.Name, DomainUUID: request.domain.UUID,
 		Checkpoint: request.checkpoint, Created: created, Full: request.base == nil, Disks: p.disks,
 		Omitted: request.domain.Omitted, Consistency: request.consistency,
 	}.Encode()

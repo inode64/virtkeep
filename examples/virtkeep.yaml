@@ -43,6 +43,10 @@ backup:
   parallel_full: 1
   # Time limit for each machine, without the time that it waits for the others.
   timeout: 24h
+  # How often a backup reads the whole machine and not only its changes, to prove that none was missed. It takes as long
+  # as a full backup but hardly needs more space. "virtkeep backup -compare" does it at once. By default it is never
+  # done.
+  compare_every: 720h
   # Whether the QEMU agent of the guest stops the file systems at the instant of the backup, usually for less than a
   # second: "never", "try", or "require", which fails if the guest cannot do it.
   freeze: try

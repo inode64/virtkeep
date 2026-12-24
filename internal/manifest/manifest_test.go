@@ -15,6 +15,7 @@ func sample() manifest.Manifest {
 	layout := region.Layout{DiskSize: 95, RegionSize: 10}
 
 	return manifest.Manifest{
+		WholeRead:   time.Unix(0, 0).UTC(),
 		Consistency: manifest.CrashConsistent,
 		Created:     time.Date(2026, time.January, 2, 3, 4, 5, 6, time.UTC),
 		Domain:      "vm",

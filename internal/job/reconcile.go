@@ -26,6 +26,8 @@ type parent struct {
 	checkpoint string
 	snapshotID string
 	manifest   manifest.Manifest
+	// compare makes the backup read everything again, to prove that nothing changed without being recorded.
+	compare bool
 }
 
 // reconcile finds the newest checkpoint with a complete snapshot and removes the others. It returns errNoParent when
@@ -93,7 +95,7 @@ func (b *Backup) load(
 
 	base := &parent{
 		checkpoint: checkpoint, snapshotID: snapshot.ID, manifest: description,
-		regions: make(map[string]map[uint64]time.Time), latest: time.Time{},
+		regions: make(map[string]map[uint64]time.Time), latest: time.Time{}, compare: false,
 	}
 	base.index(files)
 

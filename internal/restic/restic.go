@@ -283,6 +283,40 @@ func (r *Repository) Prune(ctx context.Context) error {
 	return err
 }
 
+// Changed lists the files whose content is not the same in two snapshots. It does not read their content.
+func (r *Repository) Changed(ctx context.Context, older, newer string) ([]string, error) {
+	output, err := r.output(ctx, "diff", "--json", inside(older), inside(newer))
+	if err != nil {
+		return nil, err
+	}
+
+	var changed []string
+
+	scanner := newScanner(bytes.NewReader(output))
+	for scanner.Scan() {
+		var change struct {
+			Path     string `json:"path"`
+			Modifier string `json:"modifier"`
+		}
+
+		err = json.Unmarshal(scanner.Bytes(), &change)
+		if err != nil {
+			return nil, fmt.Errorf("decode the differences: %w", err)
+		}
+
+		if strings.Contains(change.Modifier, "M") {
+			changed = append(changed, change.Path)
+		}
+	}
+
+	err = scanner.Err()
+	if err != nil {
+		return nil, fmt.Errorf("read the differences: %w", err)
+	}
+
+	return changed, nil
+}
+
 // Dump writes a file, or a directory as a tar archive.
 func (r *Repository) Dump(ctx context.Context, snapshotID, path string, output io.Writer) error {
 	command, stderr := r.command(ctx, "dump", "--archive", "tar", inside(snapshotID), path)

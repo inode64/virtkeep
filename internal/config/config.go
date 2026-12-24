@@ -86,6 +86,8 @@ type Backup struct {
 	RegionSize     Size          `yaml:"region_size"`
 	ScratchReserve Size          `yaml:"scratch_reserve"`
 	Timeout        time.Duration `yaml:"timeout"`
+	// CompareEvery is how often a backup reads the whole machine and not only its changes. Zero means never.
+	CompareEvery time.Duration `yaml:"compare_every"`
 	// MaxAge is the time after which a machine without a new backup is reported.
 	MaxAge time.Duration `yaml:"max_age"`
 	// Parallel is how many machines are backed up at the same time, and ParallelFull how many of them can be read whole.
@@ -307,6 +309,10 @@ func (b Backup) Validate() error {
 
 	if b.Parallel < 1 || b.ParallelFull < 1 {
 		return fmt.Errorf("%w: at least one backup has to run at the same time", errInvalid)
+	}
+
+	if b.CompareEvery < 0 {
+		return fmt.Errorf("%w: the time between comparisons is negative", errInvalid)
 	}
 
 	if b.MaxAge <= 0 {

@@ -121,6 +121,7 @@ func (s *settings) backUp(
 	result, err := s.runBackup(ctx, slots, reports.base, job.Request{
 		Machine: machine.Name, Exclude: machine.Exclude, Run: reports.run, Started: reports.start,
 		Freeze: cmp.Or(machine.Freeze, s.Backup.Freeze), PoweredOff: cmp.Or(machine.PoweredOff, s.Backup.PoweredOff),
+		Compare: s.compare,
 	})
 
 	err = reports.finish(ctx, err)
@@ -171,6 +172,7 @@ func (s *settings) runBackup(
 		Staging:        staging,
 		StagingLimit:   uint64(s.Backup.StagingLimit),
 		Timeout:        s.Backup.Timeout,
+		CompareEvery:   s.Backup.CompareEvery,
 		Slots:          slots,
 	}
 

@@ -175,6 +175,28 @@ func TestFilesSkipsOtherEntries(t *testing.T) {
 	}
 }
 
+func TestChanged(t *testing.T) {
+	t.Parallel()
+
+	repository, arguments := fake(t, `{"message_type":"change","path":"/disks/a","modifier":"M"}
+{"message_type":"change","path":"/disks/b","modifier":"U"}
+{"message_type":"change","path":"/disks/c","modifier":"+"}
+{"message_type":"statistics","source_snapshot":"old","changed_files":1}`, "")
+
+	changed, err := repository.Changed(t.Context(), "old", "new")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !slices.Equal(changed, []string{"/disks/a"}) {
+		t.Errorf("changed = %q", changed)
+	}
+
+	if got := arguments(); !slices.Equal(got, []string{"diff", "--json", "old:vm", "new:vm"}) {
+		t.Errorf("arguments = %q", got)
+	}
+}
+
 func TestForgetNothingRunsNothing(t *testing.T) {
 	t.Parallel()
 
