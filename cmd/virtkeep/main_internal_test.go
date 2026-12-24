@@ -184,6 +184,28 @@ func TestPrecedence(t *testing.T) {
 	}
 }
 
+func TestOptionsWinOverSecondary(t *testing.T) {
+	t.Parallel()
+
+	const program = "/new/restic"
+
+	values := newSettings(backupName, io.Discard)
+	values.addSecondary()
+
+	err := values.parse([]string{
+		configOption, configure(t, "secondaries: {usb: {repository: /usb, command: /old/restic}}"),
+		resticOption, program, "-secondary", "usb",
+	})
+	if err != nil || values.Restic.Command != program || values.Restic.Repository != "/usb" {
+		t.Errorf("settings = %+v, %v", values.Restic, err)
+	}
+
+	// This is how a replication sees it.
+	if usb, _ := values.Secondary("usb"); usb.Command != program {
+		t.Errorf("secondary = %+v", usb)
+	}
+}
+
 // TestReport checks that each check hears about a backup that cannot even start, and that it receives the reason.
 func TestReport(t *testing.T) {
 	t.Parallel()

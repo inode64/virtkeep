@@ -31,6 +31,9 @@ const (
 // The backups and the maintenance of the same repository wait for each other this long.
 const lockLimit = 30 * time.Minute
 
+// resticProgram is also the name of the option that replaces it.
+const resticProgram = "restic"
+
 // settings joins the default values, the configuration file and the options of a command.
 type settings struct {
 	*config.Config
@@ -51,7 +54,7 @@ func newSettings(command string, stderr io.Writer) *settings {
 	values := &settings{flags: flags, file: "", Config: defaults(), compare: false, secondary: ""}
 	flags.StringVar(&values.file, "config", "",
 		"configuration `file` (default "+defaultFile()+", if it exists)")
-	flags.StringVar(&values.Restic.Command, "restic", values.Restic.Command, "restic `command`")
+	flags.StringVar(&values.Restic.Command, resticProgram, values.Restic.Command, "restic `command`")
 
 	return values
 }
@@ -68,8 +71,8 @@ func defaults() *config.Config {
 
 	return &config.Config{
 		Restic: config.Restic{
-			Environment: nil, Command: "restic", Repository: "", PasswordFile: "", PasswordCommand: "",
-			UploadLimit: 0, DownloadLimit: 0,
+			Environment: nil, Command: resticProgram, Repository: "", PasswordFile: "", PasswordCommand: "",
+			UploadLimit: nil, DownloadLimit: nil,
 		},
 		Libvirt: config.Libvirt{
 			URI: uri, Socket: filepath.Join(runtime, "libvirt", "virtqemud-sock"), TPMDirectory: tpm,
@@ -161,6 +164,22 @@ func (s *settings) parse(arguments []string) error {
 		return fmt.Errorf("%w: %w", errUsage, err)
 	}
 
+	return s.selectSecondary()
+}
+
+func (s *settings) selectSecondary() error {
+	s.flags.Visit(func(option *flag.Flag) {
+		if option.Name != resticProgram {
+			return
+		}
+
+		// The command line wins over the commands that the file sets for each one.
+		for name, secondary := range s.Secondaries {
+			secondary.Command = ""
+			s.Secondaries[name] = secondary
+		}
+	})
+
 	if s.secondary == "" {
 		return nil
 	}
@@ -225,9 +244,17 @@ func (s *settings) repository() *restic.Repository { return openRepository(s.Res
 
 func openRepository(values config.Restic) *restic.Repository {
 	repository := restic.New(values.Command, values.Environ(os.Environ()))
-	repository.Limit(uint64(values.UploadLimit), uint64(values.DownloadLimit))
+	repository.Limit(perSecond(values.UploadLimit), perSecond(values.DownloadLimit))
 
 	return repository
+}
+
+func perSecond(limit *config.Size) uint64 {
+	if limit == nil {
+		return 0
+	}
+
+	return uint64(*limit)
 }
 
 // openShared returns a repository whose commands wait for the other programs that use it.

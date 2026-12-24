@@ -88,6 +88,7 @@ func TestDecodeRejects(t *testing.T) {
 		"negative size":         "backup: {region_size: -1}",
 		"relative directory":    "backup: {directory: work}",
 		"relative repository":   "restic: {repository: copies}",
+		"relative local":        "restic: {repository: 'local:copies'}",
 		"relative password":     "restic: {password_file: password}",
 		"two passwords":         "restic: {password_file: /p, password_command: pass}",
 		"password in variables": "restic: {environment: {RESTIC_PASSWORD: x}}",
@@ -184,7 +185,7 @@ func TestEnviron(t *testing.T) {
 	}
 
 	configured := Restic{
-		UploadLimit: 0, DownloadLimit: 0,
+		UploadLimit: nil, DownloadLimit: nil,
 		Environment: map[string]string{"RESTIC_CACHE_DIR": "/cache"},
 		Command:     "", Repository: "/new", PasswordFile: "", PasswordCommand: "pass show x",
 	}
@@ -239,7 +240,7 @@ func TestSecondary(t *testing.T) {
 restic: {command: ` + main + `, repository: /main, password_file: /p, upload_limit: 1MiB, environment: {A: "1", B: "1"}}
 secondaries:
   usb: {repository: /usb}
-  offsite: {repository: 'rest:https://backup.example.org/', password_command: pass, upload_limit: 2MiB,
+  offsite: {repository: 'rest:https://backup.example.org/', password_command: pass, upload_limit: 0,
     environment: {B: "2"}}
 `))
 	if err != nil {
@@ -249,12 +250,12 @@ secondaries:
 	cases := map[string]Restic{
 		"usb": {
 			Environment: map[string]string{"A": "1", "B": "1"}, Command: main, Repository: "/usb",
-			PasswordFile: "/p", PasswordCommand: "", UploadLimit: 1 << 20, DownloadLimit: 0,
+			PasswordFile: "/p", PasswordCommand: "", UploadLimit: new(Size(1 << 20)), DownloadLimit: nil,
 		},
 		"offsite": {
 			Environment: map[string]string{"A": "1", "B": "2"}, Command: main,
 			Repository: "rest:https://backup.example.org/", PasswordFile: "", PasswordCommand: "pass",
-			UploadLimit: 2 << 20, DownloadLimit: 0,
+			UploadLimit: new(Size(0)), DownloadLimit: nil,
 		},
 	}
 

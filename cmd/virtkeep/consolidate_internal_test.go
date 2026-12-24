@@ -29,7 +29,11 @@ func maintenance(t *testing.T, command, configuration string, arguments ...strin
  "summary":{"total_files_processed":2}},
 {"id":"s5","time":"2026-01-02T00:00:00Z","hostname":"other","tags":["virtkeep","vm=u2","name=db","run=r5","files=2"],
  "summary":{"total_files_processed":2}},
-{"id":"s6","time":"2026-01-02T00:00:00Z","hostname":"HOST","tags":["virtkeep"]}]`
+{"id":"s6","time":"2026-01-02T00:00:00Z","hostname":"HOST","tags":["virtkeep"]},
+{"id":"s7","time":"2026-01-01T00:00:00Z","hostname":"HOST","tags":["virtkeep","vm=u3","name=mail","run=r7","files=2"],
+ "summary":{"total_files_processed":2}},
+{"id":"s8","time":"2026-01-01T00:00:00Z","hostname":"other","tags":["virtkeep","vm=u4","name=mail","run=r8","files=2"],
+ "summary":{"total_files_processed":2}}]`
 
 	program := fakeProgram(t, "echo \"$@\" >>\"$0.calls\"\ncase \"$*\" in *snapshots*) cat <<'END'\n"+
 		strings.ReplaceAll(list, "HOST", host)+"\nEND\nesac\n")
@@ -48,21 +52,38 @@ func maintenance(t *testing.T, command, configuration string, arguments ...strin
 	return code, strings.ReplaceAll(string(calls), "--retry-lock 30m0s ", ""), stdout.String() + stderr.String()
 }
 
+const (
+	list    = "snapshots --json --tag virtkeep\n"
+	keepOne = "retention: {last: 1}"
+)
+
+type maintenanceCase struct {
+	configuration string
+	calls         string
+	output        string
+	arguments     []string
+	code          int
+}
+
+func testMaintenance(t *testing.T, cases map[string]maintenanceCase) {
+	t.Helper()
+
+	for name, test := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			code, calls, output := maintenance(t, config.Consolidate, test.configuration, test.arguments...)
+			if code != test.code || calls != test.calls || !strings.Contains(output, test.output) {
+				t.Errorf("code = %d, calls:\n%s\noutput:\n%s", code, calls, output)
+			}
+		})
+	}
+}
+
 func TestConsolidate(t *testing.T) {
 	t.Parallel()
 
-	const (
-		list    = "snapshots --json --tag virtkeep\n"
-		keepOne = "retention: {last: 1}"
-	)
-
-	cases := map[string]struct {
-		configuration string
-		calls         string
-		output        string
-		arguments     []string
-		code          int
-	}{
+	testMaintenance(t, map[string]maintenanceCase{
 		"every machine": {
 			configuration: keepOne, arguments: nil, code: 0,
 			calls: "unlock\n" + list + "forget s3 s1 s4\nprune\n", output: "s3",
@@ -92,20 +113,29 @@ func TestConsolidate(t *testing.T) {
 			configuration: "machines: [{name: web}]", arguments: nil, code: exitFailure,
 			calls: "unlock\n" + list, output: "does not say how many backups to keep: web",
 		},
+	})
+}
+
+// TestSelection checks which machines are consolidated.
+func TestSelection(t *testing.T) {
+	t.Parallel()
+
+	testMaintenance(t, map[string]maintenanceCase{
+		"a machine that keeps everything": {
+			configuration: keepOne + "\nmachines: [{name: web, retention: {last: 0}}]", arguments: nil, code: 0,
+			calls: "unlock\n" + list + "prune\n", output: "keeping every backup",
+		},
+		"two machines with the same name": {
+			configuration: keepOne, arguments: []string{"mail"}, code: exitFailure,
+			calls: "unlock\n" + list, output: "u3 and u4 are called mail",
+		},
+		"the machines of another host": {
+			configuration: keepOne + "\nmachines: [{name: db}]", arguments: nil, code: exitFailure,
+			calls: "unlock\n" + list, output: `no backups of these machines made by this host: [\"db\"]`,
+		},
 		"unknown machine": {
 			configuration: keepOne, arguments: []string{webName, "missing"}, code: exitFailure,
 			calls: "unlock\n" + list, output: `no backups of these machines: [\"missing\"]`,
 		},
-	}
-
-	for name, test := range cases {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			code, calls, output := maintenance(t, config.Consolidate, test.configuration, test.arguments...)
-			if code != test.code || calls != test.calls || !strings.Contains(output, test.output) {
-				t.Errorf("code = %d, calls:\n%s\noutput:\n%s", code, calls, output)
-			}
-		})
-	}
+	})
 }

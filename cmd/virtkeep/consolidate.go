@@ -1,13 +1,13 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/inode64/virtkeep/internal/catalog"
@@ -18,6 +18,7 @@ import (
 var (
 	errNoRetention = errors.New("the configuration does not say how many backups to keep")
 	errNoBackups   = errors.New("the repository has no backups of these machines")
+	errSameName    = errors.New("use the UUID instead of the name")
 )
 
 // consolidateCommand deletes the backups that the retention does not keep. It only uses the repository, so any computer
@@ -109,7 +110,17 @@ func (s *settings) excess(
 	for _, group := range groups {
 		current := newest(group)
 
-		policy := cmp.Or(s.Machine(current.Machine).Retention, s.Retention)
+		policy := s.Retention
+		if own := s.Machine(current.Machine).Retention; own != nil {
+			policy = *own
+
+			if policy.IsZero() {
+				logger.InfoContext(ctx, "keeping every backup", "domain", current.Machine, "uuid", current.UUID)
+
+				continue
+			}
+		}
+
 		if policy.IsZero() {
 			return nil, fmt.Errorf("%w: %s", errNoRetention, current.Machine)
 		}
@@ -138,23 +149,55 @@ func (s *settings) selected(ctx context.Context, repository catalog.Repository) 
 		return nil, err
 	}
 
-	pending := slices.Clone(s.flags.Args())
-
 	groups := slices.DeleteFunc(catalog.Machines(points), func(group []catalog.Point) bool {
-		current := newest(group)
-
-		pending = slices.DeleteFunc(pending, func(name string) bool {
-			return name == current.Machine || name == current.UUID
-		})
-
-		return !s.includes(current, host)
+		return !s.includes(newest(group), host)
 	})
 
-	if len(pending) != 0 {
-		return nil, fmt.Errorf("%w: %q", errNoBackups, pending)
+	if len(groups) == 0 && s.flags.NArg() == 0 && len(s.Machines) != 0 {
+		// If it did nothing without a complaint, a computer with another name would seem to work.
+		return nil, fmt.Errorf("%w made by this host: %q", errNoBackups, s.absent(nil))
+	}
+
+	err = requireNames(groups, s.flags.Args())
+	if err != nil {
+		return nil, err
 	}
 
 	return groups, nil
+}
+
+// requireNames demands one machine for each name. Several hosts can use the same repository and have different
+// machines with the same name.
+func requireNames(groups [][]catalog.Point, names []string) error {
+	var absent []string
+
+	for _, name := range names {
+		var found []string
+
+		for _, group := range groups {
+			if isCalled(newest(group), name) {
+				found = append(found, newest(group).UUID)
+			}
+		}
+
+		switch len(found) {
+		case 0:
+			absent = append(absent, name)
+		case 1:
+		default:
+			return fmt.Errorf("%w: %s are called %s", errSameName, strings.Join(found, " and "), name)
+		}
+	}
+
+	if len(absent) != 0 {
+		return fmt.Errorf("%w: %q", errNoBackups, absent)
+	}
+
+	return nil
+}
+
+func isCalled(point catalog.Point, name string) bool {
+	return name == point.Machine || name == point.UUID
 }
 
 // newest returns the last backup of a machine, which has its current name.
@@ -163,7 +206,7 @@ func newest(group []catalog.Point) catalog.Point { return group[len(group)-1] }
 func (s *settings) includes(last catalog.Point, host string) bool {
 	switch {
 	case s.flags.NArg() != 0:
-		return slices.Contains(s.flags.Args(), last.Machine) || slices.Contains(s.flags.Args(), last.UUID)
+		return slices.ContainsFunc(s.flags.Args(), func(name string) bool { return isCalled(last, name) })
 	case len(s.Machines) != 0:
 		// Another host can use the same repository with another retention.
 		return s.Configured(last.Machine) && last.Host == host

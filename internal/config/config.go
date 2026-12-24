@@ -35,8 +35,9 @@ const (
 )
 
 var (
-	errInvalid = errors.New("invalid configuration")
-	errMode    = errors.New("the file can contain passwords and choose commands, so it must not be accessible to " +
+	errInvalid     = errors.New("invalid configuration")
+	errNegativeAge = errors.New("the maximum age is negative")
+	errMode        = errors.New("the file can contain passwords and choose commands, so it must not be accessible to " +
 		"other users nor writable by its group; run chmod 640 on it")
 )
 
@@ -48,8 +49,8 @@ type Config struct {
 	Notifiers map[string]notify.Channel `yaml:"notifiers"`
 	// Secondaries are the repositories that receive a copy of the backups, by name. See Secondary.
 	Secondaries map[string]Restic `yaml:"secondaries"`
-	Restic      Restic            `yaml:"restic"`
 	Libvirt     Libvirt           `yaml:"libvirt"`
+	Restic      Restic            `yaml:"restic"`
 	Machines    []Machine         `yaml:"machines"`
 	Backup      Backup            `yaml:"backup"`
 	// Retention is the general one. Nothing is deleted without it.
@@ -59,14 +60,15 @@ type Config struct {
 // Restic selects the repository. What is not set comes from the environment.
 type Restic struct {
 	// Environment holds other variables of restic, such as the credentials of a remote repository.
-	Environment     map[string]string `yaml:"environment"`
-	Command         string            `yaml:"command"`
-	Repository      string            `yaml:"repository"`
-	PasswordFile    string            `yaml:"password_file"`
-	PasswordCommand string            `yaml:"password_command"`
-	// UploadLimit and DownloadLimit are bytes per second for each process. Zero means that there is no limit.
-	UploadLimit   Size `yaml:"upload_limit"`
-	DownloadLimit Size `yaml:"download_limit"`
+	Environment map[string]string `yaml:"environment"`
+	// UploadLimit and DownloadLimit are bytes per second for each process. Zero means that there is no limit, also for
+	// a secondary repository when the main one has it.
+	UploadLimit     *Size  `yaml:"upload_limit"`
+	DownloadLimit   *Size  `yaml:"download_limit"`
+	Command         string `yaml:"command"`
+	Repository      string `yaml:"repository"`
+	PasswordFile    string `yaml:"password_file"`
+	PasswordCommand string `yaml:"password_command"`
 }
 
 // Libvirt selects the daemon.
@@ -101,6 +103,9 @@ type Backup struct {
 
 // Machine is a virtual machine to back up.
 type Machine struct {
+	// Retention replaces the whole general one. An empty one keeps every backup.
+	Retention *retention.Policy `yaml:"retention"`
+
 	Name string `yaml:"name"`
 	// Healthchecks is the ping address of the check that receives the result of every backup.
 	Healthchecks string `yaml:"healthchecks"`
@@ -109,8 +114,6 @@ type Machine struct {
 	PoweredOff job.PoweredOff `yaml:"powered_off"`
 	// Exclude names the disks that are not backed up, by their target, such as vdb.
 	Exclude []string `yaml:"exclude"`
-	// Retention replaces the whole general one.
-	Retention retention.Policy `yaml:"retention"`
 	// MaxAge replaces the general one.
 	MaxAge time.Duration `yaml:"max_age"`
 }
@@ -152,7 +155,7 @@ func (c *Config) Machine(name string) Machine {
 		Healthchecks: "",
 		Freeze:       "",
 		PoweredOff:   "",
-		Retention:    retention.Policy{},
+		Retention:    nil,
 	}
 }
 
@@ -339,8 +342,9 @@ func (r Restic) validate() error {
 	}
 
 	// Remote repositories have a prefix, such as rest: or sftp:.
-	if !strings.Contains(r.Repository, ":") {
-		err = requireAbsolute("the path of the repository", r.Repository)
+	path, local := strings.CutPrefix(r.Repository, "local:")
+	if local || !strings.Contains(path, ":") {
+		err = requireAbsolute("the path of the repository", path)
 		if err != nil {
 			return err
 		}
@@ -394,29 +398,40 @@ func validateMachines(machines []Machine) error {
 			return fmt.Errorf("%w: a machine has no name", errInvalid)
 		}
 
-		if machine.MaxAge < 0 {
-			return fmt.Errorf("%w: the maximum age of %s is negative", errInvalid, machine.Name)
-		}
-
 		if _, found := seen[machine.Name]; found {
 			return fmt.Errorf("%w: the machine %s appears twice", errInvalid, machine.Name)
 		}
 
 		seen[machine.Name] = struct{}{}
 
-		err := machine.Retention.Validate()
+		err := machine.validate()
 		if err != nil {
-			return fmt.Errorf("%w: %s: %w", errInvalid, machine.Name, err)
+			return fmt.Errorf("%w: machine %s: %w", errInvalid, machine.Name, err)
 		}
+	}
 
-		if machine.Healthchecks == "" {
-			continue
-		}
+	return nil
+}
 
-		err = healthchecks.Validate(machine.Healthchecks)
+func (m Machine) validate() error {
+	if m.MaxAge < 0 {
+		return errNegativeAge
+	}
+
+	if m.Retention != nil {
+		err := m.Retention.Validate()
 		if err != nil {
-			return fmt.Errorf("%w: healthchecks of %s: %w", errInvalid, machine.Name, err)
+			return fmt.Errorf("retention: %w", err)
 		}
+	}
+
+	if m.Healthchecks == "" {
+		return nil
+	}
+
+	err := healthchecks.Validate(m.Healthchecks)
+	if err != nil {
+		return fmt.Errorf("healthchecks: %w", err)
 	}
 
 	return nil

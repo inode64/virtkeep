@@ -10,8 +10,6 @@ import (
 func TestVerifyReportsEveryProblem(t *testing.T) {
 	t.Parallel()
 
-	const list = "snapshots --json --tag virtkeep\n"
-
 	// The fake program has no content, so every snapshot seems to be empty.
 	code, calls, output := maintenance(t, config.Verify, "machines: [{name: web}, {name: new}]", "-read", "5%")
 	if code != exitFailure || !strings.HasPrefix(calls, "unlock\ncheck --read-data-subset 5%\n"+list) {

@@ -58,8 +58,9 @@ func (s *settings) verify(
 		return errors.Join(failure, err)
 	}
 
-	if s.flags.NArg() == 0 {
-		failure = errors.Join(failure, s.missing(groups))
+	if absent := s.absent(groups); s.flags.NArg() == 0 && len(absent) != 0 {
+		// Otherwise nobody would check them.
+		failure = errors.Join(failure, fmt.Errorf("%w: %q", errNoBackups, absent))
 	}
 
 	table := newTable(stdout, "MACHINE", "SNAPSHOT", "TIME", "RESTORED", "DURATION")
@@ -76,8 +77,8 @@ func (s *settings) verify(
 	return errors.Join(failure, table.flush())
 }
 
-// missing complains about the configured machines without backups, because otherwise nobody would check them.
-func (s *settings) missing(groups [][]catalog.Point) error {
+// absent returns the configured machines that have no backups.
+func (s *settings) absent(groups [][]catalog.Point) []string {
 	var absent []string
 
 	for _, machine := range s.Machines {
@@ -88,11 +89,7 @@ func (s *settings) missing(groups [][]catalog.Point) error {
 		}
 	}
 
-	if len(absent) == 0 {
-		return nil
-	}
-
-	return fmt.Errorf("%w: %q", errNoBackups, absent)
+	return absent
 }
 
 // verifyMachine checks the last backup that could be restored.

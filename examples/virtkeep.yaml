@@ -21,7 +21,8 @@ restic:
   command: restic
 
 # Repositories that receive a copy of the backups with "virtkeep replicate". The option -secondary of other commands
-# chooses one of them by its name. What they do not set is as in the main one. Empty by default.
+# chooses one of them by its name. What they do not set is as in the main one, and "upload_limit: 0" removes its limit.
+# Empty by default.
 secondaries:
   usb:
     repository: /mnt/usb/virtkeep
@@ -74,7 +75,7 @@ machines:
     # Disks that are not backed up, by their target name in the definition of the machine. Changing the list makes the
     # next backup a full one.
     exclude: [vdb]
-    # Replace the general ones.
+    # Replace the general ones. An empty retention keeps every backup.
     max_age: 2h
     freeze: require
     powered_off: start

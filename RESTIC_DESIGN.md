@@ -161,7 +161,10 @@ las copias y solo usa los repositorios:
   anteriores que falten las borró su retención, y no se vuelven a copiar. Por eso, si una falla, las siguientes de esa
   VM esperan a la próxima vez.
 - Un secundario que no responde no impide copiar a los demás, y se informa al terminar.
-- Lo que un secundario no define (contraseña, variables, límites) es como en el principal.
+- Lo que un secundario no define (contraseña, variables, límites) es como en el principal. Con `upload_limit: 0` no
+  tiene límite aunque el principal sí.
+- Las VM se eligen como al consolidar (apartado 9): en otro equipo hay que usar una configuración sin `machines` o decir
+  los nombres.
 
 El secundario se crea con los parámetros de troceado del principal; si no, no se podrá deduplicar entre lo que se copie
 y lo que se guarde directamente:
@@ -203,8 +206,11 @@ Reglas:
   siguiente será un FULL.
 - Solo se borra como incompleto el snapshot al que con seguridad le faltan ficheros. Si otro programa cambió sus
   etiquetas y no se puede saber, se conserva.
-- Con VM en la configuración, solo se tocan esas, y solo las copias que hizo este hipervisor. Sin ellas, por ejemplo en
-  una máquina de mantenimiento, se aplica a todas.
+- Con VM en la configuración, solo se tocan esas, y solo si su última copia la hizo este hipervisor. Si no hay ninguna,
+  por ejemplo porque el nombre del equipo es otro, es un fallo. Sin VM en la configuración, por ejemplo en una máquina de
+  mantenimiento, se aplica a todas.
+- Con nombres en la orden, se aplica a esas VM sean de quien sean. Si dos tienen el mismo nombre hay que usar su UUID.
+- Con `retention: {}` en una VM no se borra nada de ella.
 - No hay que cuidar las copias en curso: `forget` y `prune` necesitan el repositorio en exclusiva. Copias y
   mantenimiento se esperan hasta media hora. Aun así, conviene no lanzarlos a la vez: una copia que espera para subir
   mantiene abierto el job de la VM.
