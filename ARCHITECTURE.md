@@ -164,6 +164,7 @@ UUID, que figura en el log como `next_run`: el intento fallido puede haber dejad
 ```text
 cmd/virtkeep/          # único binario
 internal/
+  browse/              # sesión para ver los archivos de una copia
   capture/             # NBD y mapa de bloques
   catalog/             # copias que hay en el repositorio y su antigüedad
   config/
@@ -172,16 +173,18 @@ internal/
   integration/         # pruebas con libvirt, QEMU, FUSE y Restic reales
   job/                 # flujo, bloqueo y reconciliación
   manifest/            # descripción de un snapshot
+  mount/               # montajes FUSE que hay que limpiar
   notify/              # avisos por correo, Slack, Telegram y webhook
   post/                # envío de mensajes por HTTP
   recovery/
   region/              # división de un disco en regiones
   regionfs/            # FUSE
   restic/
+  retention/           # qué copias se conservan
 docs/
   adr/
   COMPATIBILITY.md
-spikes/                # prototipos desechables, cada uno con su módulo
+spikes/                # prototipo desechable, con su módulo
 tools/                 # versiones y scripts de las comprobaciones
 ```
 
@@ -190,7 +193,8 @@ Módulo: `github.com/inode64/virtkeep`. No crear `pkg/` ni directorios vacíos p
 ## 7. Interfaces
 
 Solo en las fronteras que las pruebas necesitan sustituir, y declaradas por quien las usa: `Hypervisor` y `Repository` en
-`internal/job`, y otra `Repository`, con lo mínimo para leer, en `internal/recovery`.
+`internal/job`, y otras `Repository`, con lo mínimo para cada caso, en `internal/catalog`, `internal/recovery` e
+`internal/browse`.
 
 ## 8. Seguridad
 

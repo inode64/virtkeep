@@ -1,4 +1,4 @@
-// Package regionfs presents a virtual disk to Restic as a read-only tree of regions.
+// Package regionfs presents a virtual disk to Restic as a read-only tree of regions, and a stored tree as disks.
 package regionfs
 
 import (
@@ -12,12 +12,15 @@ import (
 
 	"github.com/hanwen/go-fuse/v2/fs"
 	"github.com/hanwen/go-fuse/v2/fuse"
+
+	"github.com/inode64/virtkeep/internal/mount"
 )
 
 const (
 	// The tree never changes while it is mounted; a long timeout avoids asking for the same attributes twice.
 	attributeTimeout = time.Hour
 
+	productName   = "virtkeep"
 	fileMode      = 0o400
 	directoryMode = 0o700
 )
@@ -49,7 +52,7 @@ type Tree struct {
 // Mount serves the files in an existing directory. The caller must own the directory: whatever is mounted there is
 // considered a leftover and detached.
 func Mount(ctx context.Context, directory string, files []File) (*Tree, error) {
-	err := clearStale(ctx, directory)
+	err := mount.ClearStale(ctx, directory)
 	if err != nil {
 		return nil, err
 	}
@@ -61,8 +64,8 @@ func Mount(ctx context.Context, directory string, files []File) (*Tree, error) {
 
 	var options fs.Options
 
-	options.FsName = "virtkeep"
-	options.Name = "virtkeep"
+	options.FsName = productName
+	options.Name = productName
 	options.Options = []string{"ro"}
 	options.EntryTimeout = new(attributeTimeout)
 	options.AttrTimeout = new(attributeTimeout)
@@ -100,7 +103,7 @@ func (t *Tree) Close(ctx context.Context) error {
 		return nil
 	}
 
-	detachErr := detach(context.WithoutCancel(ctx), t.directory)
+	detachErr := mount.Detach(context.WithoutCancel(ctx), t.directory)
 	if detachErr != nil {
 		return fmt.Errorf("unmount the region tree: %w", errors.Join(err, detachErr))
 	}

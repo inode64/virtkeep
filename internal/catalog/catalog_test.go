@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -129,6 +130,57 @@ func TestCheck(t *testing.T) {
 			got := catalog.Check(points, []catalog.Expected{test.expected}, at(5))
 			if len(got) != 1 || got[0].State != test.state || got[0].Snapshot != test.snapshot {
 				t.Errorf("status = %+v, want %s with %q", got, test.state, test.snapshot)
+			}
+		})
+	}
+}
+
+func TestFind(t *testing.T) {
+	t.Parallel()
+
+	machines, states := []string{webID, databaseID}, []bool{true, true, false}
+	points := make([]catalog.Point, 0, len(machines)*len(states))
+
+	for index, complete := range states {
+		for _, machine := range machines {
+			var point catalog.Point
+
+			point.Snapshot = machine[:8] + strconv.Itoa(index)
+			point.Machine, point.UUID, point.Time, point.Complete = "vm-"+machine[:1], machine, at(index), complete
+			points = append(points, point)
+		}
+	}
+
+	const firstName = "vm-1"
+
+	twin := points[1]
+	twin.UUID, twin.Snapshot = "other", "abcdefgh"
+
+	cases := map[string]struct {
+		before    time.Time
+		reference string
+		want      string
+		points    []catalog.Point
+	}{
+		"last":                {before: time.Time{}, reference: firstName, want: "111111111", points: points},
+		"by identifier":       {before: time.Time{}, reference: databaseID, want: "222222221", points: points},
+		"on a date":           {before: at(0), reference: firstName, want: "111111110", points: points},
+		"too early":           {before: at(-1), reference: firstName, want: "", points: points},
+		"snapshot":            {before: time.Time{}, reference: "111111110", want: "111111110", points: points},
+		"incomplete snapshot": {before: time.Time{}, reference: "111111112", want: "", points: points},
+		"several snapshots":   {before: time.Time{}, reference: "11111111", want: "", points: points},
+		"short identifier":    {before: time.Time{}, reference: "1111111", want: "", points: points},
+		"unknown":             {before: time.Time{}, reference: "vm-3", want: "", points: points},
+		"repeated name":       {before: time.Time{}, reference: "vm-2", want: "", points: append(points, twin)},
+	}
+
+	for name, test := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := catalog.Find(test.points, test.reference, test.before)
+			if got.Snapshot != test.want || (err != nil) != (test.want == "") {
+				t.Errorf("found %q, %v, want %q", got.Snapshot, err, test.want)
 			}
 		})
 	}

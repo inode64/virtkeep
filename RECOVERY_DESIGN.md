@@ -42,39 +42,46 @@ qcow2.
 
 ## 4. Navegar por los archivos
 
-`virtkeep browse <vm> --at <fecha o snapshot>` deja la estructura de archivos del invitado en un directorio, para usarla
-con las herramientas habituales (`ls`, `cp`, `diff`).
+`virtkeep browse <vm> <directorio>` deja la estructura de archivos del invitado en un directorio, para usarla con las
+herramientas habituales (`ls`, `cp`, `diff`). Sirve la última copia completa, la anterior a una fecha con `-at` o un
+snapshot concreto. La sesión dura hasta Ctrl+C, hasta que alguien desmonta el directorio o hasta el límite (`-limit`,
+8 horas).
 
 ```text
 repositorio ──► restic mount ──► <disco>.raw ──► sistema de ficheros del invitado
                  (regiones)      (FUSE propio)   (guestmount)
 ```
 
-1. Montar el snapshot con `restic mount` como subproceso.
-2. Exponer por FUSE un fichero `<disco>.raw` de solo lectura: une las regiones y devuelve ceros en las ausentes. Cada
-   región se lee cuando se pide, con una caché de tamaño limitado.
-3. Montar encima los sistemas de ficheros del invitado.
-4. Al terminar o al recibir una señal, desmontar en orden inverso y limpiar.
+1. Montar solo ese snapshot con `restic mount` como subproceso.
+2. Exponer por FUSE un fichero `<disco>.raw` de solo lectura por disco: une las regiones y devuelve ceros en las
+   ausentes. Cada región se lee cuando se pide. No hay caché propia: ya la tienen el kernel y Restic.
+3. Montar encima los sistemas de ficheros del invitado con `guestmount --ro`.
+4. Al terminar, desmontar en orden inverso. No importa que alguien siga dentro: se separa del árbol de directorios, y es
+   de solo lectura, así que no se pierde nada.
 
-Los pasos 1 y 2 están probados con ext4 y repositorio local (`RESTIC_DESIGN.md`, apartado 4). Falta medir la latencia
-con un repositorio remoto.
+Los procesos auxiliares no reciben el Ctrl+C del terminal; si lo recibieran, morirían antes de que se desmontase lo que
+sirven.
 
 ### Montaje del sistema de ficheros
 
-| Opción | A favor | En contra |
-| --- | --- | --- |
-| `guestmount --ro` (por defecto) | Aislado en una VM; resuelve particiones y LVM | Hay que instalar libguestfs |
-| Kernel (solo con `--kernel-mount`) | No necesita nada más | Expone el kernel; puede chocar con el LVM local |
-| Solo `<disco>.raw` | Siempre disponible | El usuario decide cómo abrirlo |
+`guestmount` lee el disco dentro de una VM pequeña y resuelve particiones y LVM. Por defecto busca los sistemas de
+ficheros del sistema operativo; con `-mount` se eligen, por ejemplo en un disco de datos. Se le pide que ejecute QEMU
+directamente: con libvirt lo haría otro usuario, que no puede leer los discos.
 
-Sin `guestmount`, `browse` ofrece el fichero raw y explica las opciones; no recurre al kernel por su cuenta.
+Sin `guestmount`, o si no entiende el disco, `-raw` ofrece los ficheros `<disco>.raw` y el usuario decide cómo abrirlos.
+virtkeep no monta nunca con el kernel por su cuenta.
+
+Mientras hay una sesión, Restic mantiene su bloqueo compartido: nadie puede borrar copias, y la consolidación espera.
+Por eso tiene un límite de tiempo.
 
 ### Pruebas
 
-- ext4, XFS, Btrfs, NTFS, LVM y discos con varias particiones.
-- Copias `crash-consistent` con el diario pendiente de aplicar: deben abrirse sin escribir en la copia.
-- Dos puntos de la misma VM abiertos a la vez.
-- Consolidación mientras hay una copia abierta.
+- ✔ Dos puntos de la misma VM abiertos a la vez, con ext4: discos idénticos y el mismo archivo con contenido distinto.
+- ✔ No se puede escribir, no se puede borrar el snapshot abierto, y al terminar no queda nada montado aunque alguien siga
+  dentro.
+- ✔ Un Linux real con particiones, en una copia `crash-consistent` (con `guestmount` y `VIRTKEEP_GUEST_IMAGE`).
+- XFS, Btrfs, NTFS y LVM.
+- Latencia con un repositorio remoto.
 
 ## 5. Prueba de restauración
 
@@ -87,6 +94,7 @@ arrancar la VM restaurada sin red y esperar al agente del invitado.
 - No montar sus sistemas de ficheros con el kernel del hipervisor por defecto: un sistema de ficheros manipulado puede
   atacarlo. `guestmount` lo aísla en una VM.
 - No ejecutar nada de lo que haya dentro.
-- Solo lectura siempre; no existe una opción de montaje en escritura.
+- Solo lectura siempre; no existe una opción de montaje en escritura. Tampoco se admiten setuid, dispositivos ni
+  ejecutables.
 - Al extraer ficheros sueltos, impedir que las rutas o los enlaces salgan del destino.
-- Limitar la caché, el espacio temporal y la duración de la sesión, y registrar quién la abre.
+- Limitar la duración de la sesión.

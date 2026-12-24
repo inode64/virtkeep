@@ -1,4 +1,5 @@
-package regionfs
+// Package mount handles the FUSE file systems of virtkeep.
+package mount
 
 import (
 	"context"
@@ -13,24 +14,24 @@ import (
 
 const detachTimeout = 10 * time.Second
 
-// clearStale detaches the mounts that killed processes left behind.
-func clearStale(ctx context.Context, directory string) error {
+// ClearStale detaches the mounts that killed processes left behind.
+func ClearStale(ctx context.Context, directory string) error {
 	for {
-		mounted, err := isMountPoint(directory)
+		mounted, err := IsPoint(directory)
 		if err != nil || !mounted {
 			return err
 		}
 
-		err = detach(ctx, directory)
+		err = Detach(ctx, directory)
 		if err != nil {
 			return fmt.Errorf("detach the stale mount on %s: %w", directory, err)
 		}
 	}
 }
 
-// isMountPoint compares devices because the error of a dead mount is not reliable: while the kernel still has its
-// attributes in the cache, it answers as if the mount were alive.
-func isMountPoint(directory string) (bool, error) {
+// IsPoint reports whether something is mounted on the directory. It compares devices because the error of a dead mount
+// is not reliable: while the kernel still has its attributes in the cache, it answers as if the mount were alive.
+func IsPoint(directory string) (bool, error) {
 	var own, parent syscall.Stat_t
 
 	err := syscall.Stat(filepath.Dir(directory), &parent)
@@ -50,7 +51,8 @@ func isMountPoint(directory string) (bool, error) {
 	return own.Dev != parent.Dev, nil
 }
 
-func detach(ctx context.Context, directory string) error {
+// Detach removes a file system at once from the tree of directories. The kernel frees it when nobody uses it.
+func Detach(ctx context.Context, directory string) error {
 	if os.Geteuid() == 0 {
 		err := syscall.Unmount(directory, syscall.MNT_DETACH)
 		if err != nil {

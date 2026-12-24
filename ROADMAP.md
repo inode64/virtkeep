@@ -17,7 +17,7 @@ donde QEMU corre con otro usuario. Comprueban con discos reales:
 
 El código es el mínimo para eso, con lectura bajo demanda. **No usarlo todavía con VM de producción.**
 
-De `spikes/` quedan la prueba de escala y la navegación por archivos; se eliminan cuando sus fases tengan pruebas.
+De `spikes/` queda la prueba de escala, que se elimina cuando su fase tenga pruebas.
 
 ## Fase 1 — FULL utilizable
 
@@ -39,7 +39,7 @@ webhook), la definición de la VM restaurada con las rutas nuevas y MCP, solo co
 ## Fase 3 — Consolidar y navegar
 
 - ✔ `virtkeep consolidate`, también desde otra máquina.
-- `virtkeep browse`.
+- ✔ `virtkeep browse`.
 
 **Salida:** criterios 8 y 10. Con esta fase queda completo el objetivo del proyecto.
 
@@ -67,4 +67,4 @@ binario.
 | Límite y ubicación de scratch y staging | Reserva de 1 GiB para el scratch; staging pendiente |
 | Tratamiento de VM apagadas | Pendiente; arrancar en pausa funciona |
 | `restic mount` como fuente para navegar | Funciona en local; medir en remoto |
-| Montaje de los sistemas de ficheros del invitado | `guestmount` por defecto; validar |
+| Montaje de los sistemas de ficheros del invitado | `guestmount`, o el disco como fichero |

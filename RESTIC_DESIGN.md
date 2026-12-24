@@ -78,9 +78,9 @@ cd <directorio de trabajo de la VM> && restic backup vm --json --no-scan --ignor
 
 ## 4. Evidencia
 
-Prototipos del 2026-12-23 con Restic 0.20.0, QEMU 10.2.3, go-fuse 2.12.1 y go-nbd 0.4.0. Los de regiones y
-navegación se repiten con los scripts de [`spikes/`](spikes/README.md). El circuito completo, con libvirt, se comprueba
-con `make test-integration`.
+Prototipos del 2026-12-23 con Restic 0.20.0, QEMU 10.2.3, go-fuse 2.12.1 y go-nbd 0.4.0. El de regiones
+se repite con el script de [`spikes/`](spikes/README.md). El circuito completo, con libvirt, se comprueba con
+`make test-integration`.
 
 | Prueba | Resultado |
 | --- | --- |

@@ -15,3 +15,11 @@ func interrupt(command *exec.Cmd) error {
 
 	return nil
 }
+
+// separate keeps the signals of the terminal away from a process.
+func separate(command *exec.Cmd) {
+	var attributes syscall.SysProcAttr
+
+	attributes.Setpgid = true
+	command.SysProcAttr = &attributes
+}

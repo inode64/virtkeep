@@ -48,7 +48,7 @@ type DiskRequest struct {
 
 // Disk writes a disk of a snapshot to a new image.
 func Disk(ctx context.Context, repository Repository, request DiskRequest) error {
-	description, err := describe(ctx, repository, request.Snapshot)
+	description, err := Describe(ctx, repository, request.Snapshot)
 	if err != nil {
 		return err
 	}
@@ -91,7 +91,7 @@ func Machine(ctx context.Context, repository Repository, request MachineRequest)
 
 	request.Directory = directory
 
-	description, err := describe(ctx, repository, request.Snapshot)
+	description, err := Describe(ctx, repository, request.Snapshot)
 	if err != nil {
 		return Restored{}, err
 	}
@@ -196,7 +196,8 @@ func exists(root *os.Root, name string) bool {
 	return err == nil
 }
 
-func describe(ctx context.Context, repository Repository, snapshotID string) (manifest.Manifest, error) {
+// Describe reads the manifest of a snapshot.
+func Describe(ctx context.Context, repository Repository, snapshotID string) (manifest.Manifest, error) {
 	var encoded bytes.Buffer
 
 	err := repository.Dump(ctx, snapshotID, "/"+manifest.Path, &encoded)

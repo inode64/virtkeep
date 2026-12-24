@@ -4,9 +4,11 @@ package catalog
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/inode64/virtkeep/internal/restic"
@@ -42,6 +44,15 @@ type Point struct {
 	// Partial is true when it is certain that files are missing, so the point can be deleted.
 	Partial bool `json:"-"`
 }
+
+// Restic shows eight characters of the identifiers.
+const minIdentifier = 8
+
+var (
+	errAmbiguous  = errors.New("the name is not enough")
+	errIncomplete = errors.New("the snapshot is incomplete")
+	errNotFound   = errors.New("there is no complete backup")
+)
 
 // EscapeName returns the name of a machine as it is stored in a tag, where restic does not allow commas.
 func EscapeName(name string) string { return url.QueryEscape(name) }
@@ -92,6 +103,47 @@ func Select(points []Point, machines ...string) []Point {
 	return slices.DeleteFunc(slices.Clone(points), func(point Point) bool {
 		return !slices.Contains(machines, point.Machine) && !slices.Contains(machines, point.UUID)
 	})
+}
+
+// Find returns the newest complete backup of a machine that was made before a moment, which can be zero for the last
+// one. Instead of a machine, the reference can be the start of the identifier of a snapshot.
+func Find(points []Point, reference string, before time.Time) (Point, error) {
+	selected := Select(points, reference)
+	if len(selected) == 0 && before.IsZero() && len(reference) >= minIdentifier {
+		return findSnapshot(points, reference)
+	}
+
+	for _, point := range slices.Backward(selected) {
+		if point.UUID != selected[0].UUID {
+			return Point{}, fmt.Errorf("%w: %s and %s are called %s",
+				errAmbiguous, selected[0].UUID, point.UUID, reference)
+		}
+	}
+
+	for _, point := range slices.Backward(selected) {
+		if point.Complete && (before.IsZero() || !point.Time.After(before)) {
+			return point, nil
+		}
+	}
+
+	return Point{}, fmt.Errorf("%w: %s", errNotFound, reference)
+}
+
+func findSnapshot(points []Point, start string) (Point, error) {
+	matches := slices.DeleteFunc(slices.Clone(points), func(point Point) bool {
+		return !strings.HasPrefix(point.Snapshot, start)
+	})
+
+	switch {
+	case len(matches) == 0:
+		return Point{}, fmt.Errorf("%w: %s", errNotFound, start)
+	case len(matches) > 1:
+		return Point{}, fmt.Errorf("%w: several snapshots start with %s", errAmbiguous, start)
+	case !matches[0].Complete:
+		return Point{}, fmt.Errorf("%w: %s", errIncomplete, start)
+	default:
+		return matches[0], nil
+	}
 }
 
 // State tells whether a machine has a recent backup.

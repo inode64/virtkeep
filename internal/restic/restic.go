@@ -239,6 +239,21 @@ func (r *Repository) Forget(ctx context.Context, snapshotIDs ...string) error {
 	return err
 }
 
+// Mount serves the files of the snapshots with these tags until the context ends. Each snapshot is in a directory with
+// its identifier. Meanwhile nobody can delete snapshots from the repository.
+func (r *Repository) Mount(ctx context.Context, directory string, tags ...string) error {
+	command, stderr := r.command(ctx, "mount", "--path-template", "%I", "--tag", strings.Join(tags, ","), directory)
+	// A Ctrl+C in the terminal must not end it while its files are in use.
+	separate(command)
+
+	err := command.Run()
+	if err != nil && ctx.Err() != nil {
+		return nil //nolint:nilerr // It was asked to end.
+	}
+
+	return explain(err, stderr)
+}
+
 // Unlock removes the locks of programs that no longer exist. Restic never removes the others.
 func (r *Repository) Unlock(ctx context.Context) error {
 	_, err := r.output(ctx, "unlock")

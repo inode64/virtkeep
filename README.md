@@ -57,6 +57,9 @@ virtkeep list           # VM del hipervisor y qué discos se pueden copiar
 virtkeep snapshots web  # copias que hay en el repositorio
 virtkeep status         # última copia de cada VM; falla si alguna es más antigua que max_age
 virtkeep consolidate    # borra las copias que la retención no conserva; admite -dry-run
+
+virtkeep browse web /mnt/web                 # archivos de la última copia, hasta Ctrl+C
+virtkeep browse -at 2026-01-31 web /mnt/web  # los de la última copia de ese día
 ```
 
 `list`, `snapshots` y `status` admiten `-json`. Todos menos `doctor`, `backup` y `list` funcionan sin libvirt, desde
