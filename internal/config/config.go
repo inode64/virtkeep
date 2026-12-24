@@ -20,6 +20,7 @@ import (
 	"github.com/inode64/virtkeep/internal/healthchecks"
 	"github.com/inode64/virtkeep/internal/job"
 	"github.com/inode64/virtkeep/internal/notify"
+	"github.com/inode64/virtkeep/internal/restic"
 	"github.com/inode64/virtkeep/internal/retention"
 )
 
@@ -365,9 +366,7 @@ func (r Restic) validate() error {
 		return err
 	}
 
-	// Remote repositories have a prefix, such as rest: or sftp:.
-	path, local := strings.CutPrefix(r.Repository, "local:")
-	if local || !strings.Contains(path, ":") {
+	if path, local := restic.LocalPath(r.Repository); local {
 		err = requireAbsolute("the path of the repository", path)
 		if err != nil {
 			return err

@@ -75,7 +75,7 @@ func TestDiskAttachedWhileWaiting(t *testing.T) {
 
 			// The incremental one waits twice, because it turns out to be impossible.
 			attach := sync.OnceFunc(func() { machine.attach("vdc") })
-			request.Started = func(context.Context) { attach() }
+			request.Started = func(context.Context, uuid.UUID) { attach() }
 
 			result, err := backup.Run(t.Context(), request)
 			check(t, err)

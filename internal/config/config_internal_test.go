@@ -88,6 +88,7 @@ func TestDecodeRejects(t *testing.T) {
 		"negative size":         "backup: {region_size: -1}",
 		"relative directory":    "backup: {directory: work}",
 		"relative repository":   "restic: {repository: copies}",
+		"colon in local path":   "restic: {repository: 'copies/2026:01'}",
 		"relative local":        "restic: {repository: 'local:copies'}",
 		"relative password":     "restic: {password_file: password}",
 		"two passwords":         "restic: {password_file: /p, password_command: pass}",

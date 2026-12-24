@@ -259,7 +259,10 @@ func TestFetch(t *testing.T) {
 	source := restic.New(path, []string{
 		"RESTIC_REPOSITORY=/main", "RESTIC_PASSWORD_FILE=/p", "RESTIC_KEY_HINT=k", "RESTIC_CACHE_DIR=/c",
 	})
-	target := restic.New(path, []string{"PATH=" + os.Getenv("PATH"), "RESTIC_REPOSITORY=/usb", "RESTIC_PASSWORD=x"})
+	target := restic.New(path, []string{
+		"PATH=" + os.Getenv("PATH"), "RESTIC_REPOSITORY=/usb", "RESTIC_PASSWORD=x",
+		"RESTIC_FROM_PASSWORD=old", "RESTIC_FROM_PASSWORD_COMMAND=old", "RESTIC_FROM_REPOSITORY_FILE=/old",
+	})
 
 	err := target.Fetch(t.Context(), source, "id")
 	if err != nil {
@@ -301,7 +304,7 @@ func TestLocal(t *testing.T) {
 	t.Parallel()
 
 	cases := map[string]bool{
-		"/srv/restic": true, "restic": true, "local:/srv/restic": true, "/srv/a:b": true,
+		"/srv/restic": true, "restic": true, "local:/srv/restic": true, "/srv/a:b": true, "copies/2026:01": true,
 		"rest:https://backup.example/": false, "sftp:backup:/srv": false, "s3:s3.example/bucket": false, "": false,
 	}
 

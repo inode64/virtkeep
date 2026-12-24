@@ -106,7 +106,7 @@ func TestMachineWaitsTurnedOff(t *testing.T) {
 	request.Compare, otherRequest.Compare = true, true
 
 	reading, waiting := make(chan struct{}), make(chan struct{})
-	otherRequest.Started = func(context.Context) {
+	otherRequest.Started = func(context.Context, uuid.UUID) {
 		close(reading)
 
 		select {
@@ -161,7 +161,7 @@ func TestResumedMachine(t *testing.T) {
 					machine.waitDiskActivity()
 				}
 			}
-			request.Started = func(context.Context) { resume() }
+			request.Started = func(context.Context, uuid.UUID) { resume() }
 
 			_, err := backup.Run(t.Context(), request)
 			check(t, err)

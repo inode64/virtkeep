@@ -5,6 +5,7 @@ package integration_test
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -93,7 +94,11 @@ func TestIgnoredParentForcesFull(t *testing.T) {
 	t.Parallel()
 
 	machine, backup := prepared(t)
+
+	var log strings.Builder
+
 	ignoring := *backup
+	ignoring.Logger = slog.New(slog.NewTextHandler(&log, nil))
 	ignoring.Repository = failingRepository{
 		Repository: machine.repository,
 		backup: func(ctx context.Context, request restic.BackupRequest) (restic.Summary, error) {
@@ -104,6 +109,25 @@ func TestIgnoredParentForcesFull(t *testing.T) {
 	}
 
 	requireFull(machine, &ignoring)
+
+	run := strings.TrimPrefix(machine.checkpoints()[0], hypervisor.CheckpointPrefix)
+	records := 0
+
+	for line := range strings.Lines(log.String()) {
+		if !strings.Contains(line, "full=true") && !strings.Contains(line, "the backup is stored") {
+			continue
+		}
+
+		records++
+
+		if strings.Count(line, " run=") != 1 || !strings.Contains(line, " run="+run+" ") {
+			t.Errorf("the replacement should log run %s: %s", run, line)
+		}
+	}
+
+	if records != 2 {
+		t.Errorf("found %d log entries for the full backup, want 2", records)
+	}
 
 	snapshots, err := machine.repository.Snapshots(t.Context(), "virtkeep")
 	check(t, err)

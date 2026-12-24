@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/inode64/virtkeep/internal/notify"
 )
@@ -375,5 +376,22 @@ func TestWarnings(t *testing.T) {
 		if message.Event != test.event || !strings.Contains(message.Text, test.text) {
 			t.Errorf("%q sent %+v", test.arguments, message)
 		}
+	}
+}
+
+func TestReporterRetry(t *testing.T) {
+	t.Parallel()
+
+	var log strings.Builder
+
+	reports := newReporter("", &log, slog.String("domain", webName))
+	first, retry := reports.run, uuid.New()
+	reports.start(t.Context(), first)
+	reports.start(t.Context(), retry)
+
+	err := reports.finish(t.Context(), errNoAnswer)
+	if !errors.Is(err, errNoAnswer) || !strings.Contains(log.String(), "domain=web run="+retry.String()) ||
+		strings.Contains(log.String(), first.String()) {
+		t.Errorf("retry: %v, %s", err, &log)
 	}
 }

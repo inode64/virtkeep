@@ -25,6 +25,8 @@ func TestReplication(t *testing.T) {
 
 	machine := newConfiguredLab(t)
 	secondary := machine.addSecondaries()
+	machine.setEnvironment("RESTIC_FROM_REPOSITORY_FILE", filepath.Join(machine.directory, "stale"))
+	machine.setEnvironment("RESTIC_FROM_PASSWORD", "obsolete")
 
 	machine.write("vda", 0, block, 1)
 

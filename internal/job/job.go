@@ -91,7 +91,7 @@ type Backup struct {
 type Request struct {
 	// Started is called when the machine is about to be read, after waiting for other backups. It can be nil, and it is
 	// called again if an incremental backup turns out to be impossible.
-	Started func(ctx context.Context)
+	Started func(ctx context.Context, run uuid.UUID)
 	Machine string
 	Freeze  Freeze
 	// PoweredOff is the policy for a machine that is off.
@@ -120,20 +120,17 @@ type Result struct {
 
 // Run makes a full or an incremental backup, whichever can be proved correct.
 func (b *Backup) Run(ctx context.Context, request Request) (Result, error) {
-	labeled := *b
-	labeled.Logger = b.Logger.With("domain", request.Machine, "run", request.Run)
-
 	err := b.Slots.enter(ctx)
 	if err != nil {
 		return Result{}, err
 	}
 	defer b.Slots.leave()
 
-	return labeled.execute(ctx, request)
-}
+	logger := b.Logger.With("domain", request.Machine)
+	labeled := *b
+	labeled.Logger = logger.With("run", request.Run)
 
-func (b *Backup) execute(ctx context.Context, request Request) (Result, error) {
-	domain, err := b.inspect(ctx, request)
+	domain, err := labeled.inspect(ctx, request)
 	if err != nil {
 		return Result{}, err
 	}
@@ -147,17 +144,17 @@ func (b *Backup) execute(ctx context.Context, request Request) (Result, error) {
 	var result Result
 
 	if err == nil {
-		defer space.close(ctx, b.Logger)
+		defer func() { space.close(ctx, labeled.Logger) }()
 
-		result, err = b.advance(ctx, request, domain, space)
+		result, err = labeled.advance(ctx, request, domain, space, logger)
 	}
 
-	return result, errors.Join(err, b.stopIdle(ctx, domain))
+	return result, errors.Join(err, labeled.stopIdle(ctx, domain))
 }
 
 // advance continues the series of backups of the machine, or starts another one.
 func (b *Backup) advance(
-	ctx context.Context, request Request, domain hypervisor.Domain, space *workspace,
+	ctx context.Context, request Request, domain hypervisor.Domain, space *workspace, logger *slog.Logger,
 ) (Result, error) {
 	if len(domain.Omitted) != 0 {
 		b.Logger.InfoContext(ctx, "some parts are not backed up", "parts", domain.Omitted)
@@ -205,6 +202,8 @@ func (b *Backup) advance(
 	b.Logger.WarnContext(ctx, "incremental backup is not possible, making a full one",
 		"next_run", request.Run, "error", err)
 
+	b.Logger = logger.With("run", request.Run)
+
 	previous := []string{base.checkpoint}
 	if unmerged != "" {
 		previous = append(previous, unmerged)
@@ -246,7 +245,7 @@ func (b *Backup) wait(
 	}
 
 	if request.Started != nil {
-		request.Started(ctx)
+		request.Started(ctx, request.Run)
 	}
 
 	ctx, cancel := context.WithTimeoutCause(ctx, b.Timeout, errTimeout)

@@ -85,10 +85,20 @@ func (r *Repository) Limit(upload, download uint64) {
 
 // Local reports whether the repository is a directory. Restic calls the other ones by a scheme, such as sftp or rest.
 func (r *Repository) Local() bool {
-	location := r.location()
-	scheme, _, found := strings.Cut(location, ":")
+	_, local := LocalPath(r.location())
 
-	return location != "" && (!found || scheme == "local" || strings.Contains(scheme, "/"))
+	return local
+}
+
+// LocalPath distinguishes a backend prefix from a colon inside a directory name.
+func LocalPath(location string) (string, bool) {
+	if path, found := strings.CutPrefix(location, "local:"); found {
+		return path, true
+	}
+
+	prefix, _, found := strings.Cut(location, ":")
+
+	return location, location != "" && (!found || strings.Contains(prefix, "/"))
 }
 
 // BackupRequest describes a new snapshot.
@@ -323,6 +333,11 @@ func (r *Repository) Fetch(ctx context.Context, source *Repository, snapshotID s
 	if err != nil {
 		command.Err = err
 	}
+
+	// Inherited source options can conflict with the ones set for this copy.
+	command.Env = slices.DeleteFunc(command.Env, func(variable string) bool {
+		return strings.HasPrefix(variable, "RESTIC_FROM_")
+	})
 
 	for _, variable := range source.environment {
 		name, value, _ := strings.Cut(variable, "=")
