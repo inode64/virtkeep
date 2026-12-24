@@ -10,6 +10,7 @@ import (
 
 	"github.com/inode64/virtkeep/internal/catalog"
 	"github.com/inode64/virtkeep/internal/restic"
+	"github.com/inode64/virtkeep/internal/retention"
 )
 
 const (
@@ -241,4 +242,52 @@ func TestPending(t *testing.T) {
 			t.Errorf("%s: pending = %q, want %q", name, got, test.want)
 		}
 	}
+}
+
+// TestWrongClock has a backup that was made while the clock of the host was days ahead.
+func TestWrongClock(t *testing.T) {
+	t.Parallel()
+
+	points := wrongClock(t, snapshot("s1", "web", webID, "", 1, 3), snapshot("s2", "web", webID, "", 2, 3))
+
+	last, err := catalog.Find(points, "web", time.Time{})
+	if err != nil || last.Snapshot != "s2" {
+		t.Errorf("the last backup is %+v, %v", last, err)
+	}
+
+	pending := catalog.Pending(points, wrongClock(t, snapshot("s1", "web", webID, "", 1, 3)))
+	if len(pending) != 1 || pending[0].Snapshot != "s2" {
+		t.Errorf("pending = %+v", pending)
+	}
+
+	for want, some := range map[string][]catalog.Point{"s2": points, "wrong": points[:1]} {
+		got := catalog.Check(some, catalog.Everything(some, time.Hour), time.Now())
+		if got[0].State != catalog.StateLate || got[0].Snapshot != want {
+			t.Errorf("status = %+v, want late with %s", got, want)
+		}
+	}
+
+	var one retention.Policy
+
+	one.Last = 1
+
+	excess := one.Excess(points, time.UTC)
+	if len(excess) != 2 || excess[0].Snapshot != "s1" || excess[1].Snapshot != "wrong" {
+		t.Errorf("excess = %+v", excess)
+	}
+}
+
+// wrongClock adds a backup with a date in the future.
+func wrongClock(t *testing.T, snapshots ...restic.Snapshot) []catalog.Point {
+	t.Helper()
+
+	wrong := snapshot("wrong", "web", webID, "", 0, 3)
+	wrong.Time = time.Now().Add(48 * time.Hour)
+
+	points, err := catalog.Points(t.Context(), fakeRepository{err: nil, snapshots: append(snapshots, wrong)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return points
 }

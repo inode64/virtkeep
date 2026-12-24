@@ -45,8 +45,13 @@ type Point struct {
 	Partial bool `json:"-"`
 }
 
-// Restic shows eight characters of the identifiers.
-const minIdentifier = 8
+const (
+	// Restic shows eight characters of the identifiers.
+	minIdentifier = 8
+
+	// clockError is how much the clocks of two computers can differ.
+	clockError = time.Hour
+)
 
 var (
 	errAmbiguous  = errors.New("the name is not enough")
@@ -57,7 +62,8 @@ var (
 // EscapeName returns the name of a machine as it is stored in a tag, where restic does not allow commas.
 func EscapeName(name string) string { return url.QueryEscape(name) }
 
-// Points lists the backups of all the machines, the oldest first.
+// Points lists the backups of all the machines, the oldest first. A clock that was wrong gives some of them a date in
+// the future. They go before the others: at the end, they would hide every later backup until that day.
 func Points(ctx context.Context, repository Repository) ([]Point, error) {
 	snapshots, err := repository.Snapshots(ctx, ProductTag)
 	if err != nil {
@@ -89,8 +95,17 @@ func Points(ctx context.Context, repository Repository) ([]Point, error) {
 
 	slices.SortStableFunc(points, func(a, b Point) int { return a.Time.Compare(b.Time) })
 
+	now := time.Now()
+	future := slices.IndexFunc(points, func(point Point) bool { return isFuture(point.Time, now) })
+
+	if future >= 0 {
+		points = slices.Concat(points[future:], points[:future])
+	}
+
 	return points, nil
 }
+
+func isFuture(moment, now time.Time) bool { return moment.After(now.Add(clockError)) }
 
 // Select returns the points of the machines with these names or UUIDs. Without any, it returns all of them.
 func Select(points []Point, machines ...string) []Point {
@@ -183,18 +198,20 @@ func (s Status) Age() time.Duration { return time.Duration(s.AgeSeconds) * time.
 
 // Pending returns the points of a machine, the oldest first, that have to be copied to another repository. They are the
 // ones that are newer than everything that it has of the machine: the others were already there, and its own retention
-// deleted them.
+// deleted them. The ones with a date in the future are not copied, because nobody knows if they are newer.
 func Pending(points, copied []Point) []Point {
 	var newest time.Time
 
+	now := time.Now()
+
 	for _, point := range copied {
-		if point.UUID == points[0].UUID && point.Time.After(newest) {
+		if point.UUID == points[0].UUID && point.Time.After(newest) && !isFuture(point.Time, now) {
 			newest = point.Time
 		}
 	}
 
 	return slices.DeleteFunc(slices.Clone(points), func(point Point) bool {
-		return !point.Complete || !point.Time.After(newest)
+		return !point.Complete || !point.Time.After(newest) || isFuture(point.Time, now)
 	})
 }
 
@@ -281,7 +298,7 @@ func summarize(points []Point, machine Expected, now time.Time) Status {
 	status.AgeSeconds = int64(age / time.Second)
 	status.State = StateRecent
 
-	if age > machine.MaxAge {
+	if age > machine.MaxAge || isFuture(status.Last, now) {
 		status.State = StateLate
 	}
 

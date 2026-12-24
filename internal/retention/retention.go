@@ -60,12 +60,13 @@ func format(layout string) func(time.Time) string {
 	return func(moment time.Time) string { return moment.Format(layout) }
 }
 
-// Excess returns the backups of one machine that can be deleted. The newest complete one is always kept, because the
-// next incremental starts from it. The partial ones are useless, and never count as one of those to keep.
+// Excess returns which of the backups of one machine, which are in order, can be deleted. The newest complete one is
+// always kept, because the next incremental starts from it. The partial ones are useless, and never count as one of
+// those to keep.
 func (p Policy) Excess(points []catalog.Point, location *time.Location) []catalog.Point {
-	newest := slices.SortedStableFunc(slices.Values(points), func(a, b catalog.Point) int {
-		return b.Time.Compare(a.Time)
-	})
+	newest := slices.Clone(points)
+	slices.Reverse(newest)
+
 	rules := p.rules()
 	first := true
 
