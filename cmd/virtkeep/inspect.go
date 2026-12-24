@@ -105,6 +105,7 @@ func (s *settings) machines(ctx context.Context) ([]listedMachine, error) {
 
 func snapshotsCommand(ctx context.Context, arguments []string, stdout, stderr io.Writer) error {
 	values := newSettings("snapshots", stderr)
+	values.addSecondary()
 	asJSON := values.addJSON()
 
 	err := values.parse(arguments)
@@ -143,6 +144,7 @@ func snapshotsCommand(ctx context.Context, arguments []string, stdout, stderr io
 
 func statusCommand(ctx context.Context, arguments []string, stdout, stderr io.Writer) error {
 	values := newSettings("status", stderr)
+	values.addSecondary()
 	asJSON := values.addJSON()
 	values.flags.DurationVar(&values.Backup.MaxAge, "max-age", values.Backup.MaxAge,
 		"a machine is late when its last backup is older than this `time`, if it does not have its own limit")

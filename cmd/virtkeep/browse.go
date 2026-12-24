@@ -19,10 +19,11 @@ const browseArguments = 2
 
 var errMoment = errors.New("the date must be like 2026-01-31, 2026-01-31 18:30 or 2026-01-31 18:30:05")
 
-func browseCommand(ctx context.Context, arguments []string, stderr io.Writer) error {
+func browseCommand(ctx context.Context, arguments []string, _, stderr io.Writer) error {
 	const session = 8 * time.Hour
 
 	values := newSettings("browse", stderr)
+	values.addSecondary()
 	moment := values.flags.String("at", "",
 		"show the last backup made before this `date`, such as 2026-01-31 or \"2026-01-31 18:30\"")
 	raw := values.flags.Bool("raw", false, "show the disks as image files, and not the files inside them")

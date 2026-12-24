@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -102,6 +103,9 @@ func TestDecodeRejects(t *testing.T) {
 		"negative retention":    "retention: {daily: -1}",
 		"wrong own retention":   "machines: [{name: web, retention: {last: -1}}]",
 		"unknown period":        "retention: {minutely: 1}",
+		"unnamed secondary":     "secondaries: {'': {repository: /copies}}",
+		"empty secondary":       "secondaries: {offsite: {password_file: /p}}",
+		"relative secondary":    "secondaries: {offsite: {repository: copies}}",
 		"unknown command":       "healthchecks: {backup: 'https://hc.example.org/ping/x'}",
 		"wrong command check":   "healthchecks: {consolidate: hc.example.org/ping/x}",
 	}
@@ -221,5 +225,47 @@ func TestSize(t *testing.T) {
 		if !errors.Is(err, errSize) {
 			t.Errorf("%q gave %d, %v, want errSize", text, got, err)
 		}
+	}
+}
+
+func TestSecondary(t *testing.T) {
+	t.Parallel()
+
+	const main = "/usr/bin/restic"
+
+	var got Config
+
+	err := got.decode([]byte(`
+restic: {command: ` + main + `, repository: /main, password_file: /p, upload_limit: 1MiB, environment: {A: "1", B: "1"}}
+secondaries:
+  usb: {repository: /usb}
+  offsite: {repository: 'rest:https://backup.example.org/', password_command: pass, upload_limit: 2MiB,
+    environment: {B: "2"}}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cases := map[string]Restic{
+		"usb": {
+			Environment: map[string]string{"A": "1", "B": "1"}, Command: main, Repository: "/usb",
+			PasswordFile: "/p", PasswordCommand: "", UploadLimit: 1 << 20, DownloadLimit: 0,
+		},
+		"offsite": {
+			Environment: map[string]string{"A": "1", "B": "2"}, Command: main,
+			Repository: "rest:https://backup.example.org/", PasswordFile: "", PasswordCommand: "pass",
+			UploadLimit: 2 << 20, DownloadLimit: 0,
+		},
+	}
+
+	for name, want := range cases {
+		secondary, found := got.Secondary(name)
+		if !found || !reflect.DeepEqual(secondary, want) {
+			t.Errorf("%s = %+v, want %+v", name, secondary, want)
+		}
+	}
+
+	if _, found := got.Secondary("other"); found {
+		t.Error("it found a repository that is not configured")
 	}
 }

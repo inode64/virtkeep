@@ -27,6 +27,7 @@ var (
 // that has access to it can do it.
 func consolidateCommand(ctx context.Context, arguments []string, stdout, stderr io.Writer) error {
 	values := newSettings(config.Consolidate, stderr)
+	values.addSecondary()
 	simulate := values.flags.Bool("dry-run", false, "show what would be deleted, without deleting it")
 	prune := values.flags.Bool("prune", true, "free the space of the deleted backups, which locks the repository")
 

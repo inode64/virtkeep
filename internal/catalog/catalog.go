@@ -180,6 +180,23 @@ type Status struct {
 	Incomplete int   `json:"incomplete"`
 }
 
+// Pending returns the points of a machine, the oldest first, that have to be copied to another repository. They are the
+// ones that are newer than everything that it has of the machine: the others were already there, and its own retention
+// deleted them.
+func Pending(points, copied []Point) []Point {
+	var newest time.Time
+
+	for _, point := range copied {
+		if point.UUID == points[0].UUID && point.Time.After(newest) {
+			newest = point.Time
+		}
+	}
+
+	return slices.DeleteFunc(slices.Clone(points), func(point Point) bool {
+		return !point.Complete || !point.Time.After(newest)
+	})
+}
+
 // Machines groups the points by machine. In each group the last point is the newest one, which has the current name.
 func Machines(points []Point) [][]Point {
 	var identifiers []string

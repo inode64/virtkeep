@@ -152,11 +152,33 @@ Con un repositorio de solo añadir, el hipervisor puede crear snapshots pero no 
 
 ## 8. Replicación
 
-- `restic copy` entre repositorios, solo de snapshots completos.
-- Lo pendiente se calcula comparando las etiquetas `run` de ambos repositorios. No hay cola.
-- Inicializar el secundario con los parámetros de troceado del primario; si no, no deduplican entre sí.
-- Con un primario remoto, copiar desde el hipervisor obliga a descargar los datos. Preferir ejecutar la copia junto al
+`virtkeep replicate` copia a los repositorios de `secondaries` lo que les falte, con `restic copy`. Se programa aparte de
+las copias y solo usa los repositorios:
+
+- Solo se copian snapshots completos, de uno en uno y empezando por el más antiguo de cada VM.
+- No hay cola ni estado: lo pendiente son las copias de la VM más recientes que la última que tiene el secundario. Las
+  anteriores que falten las borró su retención, y no se vuelven a copiar. Por eso, si una falla, las siguientes de esa
+  VM esperan a la próxima vez.
+- Un secundario que no responde no impide copiar a los demás, y se informa al terminar.
+- Lo que un secundario no define (contraseña, variables, límites) es como en el principal.
+
+El secundario se crea con los parámetros de troceado del principal; si no, no se podrá deduplicar entre lo que se copie
+y lo que se guarde directamente:
+
+```sh
+restic init --repo /mnt/usb/copias --from-repo rest:https://backup.example.org/web01/ --copy-chunker-params
+```
+
+`snapshots`, `status`, `browse`, `restore`, `verify` y `consolidate` admiten `-secondary NOMBRE` para trabajar con uno.
+La retención no se aplica allí hasta que se ejecuta `virtkeep consolidate -secondary NOMBRE`.
+
+Límites de `restic copy`:
+
+- Accede a los dos repositorios con las mismas variables: no pueden necesitar credenciales distintas del mismo tipo, como
+  dos cuentas de S3.
+- Con un principal remoto, copiar desde el hipervisor obliga a descargar los datos. Es mejor ejecutarlo junto al
   almacenamiento.
+- No conserva la referencia al snapshot padre, así que en el secundario todas las copias aparecen como `full`.
 
 ## 9. Consolidación y mantenimiento
 

@@ -20,6 +20,14 @@ restic:
   # download_limit: 50MiB
   command: restic
 
+# Repositories that receive a copy of the backups with "virtkeep replicate". The option -secondary of other commands
+# chooses one of them by its name. What they do not set is as in the main one. Empty by default.
+secondaries:
+  usb:
+    repository: /mnt/usb/virtkeep
+    # password_file: /etc/virtkeep/usb-password
+    # environment: {}
+
 libvirt:
   uri: qemu:///system
   # With the single daemon it is /run/libvirt/libvirt-sock.
@@ -84,8 +92,8 @@ retention:
   weekly: 4
   monthly: 6
 
-# Ping addresses of the checks of Healthchecks for the commands that are not about a single machine, consolidate and
-# verify, such as
+# Ping addresses of the checks of Healthchecks for the commands that are not about a single machine: consolidate,
+# verify and replicate, such as
 # consolidate: https://healthchecks.example.org/ping/00000000-0000-0000-0000-000000000000
 healthchecks: {}
 

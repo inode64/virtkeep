@@ -6,12 +6,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/inode64/virtkeep/internal/config"
 	"github.com/inode64/virtkeep/internal/hypervisor"
 	"github.com/inode64/virtkeep/internal/job"
+	"github.com/inode64/virtkeep/internal/restic"
 )
 
 type check struct {
@@ -40,9 +43,19 @@ func doctorCommand(ctx context.Context, arguments []string, stdout, stderr io.Wr
 		}},
 		{name: "libvirt", run: values.checkLibvirt},
 		{name: "restic", run: values.checkRestic},
-		{name: "repository", run: values.checkRepository},
+		{name: "repository", run: func(ctx context.Context) (string, error) {
+			return checkRepository(ctx, values.repository())
+		}},
 		{name: "fuse", run: checkFUSE},
 	}
+	for _, name := range slices.Sorted(maps.Keys(values.Secondaries)) {
+		checks = append(checks, check{name: "secondary " + name, run: func(ctx context.Context) (string, error) {
+			secondary, _ := values.Secondary(name)
+
+			return checkRepository(ctx, openRepository(secondary))
+		}})
+	}
+
 	for _, machine := range values.Machines {
 		checks = append(checks, check{name: "machine " + machine.Name, run: func(ctx context.Context) (string, error) {
 			return values.checkMachine(ctx, machine)
@@ -95,11 +108,11 @@ func (s *settings) checkRestic(ctx context.Context) (string, error) {
 	return version, nil
 }
 
-func (s *settings) checkRepository(ctx context.Context) (string, error) {
+func checkRepository(ctx context.Context, repository *restic.Repository) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, repositoryLimit)
 	defer cancel()
 
-	err := s.repository().Check(ctx)
+	err := repository.Check(ctx)
 	if err != nil {
 		return "", fmt.Errorf("open it: %w", err)
 	}

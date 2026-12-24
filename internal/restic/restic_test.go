@@ -21,6 +21,14 @@ const report = `{"message_type":"status","percent_done":0.5}
 func fake(t *testing.T, output, script string) (*restic.Repository, func() []string) {
 	t.Helper()
 
+	binary, arguments := fakeProgram(t, output, script)
+
+	return restic.New(binary, os.Environ()), arguments
+}
+
+func fakeProgram(t *testing.T, output, script string) (string, func() []string) {
+	t.Helper()
+
 	directory := t.TempDir()
 	binary := filepath.Join(directory, "restic")
 	files := map[string]string{
@@ -40,7 +48,7 @@ func fake(t *testing.T, output, script string) (*restic.Repository, func() []str
 		}
 	}
 
-	return restic.New(binary, os.Environ()), func() []string {
+	return binary, func() []string {
 		content, err := os.ReadFile(binary + ".arguments") //nolint:gosec // The path is inside the test directory.
 		if err != nil {
 			t.Fatal(err)
@@ -200,6 +208,43 @@ func TestChanged(t *testing.T) {
 
 	if got := arguments(); !slices.Equal(got, []string{"diff", "--json", "old:vm", "new:vm"}) {
 		t.Errorf("arguments = %q", got)
+	}
+}
+
+func TestFetch(t *testing.T) {
+	t.Parallel()
+
+	path, arguments := fakeProgram(t, "", "env | sort >\"$0.environment\"")
+
+	source := restic.New(path, []string{
+		"RESTIC_REPOSITORY=/main", "RESTIC_PASSWORD_FILE=/p", "RESTIC_KEY_HINT=k", "RESTIC_CACHE_DIR=/c",
+	})
+	target := restic.New(path, []string{"PATH=" + os.Getenv("PATH"), "RESTIC_REPOSITORY=/usb", "RESTIC_PASSWORD=x"})
+
+	err := target.Fetch(t.Context(), source, "id")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	environment, err := os.ReadFile(path + ".environment") //nolint:gosec // The path is inside the test directory.
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var variables []string
+
+	for line := range strings.Lines(string(environment)) {
+		if strings.HasPrefix(line, "RESTIC_") {
+			variables = append(variables, strings.TrimSpace(line))
+		}
+	}
+
+	want := []string{
+		"RESTIC_FROM_KEY_HINT=k", "RESTIC_FROM_PASSWORD_FILE=/p", "RESTIC_FROM_REPOSITORY=/main",
+		"RESTIC_PASSWORD=x", "RESTIC_REPOSITORY=/usb",
+	}
+	if got := arguments(); !slices.Equal(got, []string{"copy", "id"}) || !slices.Equal(variables, want) {
+		t.Errorf("it ran %q with %q, want %q", got, variables, want)
 	}
 }
 

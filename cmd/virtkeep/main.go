@@ -25,6 +25,7 @@ Commands:
   backup [MACHINE...]              make a full or an incremental backup of each machine
   consolidate [MACHINE...]         delete the backups that the retention does not keep, and free their space
   verify [MACHINE...]              look for errors in the repository and in the last backup of each machine
+  replicate [MACHINE...]           copy to the secondary repositories the backups that they do not have
   browse MACHINE DIRECTORY         show the files of the last backup of a machine, or of another one, until Ctrl+C
   restore SNAPSHOT DESTINATION     write a machine to a new directory, or one disk to a new image
   list                             show the machines of this host and which disks can be backed up
@@ -80,33 +81,30 @@ func dispatch(ctx context.Context, arguments []string, stdout, stderr io.Writer)
 	name, rest := arguments[0], arguments[1:]
 
 	switch name {
-	case "backup":
-		return backupCommand(ctx, rest, stdout, stderr)
-	case config.Consolidate:
-		return consolidateCommand(ctx, rest, stdout, stderr)
-	case config.Verify:
-		return verifyCommand(ctx, rest, stdout, stderr)
-	case "browse":
-		return browseCommand(ctx, rest, stderr)
-	case "restore":
-		return restoreCommand(ctx, rest, stdout, stderr)
-	case "list":
-		return listCommand(ctx, rest, stdout, stderr)
-	case "snapshots":
-		return snapshotsCommand(ctx, rest, stdout, stderr)
-	case "status":
-		return statusCommand(ctx, rest, stdout, stderr)
-	case "doctor":
-		return doctorCommand(ctx, rest, stdout, stderr)
-	case "mcp":
-		return mcpCommand(ctx, rest, stderr)
 	case "version":
 		return versionCommand(stdout)
 	case "help", "-h", "--help":
 		return printUsage(stdout, nil)
-	default:
+	}
+
+	command, found := map[string]func(context.Context, []string, io.Writer, io.Writer) error{
+		"backup":           backupCommand,
+		"browse":           browseCommand,
+		"doctor":           doctorCommand,
+		"list":             listCommand,
+		"mcp":              mcpCommand,
+		"restore":          restoreCommand,
+		"snapshots":        snapshotsCommand,
+		"status":           statusCommand,
+		config.Consolidate: consolidateCommand,
+		config.Replicate:   replicateCommand,
+		config.Verify:      verifyCommand,
+	}[name]
+	if !found {
 		return printUsage(stderr, fmt.Errorf("%w: unknown command %q", errUsage, name))
 	}
+
+	return command(ctx, rest, stdout, stderr)
 }
 
 func printUsage(output io.Writer, cause error) error {

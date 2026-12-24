@@ -152,7 +152,7 @@ No se guarda ninguno. Cada dato tiene un único origen:
 | Snapshot que le corresponde | Repositorio, por la etiqueta `run=<uuid>` |
 | Si un snapshot está completo | Resumen que Restic guarda en el propio snapshot (`RESTIC_DESIGN.md`, apartado 5) |
 | Fecha de cada región | `restic ls` del snapshot padre |
-| Qué falta por replicar | Etiquetas `run=` presentes en el primario y ausentes en el secundario |
+| Qué falta por replicar | Copias del primario más recientes que la última de esa VM en el secundario |
 | Historial y errores | Logs del sistema |
 
 Todas las líneas del log de una copia llevan el nombre de la VM (`domain`) y el UUID de ejecución (`run`), el mismo que

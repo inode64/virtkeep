@@ -204,3 +204,33 @@ func TestEverything(t *testing.T) {
 		t.Errorf("status = %+v\nwant %+v", got[1], want)
 	}
 }
+
+func TestPending(t *testing.T) {
+	t.Parallel()
+
+	points := samplePoints(t)
+	web, database := catalog.Select(points, webID), catalog.Select(points, databaseID)
+
+	cases := map[string]struct {
+		points, copied []catalog.Point
+		want           []string
+	}{
+		"nothing copied":       {web, nil, []string{"s1", "s3"}},
+		"another machine":      {database, web, []string{"s2"}},
+		"one is missing":       {web, web[:1], []string{"s3"}},
+		"deleted by retention": {web, web[1:2], nil},
+	}
+
+	for name, test := range cases {
+		pending := catalog.Pending(test.points, test.copied)
+
+		got := make([]string, 0, len(pending))
+		for _, point := range pending {
+			got = append(got, point.Snapshot)
+		}
+
+		if !slices.Equal(got, test.want) {
+			t.Errorf("%s: pending = %q, want %q", name, got, test.want)
+		}
+	}
+}

@@ -296,6 +296,25 @@ func (r *Repository) Verify(ctx context.Context, subset string) error {
 	return err
 }
 
+// Fetch copies a snapshot from another repository. Restic reaches both with the variables of this one, so the
+// credentials of their backends cannot be different.
+func (r *Repository) Fetch(ctx context.Context, source *Repository, snapshotID string) error {
+	command, stderr := r.command(ctx, "copy", snapshotID)
+
+	for _, variable := range source.environment {
+		name, value, _ := strings.Cut(variable, "=")
+
+		// Restic selects the source with these variables, which cannot be mixed with the ones of another source.
+		for _, prefix := range []string{"REPOSITORY", "PASSWORD", "KEY_HINT"} {
+			if strings.HasPrefix(name, "RESTIC_"+prefix) {
+				command.Env = append(command.Env, "RESTIC_FROM_"+strings.TrimPrefix(name, "RESTIC_")+"="+value)
+			}
+		}
+	}
+
+	return explain(command.Run(), stderr)
+}
+
 // Changed lists the files whose content is not the same in two snapshots. It does not read their content.
 func (r *Repository) Changed(ctx context.Context, older, newer string) ([]string, error) {
 	output, err := r.output(ctx, "diff", "--json", inside(older), inside(newer))
@@ -353,7 +372,7 @@ func (r *Repository) command(ctx context.Context, arguments ...string) (*exec.Cm
 
 	//nolint:gosec // The administrator chooses the binary, and no shell interprets the arguments.
 	command := exec.CommandContext(ctx, r.binary, slices.Concat(r.options, arguments)...)
-	command.Env = r.environment
+	command.Env = slices.Clone(r.environment)
 	command.Stderr = stderr
 	command.Cancel = func() error { return interrupt(command) }
 	command.WaitDelay = interruptGrace

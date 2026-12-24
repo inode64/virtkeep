@@ -35,6 +35,8 @@ type settings struct {
 	flags *flag.FlagSet
 	// file is the configuration file that was read, if there is one.
 	file string
+	// secondary replaces the main repository.
+	secondary string
 	// compare makes this backup read the whole machines.
 	compare bool
 }
@@ -43,7 +45,7 @@ func newSettings(command string, stderr io.Writer) *settings {
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	flags.SetOutput(stderr)
 
-	values := &settings{flags: flags, file: "", Config: defaults(), compare: false}
+	values := &settings{flags: flags, file: "", Config: defaults(), compare: false, secondary: ""}
 	flags.StringVar(&values.file, "config", "",
 		"configuration `file` (default "+defaultFile()+", if it exists)")
 	flags.StringVar(&values.Restic.Command, "restic", values.Restic.Command, "restic `command`")
@@ -69,7 +71,7 @@ func defaults() *config.Config {
 		Libvirt: config.Libvirt{
 			URI: uri, Socket: filepath.Join(runtime, "libvirt", "virtqemud-sock"), TPMDirectory: tpm,
 		},
-		Machines: nil, Notifiers: nil, Healthchecks: nil, Retention: retention.Policy{},
+		Machines: nil, Notifiers: nil, Healthchecks: nil, Secondaries: nil, Retention: retention.Policy{},
 		Backup: config.Backup{
 			Directory: state, RegionSize: config.Size(region.DefaultSize), ScratchReserve: defaultReserve,
 			Timeout: defaultTimeout, MaxAge: defaultMaxAge, Freeze: job.FreezeTry,
@@ -103,6 +105,10 @@ func (s *settings) addLibvirt() {
 	s.flags.StringVar(&s.Libvirt.URI, "connect", s.Libvirt.URI, "libvirt connection `URI`")
 	s.flags.StringVar(&s.Libvirt.TPMDirectory, "tpm-directory", s.Libvirt.TPMDirectory,
 		"`directory` where libvirt keeps the state of the emulated TPMs")
+}
+
+func (s *settings) addSecondary() {
+	s.flags.StringVar(&s.secondary, "secondary", "", "use the secondary repository with this `name`")
 }
 
 func (s *settings) addBackup() {
@@ -152,6 +158,17 @@ func (s *settings) parse(arguments []string) error {
 		return fmt.Errorf("%w: %w", errUsage, err)
 	}
 
+	if s.secondary == "" {
+		return nil
+	}
+
+	secondary, found := s.Secondary(s.secondary)
+	if !found {
+		return fmt.Errorf("%w: the configuration has no secondary repository called %q", errUsage, s.secondary)
+	}
+
+	s.Restic = secondary
+
 	return nil
 }
 
@@ -195,9 +212,11 @@ func (s *settings) needArguments(count int) error {
 	return nil
 }
 
-func (s *settings) repository() *restic.Repository {
-	repository := restic.New(s.Restic.Command, s.Restic.Environ(os.Environ()))
-	repository.Limit(uint64(s.Restic.UploadLimit), uint64(s.Restic.DownloadLimit))
+func (s *settings) repository() *restic.Repository { return openRepository(s.Restic) }
+
+func openRepository(values config.Restic) *restic.Repository {
+	repository := restic.New(values.Command, values.Environ(os.Environ()))
+	repository.Limit(uint64(values.UploadLimit), uint64(values.DownloadLimit))
 
 	return repository
 }

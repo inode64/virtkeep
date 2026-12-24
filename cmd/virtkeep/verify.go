@@ -19,6 +19,7 @@ import (
 // has access to it can do it.
 func verifyCommand(ctx context.Context, arguments []string, stdout, stderr io.Writer) error {
 	values := newSettings(config.Verify, stderr)
+	values.addSecondary()
 	subset := values.flags.String("read", "",
 		"also read this `part` of the data of the repository, such as 5%, 10G or 1/7, which takes longer")
 	restore := values.flags.Bool("restore", false,

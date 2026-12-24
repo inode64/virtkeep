@@ -197,6 +197,7 @@ func (s *settings) connect() (*hypervisor.Client, error) {
 
 func restoreCommand(ctx context.Context, arguments []string, stdout, stderr io.Writer) error {
 	values := newSettings("restore", stderr)
+	values.addSecondary()
 	values.addLibvirt()
 	disk := values.flags.String("disk", "", "restore only the disk with this `name`, to a new image")
 	format := values.flags.String("format", "",

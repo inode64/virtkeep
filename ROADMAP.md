@@ -48,7 +48,7 @@ webhook), la definición de la VM restaurada con las rutas nuevas y MCP, solo co
 - ✔ VM apagadas.
 - ✔ Contraste periódico.
 - ✔ `check` programado y `virtkeep verify -restore`.
-- Repositorios secundarios.
+- ✔ Repositorios secundarios.
 
 **Salida:** un mes de uso real sin intervención manual y prueba con un secundario desconectado.
 

@@ -21,7 +21,7 @@ const (
 )
 
 // mcpCommand answers the questions of an assistant through the standard input and output. It cannot change anything.
-func mcpCommand(ctx context.Context, arguments []string, stderr io.Writer) error {
+func mcpCommand(ctx context.Context, arguments []string, _, stderr io.Writer) error {
 	values := newSettings("mcp", stderr)
 	values.addLibvirt()
 

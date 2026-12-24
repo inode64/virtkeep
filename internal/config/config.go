@@ -2,6 +2,7 @@
 package config
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -44,10 +45,12 @@ type Config struct {
 	Healthchecks map[string]string `yaml:"healthchecks"`
 	// Notifiers are the channels that receive the warnings, by name.
 	Notifiers map[string]notify.Channel `yaml:"notifiers"`
-	Restic    Restic                    `yaml:"restic"`
-	Libvirt   Libvirt                   `yaml:"libvirt"`
-	Machines  []Machine                 `yaml:"machines"`
-	Backup    Backup                    `yaml:"backup"`
+	// Secondaries are the repositories that receive a copy of the backups, by name. See Secondary.
+	Secondaries map[string]Restic `yaml:"secondaries"`
+	Restic      Restic            `yaml:"restic"`
+	Libvirt     Libvirt           `yaml:"libvirt"`
+	Machines    []Machine         `yaml:"machines"`
+	Backup      Backup            `yaml:"backup"`
 	// Retention is the general one. Nothing is deleted without it.
 	Retention retention.Policy `yaml:"retention"`
 }
@@ -157,6 +160,32 @@ func (c *Config) Configured(name string) bool {
 	return slices.ContainsFunc(c.Machines, func(machine Machine) bool { return machine.Name == name })
 }
 
+// Secondary returns the settings of a secondary repository. What it does not set is as in the main one.
+func (c *Config) Secondary(name string) (Restic, bool) {
+	secondary, found := c.Secondaries[name]
+	if !found {
+		return Restic{}, false
+	}
+
+	environment := maps.Clone(c.Restic.Environment)
+	if environment == nil {
+		environment = make(map[string]string, len(secondary.Environment))
+	}
+
+	maps.Copy(environment, secondary.Environment)
+
+	secondary.Environment = environment
+	secondary.Command = cmp.Or(secondary.Command, c.Restic.Command)
+	secondary.UploadLimit = cmp.Or(secondary.UploadLimit, c.Restic.UploadLimit)
+	secondary.DownloadLimit = cmp.Or(secondary.DownloadLimit, c.Restic.DownloadLimit)
+
+	if secondary.PasswordFile == "" && secondary.PasswordCommand == "" {
+		secondary.PasswordFile, secondary.PasswordCommand = c.Restic.PasswordFile, c.Restic.PasswordCommand
+	}
+
+	return secondary, true
+}
+
 func read(file *os.File) ([]byte, error) {
 	information, err := file.Stat()
 	if err != nil {
@@ -183,8 +212,26 @@ func (c *Config) decode(data []byte) error {
 
 	return errors.Join(
 		c.validatePaths(), c.Restic.validate(), validateMachines(c.Machines), validateNotifiers(c.Notifiers),
-		validateChecks(c.Healthchecks), c.validateRetention(),
+		validateChecks(c.Healthchecks), c.validateRetention(), c.validateSecondaries(),
 	)
+}
+
+func (c *Config) validateSecondaries() error {
+	var failures []error
+
+	for _, name := range slices.Sorted(maps.Keys(c.Secondaries)) {
+		err := c.Secondaries[name].validate()
+
+		if name == "" || c.Secondaries[name].Repository == "" {
+			err = errors.Join(err, fmt.Errorf("%w: it needs a name and a repository", errInvalid))
+		}
+
+		if err != nil {
+			failures = append(failures, fmt.Errorf("secondary %q: %w", name, err))
+		}
+	}
+
+	return errors.Join(failures...)
 }
 
 func (c *Config) validateRetention() error {
@@ -200,11 +247,12 @@ func (c *Config) validateRetention() error {
 const (
 	Consolidate = "consolidate"
 	Verify      = "verify"
+	Replicate   = "replicate"
 )
 
 func validateChecks(checks map[string]string) error {
 	for command, address := range checks {
-		if command != Consolidate && command != Verify {
+		if !slices.Contains([]string{Consolidate, Verify, Replicate}, command) {
 			return fmt.Errorf("%w: healthchecks has an unknown command, %s", errInvalid, command)
 		}
 
@@ -233,26 +281,26 @@ func validateNotifiers(channels map[string]notify.Channel) error {
 // validatePaths rejects relative paths, because the working directory depends on who starts the program.
 func (c *Config) validatePaths() error {
 	paths := []struct{ key, value string }{
-		{"restic.password_file", c.Restic.PasswordFile},
 		{"libvirt.socket", c.Libvirt.Socket},
 		{"libvirt.tpm_directory", c.Libvirt.TPMDirectory},
 		{"backup.directory", c.Backup.Directory},
 	}
 
-	// Remote repositories have a prefix, such as rest: or sftp:.
-	if !strings.Contains(c.Restic.Repository, ":") {
-		paths = append(paths, struct{ key, value string }{"restic.repository", c.Restic.Repository})
-	}
-
-	var failures []error
+	failures := make([]error, 0, len(paths))
 
 	for _, path := range paths {
-		if path.value != "" && !filepath.IsAbs(path.value) {
-			failures = append(failures, fmt.Errorf("%w: %s must be an absolute path", errInvalid, path.key))
-		}
+		failures = append(failures, requireAbsolute(path.key, path.value))
 	}
 
 	return errors.Join(failures...)
+}
+
+func requireAbsolute(key, path string) error {
+	if path != "" && !filepath.IsAbs(path) {
+		return fmt.Errorf("%w: %s must be an absolute path", errInvalid, key)
+	}
+
+	return nil
 }
 
 // Environ adds the settings to the environment of restic. They win over the variables that already exist, because a
@@ -281,17 +329,30 @@ func (r Restic) Environ(base []string) []string {
 
 func (r Restic) validate() error {
 	if r.PasswordFile != "" && r.PasswordCommand != "" {
-		return fmt.Errorf("%w: restic.password_file and restic.password_command are exclusive", errInvalid)
+		return fmt.Errorf("%w: password_file and password_command are exclusive", errInvalid)
+	}
+
+	err := requireAbsolute("password_file", r.PasswordFile)
+	if err != nil {
+		return err
+	}
+
+	// Remote repositories have a prefix, such as rest: or sftp:.
+	if !strings.Contains(r.Repository, ":") {
+		err = requireAbsolute("the path of the repository", r.Repository)
+		if err != nil {
+			return err
+		}
 	}
 
 	for name := range r.Environment {
 		if name == "" || strings.Contains(name, "=") {
 			// The name is not shown: in this mistake it contains the value, which can be a password.
-			return fmt.Errorf("%w: restic.environment must be written as NAME: value, without =", errInvalid)
+			return fmt.Errorf("%w: the environment must be written as NAME: value, without =", errInvalid)
 		}
 
 		if strings.HasPrefix(name, repositoryVariable) || strings.HasPrefix(name, passwordVariable) {
-			return fmt.Errorf("%w: restic.environment cannot set %s, which has its own setting", errInvalid, name)
+			return fmt.Errorf("%w: the environment cannot set %s, which has its own setting", errInvalid, name)
 		}
 	}
 
