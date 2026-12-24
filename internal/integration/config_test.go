@@ -14,6 +14,8 @@ import (
 	"github.com/inode64/virtkeep/internal/restic"
 )
 
+const configFlag = "-config"
+
 // configuredLab runs the program with a file that selects another repository than the environment.
 type configuredLab struct {
 	*lab
@@ -57,7 +59,7 @@ machines:
 func (l *configuredLab) backUp(kind string) string {
 	l.t.Helper()
 
-	output, err := l.process(l.binary, "backup", "-config", l.file).Output()
+	output, err := l.process(l.binary, "backup", configFlag, l.file).Output()
 	if err == nil {
 		l.t.Error("a machine that does not exist was not reported")
 	}

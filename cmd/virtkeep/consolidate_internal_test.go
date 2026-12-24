@@ -84,6 +84,10 @@ func TestConsolidate(t *testing.T) {
 	t.Parallel()
 
 	testMaintenance(t, map[string]maintenanceCase{
+		"already replicated": {
+			configuration: keepOne + "\nsecondaries: {daily: {repository: /copy}}", arguments: nil, code: 0,
+			calls: "unlock\n" + list + list + "forget s3 s1 s4\nprune\n", output: "pending=0",
+		},
 		"every machine": {
 			configuration: keepOne, arguments: nil, code: 0,
 			calls: "unlock\n" + list + "forget s3 s1 s4\nprune\n", output: "s3",

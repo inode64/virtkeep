@@ -23,6 +23,7 @@ restic:
 # Repositories that receive a copy of the backups with "virtkeep replicate". The option -secondary of other commands
 # chooses one of them by its name. What they do not set is as in the main one, and "upload_limit: 0" removes its limit.
 # Empty by default.
+# Consolidation of the primary keeps pending copies and needs to reach every secondary.
 secondaries:
   usb:
     repository: /mnt/usb/virtkeep

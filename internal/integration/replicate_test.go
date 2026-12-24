@@ -91,7 +91,7 @@ secondaries:
 func (l *configuredLab) onCopy(name string, arguments ...string) string {
 	l.t.Helper()
 
-	return l.command(l.binary, slices.Concat([]string{name, "-config", l.file, "-secondary", copyName}, arguments)...)
+	return l.command(l.binary, slices.Concat([]string{name, configFlag, l.file, "-secondary", copyName}, arguments)...)
 }
 
 // replicate checks which backups are copied, and that only the repository that does not exist fails.
@@ -100,7 +100,7 @@ func (l *configuredLab) replicate(want ...string) {
 
 	var diagnostics strings.Builder
 
-	process := l.process(l.binary, "replicate", "-config", l.file)
+	process := l.process(l.binary, "replicate", configFlag, l.file)
 	process.Stderr = &diagnostics
 
 	output, err := process.Output()
@@ -117,5 +117,42 @@ func (l *configuredLab) replicate(want ...string) {
 		if !strings.Contains(string(output), snapshot) {
 			l.t.Errorf("it did not copy %s:\n%s", snapshot, output)
 		}
+	}
+}
+
+func TestConsolidateBeforeReplication(t *testing.T) {
+	t.Parallel()
+
+	machine := newConfiguredLab(t)
+	machine.addSecondaries()
+	first := machine.backUp(kindFull)
+	second := machine.backUp(kindIncremental)
+	arguments := []string{"consolidate", configFlag, machine.file, "-prune=false"}
+
+	output, err := machine.process(machine.binary, arguments...).CombinedOutput()
+	if err == nil || !strings.Contains(string(output), "secondary gone") {
+		t.Fatalf("consolidation with an unavailable secondary: %v\n%s", err, output)
+	}
+
+	// One secondary has both backups, the other is now reachable but still empty.
+	machine.replicate(first, second)
+	machine.command("restic", "init", "-q", "--repo", filepath.Join(machine.directory, "gone"),
+		"--password-file", machine.password)
+
+	for _, extra := range [][]string{{"-dry-run"}, nil} {
+		deleted := machine.command(machine.binary, slices.Concat(arguments, extra)...)
+		if strings.Contains(deleted, first) {
+			t.Fatalf("a pending snapshot would be deleted:\n%s", deleted)
+		}
+	}
+
+	copied := machine.command(machine.binary, "replicate", configFlag, machine.file)
+	if !strings.Contains(copied, first) || !strings.Contains(copied, second) {
+		t.Fatalf("replicated:\n%s", copied)
+	}
+
+	deleted := machine.command(machine.binary, arguments...)
+	if !strings.Contains(deleted, first) || strings.Contains(deleted, second) {
+		t.Errorf("after replication, deleted:\n%s", deleted)
 	}
 }

@@ -105,7 +105,9 @@ virtkeep restore -disk vda -disk vdb 1a2b3c4d /srv/discos   # varios, en un dire
 
 `restore` recibe el identificador de una copia, que muestra `snapshots`, y nunca sobrescribe nada.
 Para usar `consolidate` añade una política de retención. Para `replicate` configura los
-[repositorios secundarios](RESTIC_DESIGN.md#8-replicación).
+[repositorios secundarios](RESTIC_DESIGN.md#8-replicación). En el principal, `consolidate` conserva también las
+copias pendientes de envío a cualquiera de ellos. Si no puede consultar un secundario, falla antes de borrar.
+Programa la replicación antes de consolidar y vigila el espacio si algún destino se desconecta.
 
 `list`, `snapshots` y `status` admiten `-json`. Solo necesitan libvirt `doctor`, `backup`, `list`, `restore -define` y
 la consulta `list_machines` de MCP. Las VM de la configuración son las del propio hipervisor:

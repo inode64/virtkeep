@@ -105,6 +105,11 @@ func (s *settings) excess(
 		return nil, err
 	}
 
+	pending, err := s.pending(ctx, groups)
+	if err != nil {
+		return nil, err
+	}
+
 	var excess []catalog.Point
 
 	for _, group := range groups {
@@ -127,13 +132,42 @@ func (s *settings) excess(
 
 		//nolint:gosmopolitan // The days of the retention are the ones of the administrator.
 		unwanted := policy.Excess(group, time.Local)
+		candidates := len(unwanted)
+		unwanted = slices.DeleteFunc(unwanted, func(point catalog.Point) bool {
+			return pending[point.Snapshot]
+		})
 		excess = append(excess, unwanted...)
 
 		logger.InfoContext(ctx, "applying the retention", "domain", current.Machine, "uuid", current.UUID,
-			"kept", len(group)-len(unwanted), "deleted", len(unwanted))
+			"kept", len(group)-len(unwanted), "deleted", len(unwanted), "pending", candidates-len(unwanted))
 	}
 
 	return excess, nil
+}
+
+// pending protects the same points that replicate would copy. A secondary can have a shorter retention.
+func (s *settings) pending(ctx context.Context, groups [][]catalog.Point) (map[string]bool, error) {
+	pending := make(map[string]bool)
+	if s.secondary != "" {
+		return pending, nil
+	}
+
+	for _, name := range s.SecondaryNames() {
+		values, _ := s.Secondary(name)
+
+		copied, err := catalog.Points(ctx, openShared(values))
+		if err != nil {
+			return nil, fmt.Errorf("check pending backups for secondary %s: %w", name, err)
+		}
+
+		for _, group := range groups {
+			for _, point := range catalog.Pending(group, copied) {
+				pending[point.Snapshot] = true
+			}
+		}
+	}
+
+	return pending, nil
 }
 
 // selected returns the backups of each machine in the arguments, of each configured machine of this host or, without
