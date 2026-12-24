@@ -14,6 +14,7 @@ import (
 	"github.com/inode64/virtkeep/internal/catalog"
 	"github.com/inode64/virtkeep/internal/config"
 	"github.com/inode64/virtkeep/internal/restic"
+	"github.com/inode64/virtkeep/internal/retention"
 )
 
 var (
@@ -115,17 +116,11 @@ func (s *settings) excess(
 	for _, group := range groups {
 		current := group.latest()
 
-		policy := s.Retention
-		if group.local != "" {
-			if own := s.Machine(group.local).Retention; own != nil {
-				policy = *own
+		policy, own := s.retentionOf(group.local)
+		if own && policy.IsZero() {
+			logger.InfoContext(ctx, "keeping every backup", "domain", group.name, "uuid", current.UUID)
 
-				if policy.IsZero() {
-					logger.InfoContext(ctx, "keeping every backup", "domain", group.name, "uuid", current.UUID)
-
-					continue
-				}
-			}
+			continue
 		}
 
 		if policy.IsZero() {
@@ -145,6 +140,15 @@ func (s *settings) excess(
 	}
 
 	return excess, nil
+}
+
+// retentionOf returns the policy of a machine, and whether it is its own one instead of the general one.
+func (s *settings) retentionOf(local string) (retention.Policy, bool) {
+	if own := s.Machine(local).Retention; own != nil {
+		return *own, true
+	}
+
+	return s.Retention, false
 }
 
 // pending protects the same points that replicate would copy. A secondary can have a shorter retention.
@@ -221,17 +225,9 @@ func (s *settings) selected(ctx context.Context, repository catalog.Repository) 
 func selectMachines(
 	histories [][]catalog.Point, expected []catalog.Expected, host string, arguments []string,
 ) ([]machineBackups, error) {
-	names := make(map[string]string, len(expected))
-	for _, machine := range expected {
-		if machine.UUID == "" {
-			continue
-		}
-
-		if other := names[machine.UUID]; other != "" {
-			return nil, fmt.Errorf("%w: %s and %s both refer to %s", errSameName, other, machine.Name, machine.UUID)
-		}
-
-		names[machine.UUID] = machine.Name
+	names, err := localNames(expected)
+	if err != nil {
+		return nil, err
 	}
 
 	var groups []machineBackups
@@ -257,6 +253,25 @@ func selectMachines(
 	}
 
 	return groups, nil
+}
+
+// localNames returns the name of each configured machine by its UUID.
+func localNames(expected []catalog.Expected) (map[string]string, error) {
+	names := make(map[string]string, len(expected))
+
+	for _, machine := range expected {
+		if machine.UUID == "" {
+			continue
+		}
+
+		if other := names[machine.UUID]; other != "" {
+			return nil, fmt.Errorf("%w: %s and %s both refer to %s", errSameName, other, machine.Name, machine.UUID)
+		}
+
+		names[machine.UUID] = machine.Name
+	}
+
+	return names, nil
 }
 
 // requireNames demands one machine for each name. Several hosts can use the same repository and have different
