@@ -97,7 +97,7 @@ func TestKilledLibvirt(t *testing.T) {
 		t.Logf("the old connection reported: %v", err)
 	}
 
-	machine.connect()
+	machine.client = machine.dial()
 	machine.write("vda", 3*regionSize, block, 3)
 	requireIncremental(machine, machine.backup(), 2)
 }

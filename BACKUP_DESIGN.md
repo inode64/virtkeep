@@ -176,6 +176,8 @@ Las marcadas con ✔ están en `internal/integration` y se ejecutan con `make te
 - Descartes durante la captura.
 - ✔ Dos discos escritos a la vez: ambos deben quedar en el mismo instante.
 - ✔ Matar virtkeep a lo largo de todo el flujo, con `SIGKILL` y con `SIGTERM`.
+- ✔ Matar virtkeep dos veces mientras libvirt inicia el backup: libvirt completa las llamadas de un programa que ya no
+  existe, así que hay un job activo y otro esperando. La copia siguiente cierra los dos antes de congelar al invitado.
 - ✔ Restic falla antes de guardar, guarda un snapshot parcial, o guarda bien y virtkeep muere antes de borrar el
   checkpoint anterior.
 - ✔ Todas las filas de la tabla del apartado 6.

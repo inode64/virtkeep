@@ -130,7 +130,8 @@ func newLabWith(t *testing.T, options parts) *lab {
 	machine.command("virsh", "define", definition)
 	machine.command("virsh", "start", machine.name)
 	machine.command("restic", "init", "-q")
-	machine.connect()
+	machine.client = machine.dial()
+
 	t.Cleanup(func() { check(t, machine.client.Close()) })
 
 	machine.repository = restic.New("restic", machine.environment)
@@ -154,7 +155,7 @@ func (l *lab) useSystem() {
 	check(l.t, os.Chmod(l.directory, 0o711))
 }
 
-func (l *lab) connect() {
+func (l *lab) dial() *hypervisor.Client {
 	l.t.Helper()
 
 	uri, tpmDirectory := "qemu:///session", filepath.Join(l.directory, "config", "libvirt", "qemu", "swtpm")
@@ -165,7 +166,7 @@ func (l *lab) connect() {
 	client, err := hypervisor.Connect(filepath.Join(l.runtime, "virtqemud-sock"), uri, tpmDirectory)
 	check(l.t, err)
 
-	l.client = client
+	return client
 }
 
 func (l *lab) image(disk string) string { return filepath.Join(l.directory, disk+".qcow2") }

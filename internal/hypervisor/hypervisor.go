@@ -207,6 +207,27 @@ func (c *Client) ActiveBackup(ctx context.Context, domain Domain) (string, error
 	return parseBackupSocket(description)
 }
 
+// Busy reports whether a long operation is running on the domain. It can be a backup that is still starting, which
+// ActiveBackup does not see.
+func (c *Client) Busy(ctx context.Context, domain Domain) (bool, error) {
+	err := c.ready(ctx)
+	if err != nil {
+		return false, err
+	}
+
+	kind, _, _, _, _, _, _, _, _, _, _, _, err := c.connection.DomainGetJobInfo(domain.handle) //nolint:dogsled // API.
+	if hasCode(err, libvirt.ErrInternalError) {
+		// This is the answer while the backup is starting: "backup job data missing".
+		return true, nil
+	}
+
+	if err != nil {
+		return false, fmt.Errorf("get the running operation of %s: %w", domain.Name, err)
+	}
+
+	return libvirt.DomainJobType(kind) != libvirt.DomainJobNone, nil
+}
+
 // EndBackup stops the export and removes the scratch files. The checkpoint is kept.
 func (c *Client) EndBackup(ctx context.Context, domain Domain) error {
 	err := c.ready(ctx)

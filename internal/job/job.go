@@ -17,8 +17,14 @@ import (
 
 var (
 	errForeignBackup = errors.New("another program is backing up the domain")
+	errOccupied      = errors.New("another operation is running on the domain")
 	errNoParent      = errors.New("no checkpoint has a usable snapshot")
 	errLayoutChanged = errors.New("a disk changed its size since the parent snapshot")
+)
+
+const (
+	settleLimit = 2 * time.Minute
+	settlePause = 200 * time.Millisecond
 )
 
 // Hypervisor controls the domain. The implementation is in the hypervisor package.
@@ -26,6 +32,7 @@ type Hypervisor interface {
 	Domain(ctx context.Context, name string, exclude ...string) (hypervisor.Domain, error)
 	ActiveBackup(ctx context.Context, domain hypervisor.Domain) (string, error)
 	BeginBackup(ctx context.Context, domain hypervisor.Domain, request hypervisor.BackupRequest) error
+	Busy(ctx context.Context, domain hypervisor.Domain) (bool, error)
 	EndBackup(ctx context.Context, domain hypervisor.Domain) error
 	Freeze(ctx context.Context, domain hypervisor.Domain) (int, error)
 	Thaw(ctx context.Context, domain hypervisor.Domain) (int, error)
@@ -101,7 +108,7 @@ func (b *Backup) execute(ctx context.Context, request Request) (Result, error) {
 		b.Logger.InfoContext(ctx, "some parts are not backed up", "parts", domain.Omitted)
 	}
 
-	err = b.endInterrupted(ctx, domain, space)
+	err = b.settle(ctx, domain, space)
 	if err != nil {
 		return Result{}, err
 	}
@@ -136,28 +143,57 @@ func needsFull(err error) bool {
 		errors.Is(err, errLayoutChanged)
 }
 
-// endInterrupted stops the backup job that a killed run left behind.
-func (b *Backup) endInterrupted(ctx context.Context, domain hypervisor.Domain, space *workspace) error {
+// settle ends the backup jobs that killed runs left behind and waits until the domain is idle. Libvirt completes the
+// calls of a program that no longer exists: it can still be starting a job, or have another one waiting for its turn.
+func (b *Backup) settle(ctx context.Context, domain hypervisor.Domain, space *workspace) error {
+	ctx, cancel := context.WithTimeoutCause(ctx, settleLimit, errOccupied)
+	defer cancel()
+
+	for {
+		ended, err := b.endInterrupted(ctx, domain, space)
+		if err != nil {
+			return err
+		}
+
+		busy, err := b.Hypervisor.Busy(ctx, domain)
+		if err != nil {
+			return fmt.Errorf("look for another operation: %w", err)
+		}
+
+		if !ended && !busy {
+			return nil
+		}
+
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("wait for %s: %w", domain.Name, context.Cause(ctx))
+		case <-time.After(settlePause):
+		}
+	}
+}
+
+// endInterrupted reports whether there was a job to end.
+func (b *Backup) endInterrupted(ctx context.Context, domain hypervisor.Domain, space *workspace) (bool, error) {
 	socket, err := b.Hypervisor.ActiveBackup(ctx, domain)
 	if err != nil {
-		return fmt.Errorf("look for a running backup: %w", err)
+		return false, fmt.Errorf("look for a running backup: %w", err)
 	}
 
 	switch socket {
 	case "":
-		return nil
+		return false, nil
 	case space.socket():
 		b.Logger.WarnContext(ctx, "ending the backup job of an interrupted run")
 	default:
-		return fmt.Errorf("%w: %s", errForeignBackup, domain.Name)
+		return false, fmt.Errorf("%w: %s", errForeignBackup, domain.Name)
 	}
 
 	err = b.Hypervisor.EndBackup(ctx, domain)
 	if err != nil {
-		return fmt.Errorf("end the interrupted backup: %w", err)
+		return false, fmt.Errorf("end the interrupted backup: %w", err)
 	}
 
-	return nil
+	return true, nil
 }
 
 // attempt makes one backup. If it fails, the changes recorded by the previous checkpoint are preserved.

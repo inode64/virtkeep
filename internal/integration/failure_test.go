@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/inode64/virtkeep/internal/hypervisor"
@@ -133,6 +134,7 @@ func TestKilledBeforeConfirming(t *testing.T) {
 	requireIncremental(machine, backup, 1)
 }
 
+// TestKilledDuringTheCapture leaves a job running and another one that libvirt starts as soon as the first one ends.
 func TestKilledDuringTheCapture(t *testing.T) {
 	t.Parallel()
 
@@ -142,10 +144,24 @@ func TestKilledDuringTheCapture(t *testing.T) {
 	check(t, err)
 
 	work := filepath.Join(backup.Directory, domain.UUID.String())
-	check(t, machine.client.BeginBackup(t.Context(), domain, hypervisor.BackupRequest{
+	order := hypervisor.BackupRequest{
 		Socket: work + "/nbd/nbd.sock", ScratchDirectory: work + "/scratch",
 		Checkpoint: hypervisor.CheckpointPrefix + "interrupted", Incremental: machine.checkpoints()[0],
-	}))
+	}
+	check(t, machine.client.BeginBackup(t.Context(), domain, order))
+
+	var waiting sync.WaitGroup
+
+	other := machine.dial()
+	order.Checkpoint += "-again"
+
+	waiting.Go(func() {
+		beginErr := other.BeginBackup(t.Context(), domain, order)
+		if beginErr != nil {
+			t.Errorf("the second job did not wait for the first one: %v", beginErr)
+		}
+	})
+	defer waiting.Wait()
 
 	machine.write("vda", 2*regionSize, block, 3)
 	requireIncremental(machine, backup, 2)
