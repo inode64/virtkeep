@@ -26,8 +26,8 @@ func (b *Backup) Preview(ctx context.Context, domain hypervisor.Domain, compare 
 		return Forecast{Full: true, Reason: "no disk records changes"}, nil
 	case base == nil:
 		return Forecast{Full: true, Reason: err.Error()}, nil
-	case base.replaced != "":
-		return Forecast{Full: true, Reason: "cannot confirm image identity for " + base.replaced}, nil
+	case base.fullReason != "":
+		return Forecast{Full: true, Reason: base.fullReason}, nil
 	}
 
 	for _, disk := range base.manifest.Disks {

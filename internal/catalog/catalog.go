@@ -96,7 +96,7 @@ func Points(ctx context.Context, repository Repository) ([]Point, error) {
 	slices.SortStableFunc(points, func(a, b Point) int { return a.Time.Compare(b.Time) })
 
 	now := time.Now()
-	future := slices.IndexFunc(points, func(point Point) bool { return isFuture(point.Time, now) })
+	future := slices.IndexFunc(points, func(point Point) bool { return IsFuture(point.Time, now) })
 
 	if future >= 0 {
 		points = slices.Concat(points[future:], points[:future])
@@ -105,7 +105,8 @@ func Points(ctx context.Context, repository Repository) ([]Point, error) {
 	return points, nil
 }
 
-func isFuture(moment, now time.Time) bool { return moment.After(now.Add(clockError)) }
+// IsFuture reports whether the catalog treats a timestamp as unreliable because of clock skew.
+func IsFuture(moment, now time.Time) bool { return moment.After(now.Add(clockError)) }
 
 // Matches reports whether the machine had this name or UUID when the backup was made.
 func (p Point) Matches(name string) bool {
@@ -219,7 +220,7 @@ func Pending(points, copied []Point) []Point {
 	runs := make(map[string]struct{})
 
 	for _, point := range copied {
-		if point.UUID != points[0].UUID || !point.Complete || point.Run == "" || isFuture(point.Time, now) {
+		if point.UUID != points[0].UUID || !point.Complete || point.Run == "" || IsFuture(point.Time, now) {
 			continue
 		}
 
@@ -232,7 +233,7 @@ func Pending(points, copied []Point) []Point {
 	return slices.DeleteFunc(slices.Clone(points), func(point Point) bool {
 		_, present := runs[point.Run]
 
-		return present || !point.Complete || point.Time.Before(newest) || isFuture(point.Time, now)
+		return present || !point.Complete || point.Time.Before(newest) || IsFuture(point.Time, now)
 	})
 }
 
@@ -319,7 +320,7 @@ func summarize(points []Point, machine Expected, now time.Time) Status {
 	status.AgeSeconds = int64(age / time.Second)
 	status.State = StateRecent
 
-	if age > machine.MaxAge || isFuture(status.Last, now) {
+	if age > machine.MaxAge || IsFuture(status.Last, now) {
 		status.State = StateLate
 	}
 

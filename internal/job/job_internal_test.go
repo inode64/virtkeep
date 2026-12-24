@@ -319,9 +319,9 @@ func TestPlanReusesOnlyStoredCleanRegions(t *testing.T) {
 	stored, created := time.Unix(100, 0), time.Unix(200, 0)
 	layout := region.Layout{DiskSize: testSize, RegionSize: testRegion}
 	base := &parent{
-		replaced: "",
-		compare:  false,
-		latest:   stored, regions: map[string]map[uint64]time.Time{testDisk: {0: stored, 1: stored, 2: stored}},
+		fullReason: "",
+		compare:    false,
+		latest:     stored, regions: map[string]map[uint64]time.Time{testDisk: {0: stored, 1: stored, 2: stored}},
 		checkpoint: "", snapshotID: "", manifest: manifest.Manifest{},
 	}
 	base.manifest.Disks = []manifest.Disk{manifest.NewDisk(testDisk, layout, region.Set{0: {}, 1: {}, 2: {}})}
@@ -467,7 +467,7 @@ func TestParentWithoutMatchingImage(t *testing.T) {
 		domain.Images[testDisk] = identity
 
 		base, err := backup.reconcile(t.Context(), domain)
-		if err != nil || base == nil || base.replaced != testDisk ||
+		if err != nil || base == nil || base.fullReason != "cannot confirm image identity for "+testDisk ||
 			!slices.Equal(machine.checkpoints, []string{older}) {
 			t.Errorf("image %q: parent %+v, %v, checkpoints %v", identity, base, err, machine.checkpoints)
 		}
@@ -514,5 +514,31 @@ func TestPreviewKeepsCheckpoints(t *testing.T) {
 	_, err := backup.Preview(t.Context(), domain, false)
 	if !errors.Is(err, errFake) {
 		t.Errorf("repository failure: %v", err)
+	}
+}
+
+func TestCaptureTime(t *testing.T) {
+	t.Parallel()
+
+	now := time.Now().UTC()
+
+	for _, offset := range []time.Duration{-time.Minute, 0, time.Minute, 2 * time.Hour} {
+		snapshot := testSnapshot("1", 3)
+		snapshot.Time = now.Add(offset)
+		backup, _ := testBackup([]string{older}, testRepository(t, snapshot))
+
+		base, err := backup.reconcile(t.Context(), testDomain(testDisk))
+		if err != nil || base == nil {
+			t.Fatalf("parent: %v", err)
+		}
+
+		if (base.fullReason != "") != (offset > time.Hour) {
+			t.Errorf("offset %v: reason %q", offset, base.fullReason)
+		}
+
+		got := base.captureTime(now)
+		if !got.After(snapshot.Time) || (offset < 0 && !got.Equal(now)) {
+			t.Errorf("after %v: got %v at %v", snapshot.Time, got, now)
+		}
 	}
 }

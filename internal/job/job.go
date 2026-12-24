@@ -178,8 +178,8 @@ func (b *Backup) advance(
 		return Result{}, err
 	}
 
-	if base != nil && base.replaced != "" {
-		b.Logger.InfoContext(ctx, "cannot confirm the disk identity, making a full backup", "disk", base.replaced)
+	if base != nil && base.fullReason != "" {
+		b.Logger.InfoContext(ctx, "making a full backup", "reason", base.fullReason)
 
 		return b.replace(ctx, request, domain, space, base.checkpoint)
 	}

@@ -20,14 +20,15 @@ import (
 
 // parent is the confirmed backup that an incremental continues.
 type parent struct {
+	// latest is the later of the snapshot time and all its file modification times.
 	latest time.Time
 	// regions holds the modification time of the stored regions of each disk.
 	regions    map[string]map[uint64]time.Time
 	checkpoint string
 	snapshotID string
-	// replaced names a disk for which the previous bitmap can no longer be trusted.
-	replaced string
-	manifest manifest.Manifest
+	// fullReason keeps an incompatible checkpoint until a replacement backup is confirmed.
+	fullReason string
+	manifest   manifest.Manifest
 	// compare makes the backup read everything again, to prove that nothing changed without being recorded.
 	compare bool
 }
@@ -113,7 +114,7 @@ func (b *Backup) load(
 
 	base := &parent{
 		checkpoint: checkpoint, snapshotID: snapshot.ID, manifest: description,
-		regions: make(map[string]map[uint64]time.Time), latest: time.Time{}, compare: false, replaced: "",
+		regions: make(map[string]map[uint64]time.Time), latest: snapshot.Time, compare: false, fullReason: "",
 	}
 	base.index(files)
 
@@ -125,9 +126,16 @@ func (b *Backup) load(
 		return nil, fmt.Errorf("%w: disks or region size changed", errNoParent)
 	}
 
+	// Propagating a quarantined date would hide every subsequent backup and prevent replication.
+	if catalog.IsFuture(base.latest, time.Now()) {
+		base.fullReason = "parent timestamp exceeds the clock tolerance"
+
+		return base, nil
+	}
+
 	for _, name := range domain.Disks {
 		if domain.Records(name) && (domain.Images[name] == "" || snapshot.Tag(imageTag+name) != domain.Images[name]) {
-			base.replaced = name
+			base.fullReason = "cannot confirm image identity for " + name
 
 			break
 		}

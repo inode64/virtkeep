@@ -27,6 +27,10 @@ ficheros, pero solo da contenido a los que han cambiado.
 - El nombre del fichero es el índice de la región; el directorio agrupa 1024 regiones.
 - La fecha de modificación es la de la captura en la que la región cambió por última vez. Debe ser estrictamente
   posterior a cualquiera del snapshot padre.
+- La captura y los ficheros modificados comparten la misma hora de partida, tanto con staging como sin él.
+  Si el reloj retrocede, se usa el primer segundo posterior a la fecha más reciente entre el snapshot padre y
+  sus ficheros. Restic recibe `--time` en UTC redondeado hacia arriba. Una fecha que supere en más de una hora el
+  reloj local obliga a iniciar una serie con un FULL para evitar que el catálogo aparte las copias siguientes.
 - Las fechas se leen del propio snapshot padre con `restic ls --json`. No hace falta estado local para continuar.
 - Las regiones sin asignar no tienen fichero y constan en el manifiesto. Una región ausente que no figure en él es un
   error, no un cero.

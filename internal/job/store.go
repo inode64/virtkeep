@@ -56,7 +56,7 @@ const imageTag = "image-"
 // store reads the exported disks, ends the backup job and verifies the resulting snapshot. When it fails, the result
 // only identifies the snapshot to remove, if there is one.
 func (b *Backup) store(ctx context.Context, request storeRequest) (Result, error) {
-	started := time.Now()
+	started := request.base.captureTime(time.Now().UTC())
 	guarded, release := b.guard(ctx, request.domain, request.space)
 
 	sources, err := openSources(guarded, request)
@@ -68,7 +68,7 @@ func (b *Backup) store(ctx context.Context, request storeRequest) (Result, error
 	)
 
 	if err == nil {
-		tree, err = b.plan(guarded, request, sources)
+		tree, err = b.plan(guarded, request, sources, started)
 	}
 
 	if err == nil {
@@ -76,7 +76,7 @@ func (b *Backup) store(ctx context.Context, request storeRequest) (Result, error
 	}
 
 	if err == nil && staged == nil {
-		result, err = b.upload(guarded, request, tree, time.Time{})
+		result, err = b.upload(guarded, request, tree, started)
 	}
 
 	err = explain(guarded, err)
@@ -105,15 +105,20 @@ func explain(ctx context.Context, err error) error {
 	return errors.Join(context.Cause(ctx), err)
 }
 
-// plan decides which regions are read and which ones are reused.
-func (b *Backup) plan(ctx context.Context, request storeRequest, sources []*capture.Source) (plan, error) {
-	tree := plan{files: nil, disks: nil, clean: make(map[string]struct{}), appeared: nil, read: 0}
-
-	created := time.Now().UTC()
-	if request.base != nil && !created.After(request.base.latest) {
-		// A clock that went back must not make a changed region look like the stored one.
-		created = request.base.latest.Add(time.Second)
+// captureTime keeps both the snapshot and the changed files newer than the parent. Restic accepts whole seconds.
+func (p *parent) captureTime(now time.Time) time.Time {
+	if p != nil && !now.After(p.latest) {
+		return p.latest.UTC().Truncate(time.Second).Add(time.Second)
 	}
+
+	return now
+}
+
+// plan decides which regions are read and which ones are reused.
+func (b *Backup) plan(
+	ctx context.Context, request storeRequest, sources []*capture.Source, created time.Time,
+) (plan, error) {
+	tree := plan{files: nil, disks: nil, clean: make(map[string]struct{}), appeared: nil, read: 0}
 
 	state, err := readState(request.domain)
 	if err != nil {
@@ -154,7 +159,7 @@ func (p *plan) size() uint64 {
 	return size
 }
 
-// upload stores the tree. The instant is only needed when the content is not the one of the moment.
+// upload stores the tree. Both upload paths use the instant at which capture started.
 func (b *Backup) upload(
 	ctx context.Context, request storeRequest, tree plan, instant time.Time,
 ) (Result, error) {
