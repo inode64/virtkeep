@@ -278,6 +278,8 @@ func (p *plan) addDisk(
 	data, dirty := layout.Touched(content.Data), layout.Touched(content.Dirty)
 	present := make(region.Set)
 
+	var reads uint64
+
 	for index := range layout.Count() {
 		modified, reusable := stored[index]
 		file := regionfs.File{
@@ -289,6 +291,7 @@ func (p *plan) addDisk(
 		switch {
 		case clean && !base.compares():
 		case clean || data.Has(index):
+			reads++
 			file.ModTime, file.Content = created, reader(source, layout, index)
 
 			empty, err := p.checkRegion(&file, base.compares() && !dirty.Has(index), reusable)
@@ -310,7 +313,9 @@ func (p *plan) addDisk(
 		p.files = append(p.files, file)
 	}
 
-	p.disks = append(p.disks, manifest.NewDisk(name, layout, present))
+	disk := manifest.NewDisk(name, layout, present)
+	disk.RegionsRead = &reads
+	p.disks = append(p.disks, disk)
 
 	return nil
 }

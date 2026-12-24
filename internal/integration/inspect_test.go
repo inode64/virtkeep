@@ -338,8 +338,9 @@ func TestInspectSnapshot(t *testing.T) {
 	var detail struct {
 		Snapshot string `json:"snapshot"`
 		Disks    []struct {
-			Name       string `json:"name"`
-			RegionSize uint64 `json:"region_size"`
+			RegionsRead *uint64 `json:"regions_read"`
+			Name        string  `json:"name"`
+			RegionSize  uint64  `json:"region_size"`
 		} `json:"disks"`
 	}
 
@@ -347,7 +348,7 @@ func TestInspectSnapshot(t *testing.T) {
 	check(t, json.Unmarshal([]byte(output), &detail))
 
 	if detail.Snapshot != snapshot || len(detail.Disks) == 0 || detail.Disks[0].Name != "vda" ||
-		detail.Disks[0].RegionSize != 2<<20 {
+		detail.Disks[0].RegionSize != 2<<20 || detail.Disks[0].RegionsRead == nil {
 		t.Errorf("inspect: %s", output)
 	}
 

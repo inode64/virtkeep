@@ -15,6 +15,10 @@ Escribimos la versión 2 y seguimos leyendo la versión 1. `last_frozen` guarda 
 Para un padre v1 con esa consistencia se usa su fecha de creación. Sin referencia, con una fecha futura o en un
 FULL se vuelve a intentar. `freeze_every` afecta solo a `try`. `require` y `never` conservan su significado.
 
+Cada disco indica en `regions_read` cuántas regiones distintas se leyeron de la VM. Cuenta también las que
+resultaron estar llenas de ceros durante un contraste. Una región que Restic reutiliza del padre sin leerla
+no cuenta. En las copias anteriores el dato se desconoce, por lo que `inspect` muestra un guion y omite la clave JSON.
+
 ## Consecuencias
 
 Hay que actualizar los lectores y las herramientas de recuperación antes de empezar a escribir v2. Los binarios

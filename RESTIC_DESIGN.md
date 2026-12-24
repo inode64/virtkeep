@@ -39,7 +39,8 @@ ficheros, pero solo da contenido a los que han cambiado.
 
 JSON versionado, sin una entrada por bloque: tamaño virtual y de región de cada disco, rangos de regiones ausentes,
 nombre y UUID de la VM, UUID de ejecución, nombre del checkpoint, fecha, tipo de lectura, fecha de la última lectura
-completa, consistencia obtenida y las partes de la VM que no se copian. Todo se conoce antes de ejecutar Restic.
+completa, consistencia obtenida y las partes de la VM que no se copian. La [versión 2](docs/adr/0009-manifiesto-v2.md)
+añade la última congelación conseguida y el número de regiones leídas por disco. Todo se conoce antes de ejecutar Restic.
 
 ## 2. Regla crítica: una región sin cambios nunca es legible
 

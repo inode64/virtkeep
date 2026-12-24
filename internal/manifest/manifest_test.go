@@ -107,6 +107,7 @@ func TestDecodeRejectsInvalidManifests(t *testing.T) {
 		"empty":            "",
 		"future version":   strings.Replace(valid, `"version":2`, `"version":3`, 1),
 		"unknown member":   strings.Replace(valid, `"version":2`, `"version":2,"other":1`, 1),
+		"too many reads":   strings.Replace(valid, `"region_size":10`, `"region_size":10,"regions_read":11`, 1),
 		"no region size":   strings.Replace(valid, `"region_size":10`, `"region_size":0`, 1),
 		"huge disk":        strings.Replace(valid, `"size":95`, `"size":18446744073709551615`, 1),
 		"range past end":   strings.Replace(valid, `"last":9`, `"last":10`, 1),
@@ -132,7 +133,7 @@ func TestLegacyManifest(t *testing.T) {
 	legacy := []byte(`{"version":1,"disks":[{"name":"vda","size":10,"region_size":10}]}`)
 
 	got, err := manifest.Decode(legacy)
-	if err != nil || got.Version != 1 || !got.LastFrozen.IsZero() {
+	if err != nil || got.Version != 1 || !got.LastFrozen.IsZero() || got.Disks[0].RegionsRead != nil {
 		t.Errorf("legacy manifest: %+v, %v", got, err)
 	}
 }

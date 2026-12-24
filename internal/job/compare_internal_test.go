@@ -172,6 +172,10 @@ func TestCompareNewAllocations(t *testing.T) {
 		t.Fatalf("unexpected plan: %+v", tree)
 	}
 
+	if reads := tree.disks[0].RegionsRead; reads == nil || *reads != 2 {
+		t.Error("the manifest did not count both the zero and the nonzero allocation")
+	}
+
 	buffer := make([]byte, testRegion)
 
 	_, err = tree.files[0].Staged.ReadAt(buffer, 0)

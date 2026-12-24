@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"strconv"
 	"time"
 
 	"github.com/inode64/virtkeep/internal/catalog"
@@ -22,10 +23,11 @@ type snapshotDetail struct {
 }
 
 type diskDetail struct {
-	Name       string `json:"name"`
-	Size       uint64 `json:"size"`
-	RegionSize uint64 `json:"region_size"`
-	Present    uint64 `json:"present"`
+	RegionsRead *uint64 `json:"regions_read,omitzero"`
+	Name        string  `json:"name"`
+	Size        uint64  `json:"size"`
+	RegionSize  uint64  `json:"region_size"`
+	Present     uint64  `json:"present"`
 }
 
 func (s *settings) inspect(ctx context.Context, snapshot string) (snapshotDetail, error) {
@@ -55,7 +57,8 @@ func (s *settings) inspect(ctx context.Context, snapshot string) (snapshotDetail
 	}
 	for _, disk := range description.Disks {
 		detail.Disks = append(detail.Disks, diskDetail{
-			Name: disk.Name, Size: disk.Size, RegionSize: disk.RegionSize, Present: disk.Present(),
+			RegionsRead: disk.RegionsRead,
+			Name:        disk.Name, Size: disk.Size, RegionSize: disk.RegionSize, Present: disk.Present(),
 		})
 	}
 
@@ -100,9 +103,15 @@ func inspectCommand(ctx context.Context, arguments []string, stdout, stderr io.W
 		}
 	}
 
-	table := newTable(stdout, "DISK", "SIZE", "REGION SIZE", "PRESENT")
+	table := newTable(stdout, "DISK", "SIZE", "REGION SIZE", "PRESENT", "REGIONS READ")
+
 	for _, disk := range detail.Disks {
-		table.row(disk.Name, config.Size(disk.Size), config.Size(disk.RegionSize), disk.Present)
+		read := noValue
+		if disk.RegionsRead != nil {
+			read = strconv.FormatUint(*disk.RegionsRead, 10)
+		}
+
+		table.row(disk.Name, config.Size(disk.Size), config.Size(disk.RegionSize), disk.Present, read)
 	}
 
 	err = table.flush()

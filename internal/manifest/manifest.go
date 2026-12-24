@@ -78,7 +78,9 @@ type Manifest struct {
 
 // Disk describes a disk of the snapshot.
 type Disk struct {
-	Name string `json:"name"`
+	// RegionsRead counts distinct regions read from the guest, including allocations found to contain zeros.
+	RegionsRead *uint64 `json:"regions_read,omitzero"`
+	Name        string  `json:"name"`
 	// Absent lists the regions without a file, which contain zeros.
 	Absent     []Range `json:"absent"`
 	Size       uint64  `json:"size"`
@@ -179,7 +181,7 @@ func (m Manifest) Disk(name string) (Disk, error) {
 
 // NewDisk describes a disk whose present regions have a file.
 func NewDisk(name string, layout region.Layout, present region.Set) Disk {
-	disk := Disk{Name: name, Size: layout.DiskSize, RegionSize: layout.RegionSize, Absent: []Range{}}
+	disk := Disk{RegionsRead: nil, Name: name, Size: layout.DiskSize, RegionSize: layout.RegionSize, Absent: []Range{}}
 
 	for index := range layout.Count() {
 		if present.Has(index) {
@@ -237,6 +239,10 @@ func (d Disk) validate() error {
 	// File offsets are signed.
 	if d.Size == 0 || d.Size > math.MaxInt64 || d.RegionSize == 0 || d.RegionSize > math.MaxInt64 {
 		return fmt.Errorf("%w: %s", errLayout, d.Name)
+	}
+
+	if d.RegionsRead != nil && *d.RegionsRead > d.Layout().Count() {
+		return fmt.Errorf("%w: regions read for %s", errLayout, d.Name)
 	}
 
 	var next uint64
