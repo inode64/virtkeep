@@ -213,7 +213,8 @@ func (c *Client) BeginBackup(ctx context.Context, domain Domain, request BackupR
 	return nil
 }
 
-// ActiveBackup returns the socket of the running backup, or an empty string.
+// ActiveBackup returns the socket of the running backup, or an empty string if there is none. The backup of another
+// program can have no socket, and then it returns noSocket.
 func (c *Client) ActiveBackup(ctx context.Context, domain Domain) (string, error) {
 	err := c.ready(ctx)
 	if err != nil {

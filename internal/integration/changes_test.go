@@ -6,11 +6,13 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 	"uuid"
 )
 
@@ -142,6 +144,37 @@ func TestForeignBackupSurvives(t *testing.T) {
 	}
 
 	check(t, machine.client.EndBackup(t.Context(), domain, socket))
+	requireIncremental(machine, backup, 1)
+}
+
+// TestForeignNetworkBackup has a backup of another program that is not served in a socket of this computer.
+func TestForeignNetworkBackup(t *testing.T) {
+	t.Parallel()
+
+	machine, backup := prepared(t)
+	definition := filepath.Join(machine.directory, "foreign.xml")
+
+	var network net.ListenConfig
+
+	free, err := network.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	check(t, err)
+
+	_, port, err := net.SplitHostPort(free.Addr().String())
+	check(t, err)
+	check(t, free.Close())
+
+	check(t, os.WriteFile(definition, fmt.Appendf(nil,
+		"<domainbackup mode='pull'><server transport='tcp' name='127.0.0.1' port='%s'/></domainbackup>", port), 0o600))
+	machine.command("virsh", "backup-begin", machine.name, definition)
+
+	started := time.Now()
+
+	_, err = backup.Run(t.Context(), machine.request())
+	if err == nil || !strings.Contains(err.Error(), "another program") {
+		t.Errorf("error = %v after %v, want a refusal", err, time.Since(started))
+	}
+
+	machine.command("virsh", "domjobabort", machine.name)
 	requireIncremental(machine, backup, 1)
 }
 

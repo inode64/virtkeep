@@ -21,6 +21,9 @@ var (
 	errOwner       = errors.New("cannot tell which user runs QEMU")
 )
 
+// noSocket is not a path, so it is never the socket of virtkeep.
+const noSocket = "none"
+
 // oldQCOW2 is how an image of the version 2 of the format begins.
 const oldQCOW2 = "QFI\xfb\x00\x00\x00\x02"
 
@@ -389,6 +392,8 @@ func parseID(text string, find func() (string, error)) (int, error) {
 	return number, nil
 }
 
+// parseBackupSocket returns noSocket for the backups that write to a file or listen in the network. Another program
+// began them.
 func parseBackupSocket(description string) (string, error) {
 	var backup domainBackupXML
 
@@ -397,7 +402,7 @@ func parseBackupSocket(description string) (string, error) {
 		return "", fmt.Errorf("decode the running backup: %w", err)
 	}
 
-	return backup.Server.Socket, nil
+	return cmp.Or(backup.Server.Socket, noSocket), nil
 }
 
 func parseCheckpointParent(description string) (string, error) {

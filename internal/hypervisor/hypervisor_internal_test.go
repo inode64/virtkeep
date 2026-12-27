@@ -232,6 +232,22 @@ func TestBackupXML(t *testing.T) {
 	}
 }
 
+// TestForeignBackup describes the backups of other programs, which do not always have a socket.
+func TestForeignBackup(t *testing.T) {
+	t.Parallel()
+
+	for description, want := range map[string]string{
+		`<domainbackup mode="pull"><server transport="unix" socket="/other"/></domainbackup>`:          "/other",
+		`<domainbackup mode="pull"><server transport="tcp" name="127.0.0.1" port="1"/></domainbackup>`: noSocket,
+		`<domainbackup mode="push"/>`: noSocket,
+	} {
+		socket, err := parseBackupSocket(description)
+		if err != nil || socket != want {
+			t.Errorf("%s: %q, %v, want %q", description, socket, err, want)
+		}
+	}
+}
+
 func TestBackupXMLWithoutRecord(t *testing.T) {
 	t.Parallel()
 
