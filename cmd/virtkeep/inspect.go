@@ -238,7 +238,11 @@ func (s *settings) points(ctx context.Context) ([]catalog.Point, error) {
 	ctx, cancel := context.WithTimeoutCause(ctx, repositoryLimit, errNoAnswer)
 	defer cancel()
 
-	points, err := catalog.Points(ctx, s.repository())
+	repository := s.repository()
+	// A check can take hours, and meanwhile the age of the backups would be unknown. A list needs no protection.
+	repository.SkipLock()
+
+	points, err := catalog.Points(ctx, repository)
 	if err != nil {
 		return nil, errors.Join(context.Cause(ctx), err)
 	}

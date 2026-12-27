@@ -406,6 +406,22 @@ func TestWarnings(t *testing.T) {
 	}
 }
 
+// TestStatusDuringCheck asks for the last backups while "restic check" has the repository for itself.
+func TestStatusDuringCheck(t *testing.T) {
+	t.Parallel()
+
+	program := fakeProgram(t,
+		`case "$*" in *--no-lock*) echo '[]' ;; *) echo 'repository is locked' >&2; exit 11 ;; esac`)
+
+	var output strings.Builder
+
+	code := run(t.Context(), []string{statusName, configOption, configure(t, "backup: {}"), resticOption, program},
+		io.Discard, &output)
+	if code != 0 {
+		t.Errorf("exit code = %d: %s", code, &output)
+	}
+}
+
 func TestReporterRetry(t *testing.T) {
 	t.Parallel()
 

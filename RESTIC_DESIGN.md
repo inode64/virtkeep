@@ -271,4 +271,4 @@ En ambos casos se mantiene la comprobación general del repositorio y se admite 
 Un problema no detiene las demás comprobaciones. Una VM configurada sin ninguna copia también es un fallo.
 
 `restic check` bloquea el repositorio en exclusiva: mientras lee, las copias esperan. Con muchos datos conviene leer una
-parte pequeña cada vez.
+parte pequeña cada vez. `snapshots` y `status` no esperan ni fallan, porque leen la lista de copias sin bloqueo.

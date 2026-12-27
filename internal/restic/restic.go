@@ -73,6 +73,11 @@ func (r *Repository) WaitForLock(limit time.Duration) {
 	r.options = append(r.options, "--retry-lock", limit.String())
 }
 
+// SkipLock makes the commands that only read work while another program has the repository for itself.
+func (r *Repository) SkipLock() {
+	r.options = append(r.options, "--no-lock")
+}
+
 // Limit sets the largest number of bytes per second that each process of restic sends and receives. Zero means that
 // there is no limit.
 func (r *Repository) Limit(upload, download uint64) {
