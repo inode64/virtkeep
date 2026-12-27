@@ -167,17 +167,21 @@ func (s *settings) runBackup(
 		Compare: s.compare,
 	})
 
-	// Libvirt can restart at the last moment, and that does not change what is already stored.
-	closeErr := client.Close()
-	if closeErr != nil {
-		reports.base.WarnContext(ctx, "the connection was lost at the end", "error", closeErr)
-	}
+	disconnect(ctx, client, reports.base)
 
 	if err != nil {
 		return job.Result{}, fmt.Errorf("back up the machine: %w", err)
 	}
 
 	return result, nil
+}
+
+// disconnect only warns, because libvirt can restart at the last moment and that does not change what is already done.
+func disconnect(ctx context.Context, client *hypervisor.Client, logger *slog.Logger) {
+	err := client.Close()
+	if err != nil {
+		logger.WarnContext(ctx, "the connection was lost at the end", "error", err)
+	}
 }
 
 func (s *settings) newBackup(
@@ -317,7 +321,10 @@ func (s *settings) restoreMachine(
 		return err
 	}
 
-	err = errors.Join(client.Define(ctx, restored.Definition, restored.TPM), client.Close())
+	err = client.Define(ctx, restored.Definition, restored.TPM)
+
+	disconnect(ctx, client, logger)
+
 	if err != nil {
 		// What took long is done, and the definition can be used by hand.
 		return fmt.Errorf("the files are in %s, but the machine is not defined: %w", request.Directory, err)

@@ -140,6 +140,39 @@ func TestDaemonLostAtTheEnd(t *testing.T) {
 	requireIncremental(machine, backup, 0)
 }
 
+// TestDaemonLostAfterDefining loses libvirt while the program closes the connection, with the machine already defined.
+func TestDaemonLostAfterDefining(t *testing.T) {
+	t.Parallel()
+
+	const failure = "the machine is not defined"
+
+	command := buildCommand(t)
+	machine := newLab(t)
+	snapshot := machine.run(machine.backup()).SnapshotID
+	name := machine.name + "-restored"
+	restore := func(directory string, options ...string) (string, error) {
+		arguments := slices.Concat([]string{"restore", configFlag, machine.localConfig(), "-define", "-name", name},
+			options, []string{snapshot, filepath.Join(machine.directory, directory)})
+		output, err := machine.process(command, arguments...).CombinedOutput()
+
+		return string(output), err
+	}
+
+	output, err := restore("first", "-socket", machine.fragileSocket())
+	if err != nil || strings.Contains(output, failure) || !strings.Contains(output, "level=WARN") {
+		t.Errorf("restore: %v\n%s", err, output)
+	}
+
+	machine.command("virsh", "dominfo", name)
+	t.Cleanup(func() { machine.command("virsh", "undefine", name) })
+
+	// Now the definition itself is what fails, because the name is taken.
+	output, err = restore("second")
+	if err == nil || !strings.Contains(output, failure) {
+		t.Errorf("second restore: %v\n%s", err, output)
+	}
+}
+
 // fragileSocket returns a socket for one connection with the daemon, which is lost as soon as the program asks to close
 // it.
 func (l *lab) fragileSocket() string {
