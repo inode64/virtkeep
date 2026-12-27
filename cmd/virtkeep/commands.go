@@ -167,7 +167,12 @@ func (s *settings) runBackup(
 		Compare: s.compare,
 	})
 
-	err = errors.Join(err, client.Close())
+	// Libvirt can restart at the last moment, and that does not change what is already stored.
+	closeErr := client.Close()
+	if closeErr != nil {
+		reports.base.WarnContext(ctx, "the connection was lost at the end", "error", closeErr)
+	}
+
 	if err != nil {
 		return job.Result{}, fmt.Errorf("back up the machine: %w", err)
 	}

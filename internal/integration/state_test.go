@@ -5,10 +5,16 @@ package integration_test
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
+	"fmt"
+	"io"
+	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -112,6 +118,98 @@ func TestKilledLibvirt(t *testing.T) {
 	machine.client = machine.dial()
 	machine.write("vda", 3*regionSize, block, 3)
 	requireIncremental(machine, machine.backup(), 2)
+}
+
+// TestDaemonLostAtTheEnd loses libvirt while the program closes the connection, with the backup already stored.
+func TestDaemonLostAtTheEnd(t *testing.T) {
+	t.Parallel()
+
+	machine, backup := prepared(t)
+
+	var log bytes.Buffer
+
+	process := machine.process(buildCommand(t),
+		slices.Insert(machine.backupArguments(), 1, "-socket", machine.fragileSocket())...)
+	process.Stderr = &log
+
+	output, err := process.Output()
+	if err != nil || !strings.Contains(string(output), kindIncremental) {
+		t.Errorf("backup: %v, %q\n%s", err, output, &log)
+	}
+
+	requireIncremental(machine, backup, 0)
+}
+
+// fragileSocket returns a socket for one connection with the daemon, which is lost as soon as the program asks to close
+// it.
+func (l *lab) fragileSocket() string {
+	l.t.Helper()
+
+	var (
+		network net.ListenConfig
+		dialer  net.Dialer
+		serving sync.WaitGroup
+	)
+
+	path := filepath.Join(l.directory, "fragile.sock")
+	listener, err := network.Listen(l.t.Context(), "unix", path)
+	check(l.t, err)
+
+	daemon, err := dialer.DialContext(l.t.Context(), "unix", filepath.Join(l.runtime, "virtqemud-sock"))
+	check(l.t, err)
+
+	serving.Go(func() {
+		client, err := listener.Accept()
+		if err != nil {
+			l.t.Errorf("accept the connection: %v", err)
+
+			return
+		}
+
+		serving.Go(func() {
+			_, copyErr := io.Copy(client, daemon)
+			l.t.Logf("the daemon has nothing more to say: %v", copyErr)
+		})
+
+		err = relayRequests(client, daemon)
+		l.t.Logf("the connection is lost: %v", errors.Join(err, client.Close(), daemon.Close()))
+	})
+
+	l.t.Cleanup(func() {
+		check(l.t, listener.Close())
+		serving.Wait()
+	})
+
+	return path
+}
+
+func relayRequests(client io.Reader, daemon io.Writer) error {
+	const (
+		// Every message begins with its length, the program, the version and the procedure.
+		header    = 16
+		procedure = 12
+		closeCall = 2
+	)
+
+	for {
+		var start [header]byte
+
+		_, err := io.ReadFull(client, start[:])
+		if err != nil {
+			return fmt.Errorf("read a request: %w", err)
+		}
+
+		if binary.BigEndian.Uint32(start[procedure:]) == closeCall {
+			return nil
+		}
+
+		rest := io.LimitReader(client, int64(binary.BigEndian.Uint32(start[:]))-header)
+
+		_, err = io.Copy(daemon, io.MultiReader(bytes.NewReader(start[:]), rest))
+		if err != nil {
+			return fmt.Errorf("send the request: %w", err)
+		}
+	}
 }
 
 // TestLibvirtRestartsWhileWaiting restarts the daemon during a backup. The next one was already waiting for its turn,

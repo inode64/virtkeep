@@ -266,6 +266,7 @@ Las marcadas con ✔ están en `internal/integration` y se ejecutan con `make te
 - ✔ Staging sin espacio (prueba unitaria).
 - ✔ libvirt terminado con `SIGKILL` durante la captura: QEMU sigue con el job y la copia siguiente lo cierra.
 - ✔ libvirt reiniciado mientras otra copia espera su turno.
+- ✔ libvirt perdido al cerrar la conexión, con el snapshot ya guardado: es un aviso y no un fallo de la copia.
 - ✔ Un Linux real que no deja de escribir en dos discos. La VM restaurada arranca con su UEFI, y ella misma comprueba
   sus sistemas de ficheros, las huellas de sus archivos y que los dos discos son del mismo instante (con
   `VIRTKEEP_GUEST_IMAGE`).
