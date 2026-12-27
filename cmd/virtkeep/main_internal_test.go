@@ -406,19 +406,31 @@ func TestWarnings(t *testing.T) {
 	}
 }
 
-// TestStatusDuringCheck asks for the last backups while "restic check" has the repository for itself.
-func TestStatusDuringCheck(t *testing.T) {
+// TestReadDuringCheck asks for what can be answered while "restic check" has the repository for itself.
+func TestReadDuringCheck(t *testing.T) {
 	t.Parallel()
 
-	program := fakeProgram(t,
-		`case "$*" in *--no-lock*) echo '[]' ;; *) echo 'repository is locked' >&2; exit 11 ;; esac`)
+	const identifier = "12345678"
 
-	var output strings.Builder
+	program := fakeProgram(t, `case "$*" in
+*--no-lock*snapshots*) echo '[{"id":"`+identifier+`","time":"2026-01-01T00:00:00Z","hostname":"h",
+"tags":["virtkeep","vm=u1","name=web","run=r1","files=2"],"summary":{"total_files_processed":2}}]' ;;
+*--no-lock*dump*) echo '{"version":2,"disks":[{"name":"vda","size":1,"region_size":1}]}' ;;
+*) echo 'repository is locked' >&2; exit 11 ;;
+esac`)
+	path := configure(t, "backup: {max_age: 1000000h}\nretention: {last: 1}\nsecondaries: {usb: {repository: /copy}}")
 
-	code := run(t.Context(), []string{statusName, configOption, configure(t, "backup: {}"), resticOption, program},
-		io.Discard, &output)
-	if code != 0 {
-		t.Errorf("exit code = %d: %s", code, &output)
+	for _, arguments := range [][]string{
+		{statusName}, {"snapshots"}, {"inspect", identifier}, {"consolidate", "-dry-run"},
+	} {
+		var output strings.Builder
+
+		command := slices.Concat(arguments[:1], []string{configOption, path, resticOption, program}, arguments[1:])
+
+		code := run(t.Context(), command, io.Discard, &output)
+		if code != 0 {
+			t.Errorf("%s: exit code = %d: %s", arguments, code, &output)
+		}
 	}
 }
 

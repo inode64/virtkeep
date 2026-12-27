@@ -59,6 +59,18 @@ func TestDoctorScratch(t *testing.T) {
 	}
 }
 
+// TestLockedRepository checks a repository that another program has for itself. Restic had to open it to know that.
+func TestLockedRepository(t *testing.T) {
+	t.Parallel()
+
+	for code, valid := range map[string]bool{"11": true, "12": false} {
+		_, err := checkRepository(t.Context(), restic.New(fakeProgram(t, "exit "+code), nil))
+		if (err == nil) != valid {
+			t.Errorf("exit code %s: %v", code, err)
+		}
+	}
+}
+
 // TestSilentRepository checks that the reason is reported, and not only the signal that ended restic.
 func TestSilentRepository(t *testing.T) {
 	t.Parallel()

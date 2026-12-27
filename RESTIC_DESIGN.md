@@ -82,7 +82,7 @@ cd <directorio de trabajo de la VM> && restic backup vm --json --no-scan --ignor
 | 1 | Error, sin snapshot | Fallo |
 | 3 | Lecturas fallidas, **snapshot incompleto creado** | Fallo; descartar ese snapshot |
 | 10, 12 | Repositorio inexistente o contraseña incorrecta | Fallo de configuración |
-| 11 | Repositorio bloqueado | Reintentar con límite de tiempo |
+| 11 | Repositorio bloqueado | Reintentar con límite de tiempo, o leer sin bloqueo (apartado 6) |
 
 ## 4. Evidencia
 
@@ -153,6 +153,22 @@ durante 14 minutos. El límite de tiempo lo pone virtkeep.
 
 **Compartir repositorio.** Varios hipervisores en el mismo repositorio deduplican entre sí, pero cualquiera con la
 contraseña puede leer las copias de los demás. Por defecto, un repositorio por hipervisor.
+
+### Bloqueos
+
+`restic check`, `forget` y `prune` necesitan el repositorio en exclusiva, a veces durante horas. Mientras tanto:
+
+| Órdenes | Qué hacen |
+| --- | --- |
+| `snapshots`, `status`, `inspect`, `consolidate -dry-run` y las consultas MCP | Leen con `--no-lock`, sin esperar |
+| `doctor` | Da por bueno el repositorio: Restic no mira los bloqueos hasta que lo ha abierto con la contraseña |
+| `backup`, `verify`, `replicate`, `consolidate` | Esperan hasta media hora |
+
+Leer sin bloqueo es seguro aunque a la vez se borren copias. Restic identifica cada dato por su hash y lo comprueba al
+leerlo: si `prune` borra algo que hacía falta, la orden falla, pero nunca da otro contenido. La lista de copias puede ser
+la de mitad de un `forget`, que ya no tiene algunas de las que sobraban.
+
+`doctor` sí usa el bloqueo cuando el repositorio está libre: es un fichero, y así comprueba que se puede escribir en él.
 
 ## 7. Solo añadir
 
@@ -273,4 +289,4 @@ En ambos casos se mantiene la comprobación general del repositorio y se admite 
 Un problema no detiene las demás comprobaciones. Una VM configurada sin ninguna copia también es un fallo.
 
 `restic check` bloquea el repositorio en exclusiva: mientras lee, las copias esperan. Con muchos datos conviene leer una
-parte pequeña cada vez. `snapshots` y `status` no esperan ni fallan, porque leen la lista de copias sin bloqueo.
+parte pequeña cada vez. El [apartado 6](#bloqueos) dice qué hacen las demás órdenes.

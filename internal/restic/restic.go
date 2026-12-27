@@ -28,6 +28,7 @@ const (
 
 	exitFailure    = 1
 	exitIncomplete = 3
+	exitLocked     = 11
 	interruptGrace = 30 * time.Second
 	maxDiagnostic  = 4 << 10
 	decimal        = 10
@@ -48,6 +49,13 @@ func Unfinished(err error) bool {
 	exitErr, found := errors.AsType[*exec.ExitError](err)
 
 	return found && exitErr.ExitCode() != exitFailure
+}
+
+// Locked reports whether restic opened the repository, but another program had it for itself.
+func Locked(err error) bool {
+	exitErr, found := errors.AsType[*exec.ExitError](err)
+
+	return found && exitErr.ExitCode() == exitLocked
 }
 
 // Repository runs restic against the repository that the environment selects.

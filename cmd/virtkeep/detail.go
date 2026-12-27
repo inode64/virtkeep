@@ -44,7 +44,7 @@ func (s *settings) inspect(ctx context.Context, snapshot string) (snapshotDetail
 		return snapshotDetail{}, err
 	}
 
-	description, err := manifest.Read(ctx, s.repository(), point.Snapshot)
+	description, err := manifest.Read(ctx, openUnlocked(s.Restic), point.Snapshot)
 	if err != nil {
 		return snapshotDetail{}, errors.Join(context.Cause(ctx), err)
 	}

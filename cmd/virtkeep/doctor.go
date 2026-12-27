@@ -115,7 +115,12 @@ func checkRepository(ctx context.Context, repository *restic.Repository) (string
 	ctx, cancel := context.WithTimeoutCause(ctx, repositoryLimit, errNoAnswer)
 	defer cancel()
 
+	// It takes the lock when it can, because that also proves that the repository can be written.
 	err := repository.Check(ctx)
+	if restic.Locked(err) {
+		return "it exists and the password is right; another program has locked it", nil
+	}
+
 	if err != nil {
 		return "", fmt.Errorf("open it: %w", errors.Join(context.Cause(ctx), err))
 	}

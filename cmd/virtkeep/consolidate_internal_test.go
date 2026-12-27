@@ -116,7 +116,7 @@ func TestConsolidate(t *testing.T) {
 			output: "does not say how many backups to keep: db",
 		},
 		"simulation": {
-			configuration: keepOne, arguments: []string{"-dry-run"}, code: 0, calls: list, output: "s4",
+			configuration: keepOne, arguments: []string{"-dry-run"}, code: 0, calls: "--no-lock " + list, output: "s4",
 		},
 		"nothing to delete": {
 			configuration: "retention: {last: 5}", arguments: []string{"db"}, code: 0,

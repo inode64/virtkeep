@@ -301,6 +301,15 @@ func openShared(values config.Restic) *restic.Repository {
 	return repository
 }
 
+// openUnlocked returns a repository for the commands that only read a little. A check can take hours, and they do not
+// have to wait for it. If a prune deletes meanwhile what they need, they fail: restic never gives other content.
+func openUnlocked(values config.Restic) *restic.Repository {
+	repository := openRepository(values)
+	repository.SkipLock()
+
+	return repository
+}
+
 func hostName() (string, error) {
 	name, err := os.Hostname()
 	if err != nil {

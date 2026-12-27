@@ -36,7 +36,7 @@ func consolidateCommand(ctx context.Context, arguments []string, stdout, stderr 
 	}
 
 	if *simulate {
-		excess, excessErr := values.excess(ctx, values.repository(), slog.New(slog.DiscardHandler))
+		excess, excessErr := values.excess(ctx, openUnlocked, slog.New(slog.DiscardHandler))
 		if excessErr != nil {
 			return excessErr
 		}
@@ -55,7 +55,7 @@ func (s *settings) consolidate(ctx context.Context, logger *slog.Logger, prune b
 		return err
 	}
 
-	excess, err := s.excess(ctx, repository, logger)
+	excess, err := s.excess(ctx, openShared, logger)
 	if err != nil {
 		return err
 	}
@@ -97,16 +97,16 @@ func (s *settings) unlock(ctx context.Context) (*restic.Repository, error) {
 	return repository, nil
 }
 
-// excess returns the backups to delete.
+// excess returns the backups to delete. The function opens the repositories.
 func (s *settings) excess(
-	ctx context.Context, repository catalog.Repository, logger *slog.Logger,
+	ctx context.Context, open func(config.Restic) *restic.Repository, logger *slog.Logger,
 ) ([]catalog.Point, error) {
-	groups, err := s.selected(ctx, repository)
+	groups, err := s.selected(ctx, open(s.Restic))
 	if err != nil {
 		return nil, err
 	}
 
-	pending, err := s.pending(ctx, groups)
+	pending, err := s.pending(ctx, open, groups)
 	if err != nil {
 		return nil, err
 	}
@@ -152,7 +152,9 @@ func (s *settings) retentionOf(local string) (retention.Policy, bool) {
 }
 
 // pending protects the same points that replicate would copy. A secondary can have a shorter retention.
-func (s *settings) pending(ctx context.Context, groups []machineBackups) (map[string]bool, error) {
+func (s *settings) pending(
+	ctx context.Context, open func(config.Restic) *restic.Repository, groups []machineBackups,
+) (map[string]bool, error) {
 	pending := make(map[string]bool)
 	if s.secondary != "" {
 		return pending, nil
@@ -164,7 +166,7 @@ func (s *settings) pending(ctx context.Context, groups []machineBackups) (map[st
 			continue
 		}
 
-		copied, err := catalog.Points(ctx, openShared(values))
+		copied, err := catalog.Points(ctx, open(values))
 		if err != nil {
 			return nil, fmt.Errorf("check pending backups for secondary %s: %w", name, err)
 		}

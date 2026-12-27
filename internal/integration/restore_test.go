@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -58,6 +59,41 @@ func TestReadAfterWaiting(t *testing.T) {
 
 	_, err := manifest.Read(t.Context(), machine.repository, snapshot)
 	check(t, err)
+}
+
+// TestLockedRepository runs the commands that only read while another program has the repository for itself.
+func TestLockedRepository(t *testing.T) {
+	t.Parallel()
+
+	binary := buildCommand(t)
+	machine := newLab(t)
+	backup := machine.backup()
+	first, last := machine.run(backup).SnapshotID, machine.run(backup).SnapshotID
+	path := filepath.Join(machine.directory, "locked.yaml")
+	check(t, os.WriteFile(path, []byte("libvirt: {socket: /nonexistent}\nretention: {last: 1}\n"), 0o600))
+
+	release := machine.lockRepository()
+
+	for command, want := range map[string]string{"status": last, "snapshots": last, "consolidate -dry-run": first} {
+		arguments := strings.Fields(command)
+
+		output := machine.command(binary, slices.Insert(arguments, 1, configFlag, path)...)
+		if !strings.Contains(output, want) {
+			t.Errorf("%s:\n%s", command, output)
+		}
+	}
+
+	if output := machine.command(binary, "inspect", configFlag, path, last); !strings.Contains(output, "vda") {
+		t.Errorf("inspect:\n%s", output)
+	}
+
+	// There is no libvirt.
+	report, err := machine.process(binary, "doctor", configFlag, path).Output()
+	if err == nil || !strings.Contains(string(report), "ok   repository: ") {
+		t.Errorf("doctor: %v\n%s", err, report)
+	}
+
+	release()
 }
 
 // TestRestoredCopy runs a copy next to the original machine, which must not notice it.
