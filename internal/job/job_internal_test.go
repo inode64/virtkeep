@@ -121,7 +121,7 @@ func testSnapshot(run string, total int) restic.Snapshot {
 		Host:    "",
 		Parent:  "",
 		Tags:    []string{catalog.ProductTag, catalog.RunTag + "=" + run, "files=3", "image-vda=" + testImage},
-		Summary: restic.Summary{SnapshotID: "", Unmodified: 0, Total: total},
+		Summary: restic.Summary{SnapshotID: "", Changed: 0, Unmodified: 0, Total: total},
 	}
 }
 
@@ -404,7 +404,7 @@ func TestVerify(t *testing.T) {
 
 	for index, test := range cases {
 		summary := restic.Summary{
-			SnapshotID: "", Unmodified: test.unmodified, Total: test.total,
+			SnapshotID: "", Changed: 0, Unmodified: test.unmodified, Total: test.total,
 		}
 
 		err := verify(summary, tree, test.read)

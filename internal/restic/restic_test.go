@@ -101,7 +101,7 @@ func TestBackupArguments(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := restic.Summary{SnapshotID: "abc", Unmodified: 3, Total: 6}
+	want := restic.Summary{SnapshotID: "abc", Changed: 2, Unmodified: 3, Total: 6}
 	if summary != want {
 		t.Errorf("summary = %+v, want %+v", summary, want)
 	}

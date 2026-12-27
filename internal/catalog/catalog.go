@@ -87,7 +87,7 @@ func Points(ctx context.Context, repository Repository) ([]Point, error) {
 			UUID:     identifier,
 			Host:     snapshot.Host,
 			Run:      snapshot.Tag(RunTag),
-			Full:     snapshot.Parent == "",
+			Full:     isFull(snapshot),
 			Complete: snapshot.Complete(),
 			Partial:  snapshot.Partial(),
 		})
@@ -103,6 +103,12 @@ func Points(ctx context.Context, repository Repository) ([]Point, error) {
 	}
 
 	return points, nil
+}
+
+// Restic forgets the parent when it copies a snapshot to another repository, but not how the files compared with it.
+// Every backup has at least a manifest, which always changes.
+func isFull(snapshot restic.Snapshot) bool {
+	return snapshot.Parent == "" && snapshot.Summary.Changed+snapshot.Summary.Unmodified == 0
 }
 
 // IsFuture reports whether the catalog treats a timestamp as unreliable because of clock skew.

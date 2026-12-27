@@ -37,7 +37,8 @@ func TestReplication(t *testing.T) {
 	machine.replicate(first, machine.backUp(kindIncremental))
 	machine.replicate()
 
-	if points := machine.onCopy("snapshots"); strings.Count(points, " complete") != 2 {
+	if points := machine.onCopy("snapshots"); strings.Count(points, " complete") != 2 ||
+		strings.Count(points, " "+kindIncremental+" ") != 1 {
 		t.Fatalf("the copies are:\n%s", points)
 	}
 

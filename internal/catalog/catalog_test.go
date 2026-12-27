@@ -42,7 +42,7 @@ func snapshot(id, name, machine, parent string, hours, total int) restic.Snapsho
 			catalog.ProductTag, catalog.DomainTag + "=" + machine, catalog.NameTag + "=" + name,
 			catalog.RunTag + "=run-" + id, restic.FilesTag + "=3",
 		},
-		Summary: restic.Summary{SnapshotID: "", Unmodified: 0, Total: total},
+		Summary: restic.Summary{SnapshotID: "", Changed: 0, Unmodified: 0, Total: total},
 	}
 }
 
@@ -101,6 +101,19 @@ func TestPoints(t *testing.T) {
 	_, err := catalog.Points(t.Context(), fakeRepository{err: errFake, snapshots: nil})
 	if !errors.Is(err, errFake) {
 		t.Errorf("error = %v", err)
+	}
+}
+
+// TestCopiedPoint reads an incremental backup from a secondary repository, where restic does not keep its parent.
+func TestCopiedPoint(t *testing.T) {
+	t.Parallel()
+
+	copied := snapshot("s1", "web", webID, "", 1, 3)
+	copied.Summary.Changed = 1
+
+	points, err := catalog.Points(t.Context(), fakeRepository{err: nil, snapshots: []restic.Snapshot{copied}})
+	if err != nil || len(points) != 1 || points[0].Full {
+		t.Errorf("points = %+v, %v", points, err)
 	}
 }
 
