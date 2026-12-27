@@ -194,7 +194,8 @@ restic init --repo /mnt/usb/virtkeep --password-file /etc/virtkeep/usb-password 
 ```
 
 En ese caso, activa también `password_file` en `secondaries.usb` antes de ejecutar `virtkeep replicate`.
-`snapshots`, `status`, `browse`, `restore`, `verify` y `consolidate` admiten `-secondary NOMBRE` para trabajar con uno.
+`snapshots`, `inspect`, `status`, `browse`, `restore`, `verify` y `consolidate` admiten `-secondary NOMBRE` para trabajar
+con uno.
 La retención no se aplica allí hasta que se ejecuta `virtkeep consolidate -secondary NOMBRE`.
 
 Límites de `restic copy`:
@@ -203,7 +204,8 @@ Límites de `restic copy`:
   dos cuentas de S3.
 - Con un principal remoto, copiar desde el hipervisor obliga a descargar los datos. Es mejor ejecutarlo junto al
   almacenamiento.
-- No conserva la referencia al snapshot padre, así que en el secundario todas las copias aparecen como `full`.
+- No conserva la referencia al snapshot padre. Una copia incremental se reconoce en el secundario porque su resumen, que
+  sí se conserva, cuenta ficheros modificados o reutilizados.
 
 ## 9. Consolidación y mantenimiento
 
