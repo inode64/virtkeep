@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
 	"io"
@@ -123,13 +124,7 @@ func addQuery[Input any](
 				return nil, nil, fmt.Errorf("encode the answer: %w", err)
 			}
 
-			return nil, rawJSON(content), nil
+			return nil, jsontext.Value(content), nil
 		},
 	)
 }
-
-// rawJSON is already encoded.
-type rawJSON []byte
-
-// MarshalJSON implements the interface of the encoder.
-func (r rawJSON) MarshalJSON() ([]byte, error) { return r, nil }
