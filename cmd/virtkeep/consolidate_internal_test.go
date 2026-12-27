@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"strings"
 	"testing"
@@ -127,6 +128,32 @@ func TestConsolidate(t *testing.T) {
 			calls: "unlock\n" + list, output: "does not say how many backups to keep: web",
 		},
 	})
+}
+
+// TestConsolidateWithoutReader loses the program that reads the result. The backups are already deleted, and what is
+// left to do is to free their space.
+func TestConsolidateWithoutReader(t *testing.T) {
+	t.Parallel()
+
+	program := fakeProgram(t, `case "$*" in *snapshots*) echo '[]' ;; *prune*) echo 'no space' >&2; exit 1 ;; esac`)
+	reader, stdout := io.Pipe()
+
+	err := reader.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var stderr strings.Builder
+
+	code := run(t.Context(), []string{
+		config.Consolidate, configOption, configure(t, keepOne), resticOption, program,
+	}, stdout, &stderr)
+
+	for _, want := range []string{"write the result", "free the space"} {
+		if code != exitFailure || !strings.Contains(stderr.String(), want) {
+			t.Errorf("code = %d, want %q in the output:\n%s", code, want, &stderr)
+		}
+	}
 }
 
 // TestSelection checks which machines are consolidated.

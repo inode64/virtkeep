@@ -70,19 +70,20 @@ func (s *settings) consolidate(ctx context.Context, logger *slog.Logger, prune b
 		return fmt.Errorf("delete the backups: %w", err)
 	}
 
+	// The backups are already deleted, so their space is freed even if nobody can read the list.
 	err = writePoints(stdout, excess)
-	if err != nil || !prune {
+	if !prune {
 		return err
 	}
 
 	logger.InfoContext(ctx, "freeing the space")
 
-	err = repository.Prune(ctx)
-	if err != nil {
-		return fmt.Errorf("free the space: %w", err)
+	pruneErr := repository.Prune(ctx)
+	if pruneErr != nil {
+		return errors.Join(err, fmt.Errorf("free the space: %w", pruneErr))
 	}
 
-	return nil
+	return err
 }
 
 // unlock returns the repository without the locks of the programs that no longer exist.
