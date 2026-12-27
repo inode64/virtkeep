@@ -68,11 +68,15 @@ func (s *settings) browse(
 	ctx context.Context, point catalog.Point, stderr io.Writer, request browse.Request,
 ) error {
 	logger := slog.New(slog.NewTextHandler(stderr, nil)).With("domain", point.Machine, "snapshot", point.Snapshot)
-	repository := s.repository()
 
 	directory, err := filepath.Abs(request.Directory)
 	if err != nil {
 		return fmt.Errorf("locate the destination: %w", err)
+	}
+
+	repository, err := s.awaitRepository(ctx, logger)
+	if err != nil {
+		return err
 	}
 
 	description, err := manifest.Read(ctx, repository, point.Snapshot)

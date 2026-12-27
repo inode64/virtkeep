@@ -9,12 +9,19 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/inode64/virtkeep/internal/hypervisor"
 	"github.com/inode64/virtkeep/internal/manifest"
 	"github.com/inode64/virtkeep/internal/recovery"
+)
+
+const (
+	// Restic needs a moment to open the repository and find the lock.
+	unlockTime  = 5 * time.Second
+	waitMessage = "waiting for the repository"
 )
 
 // lockRepository leaves the lock of a check that was killed, and returns the function that removes it.
@@ -54,14 +61,14 @@ func TestReadAfterWaiting(t *testing.T) {
 	release := machine.lockRepository()
 
 	machine.repository.WaitForLock(time.Minute)
-	// Restic needs a moment to open the repository and find the lock.
-	time.AfterFunc(5*time.Second, release)
+	time.AfterFunc(unlockTime, release)
 
 	_, err := manifest.Read(t.Context(), machine.repository, snapshot)
 	check(t, err)
 }
 
-// TestLockedRepository runs the commands that only read while another program has the repository for itself.
+// TestLockedRepository runs the commands that only read while another program has the repository for itself, and then
+// the ones that wait for it.
 func TestLockedRepository(t *testing.T) {
 	t.Parallel()
 
@@ -93,7 +100,27 @@ func TestLockedRepository(t *testing.T) {
 		t.Errorf("doctor: %v\n%s", err, report)
 	}
 
-	release()
+	time.AfterFunc(unlockTime, release)
+
+	image := filepath.Join(t.TempDir(), "vda.raw")
+
+	output, err := machine.process(binary, "restore", configFlag, path, "-disk", "vda", last, image).CombinedOutput()
+	if err != nil || !strings.Contains(string(output), waitMessage) {
+		t.Fatalf("restore: %v\n%s", err, output)
+	}
+
+	if fileDigest(t, image) != machine.digests()["vda"] {
+		t.Error("the restored disk differs")
+	}
+
+	time.AfterFunc(unlockTime, machine.lockRepository())
+
+	opened := machine.browse("-raw", last)
+	if !strings.Contains(strings.Join(opened.log, "\n"), waitMessage) {
+		t.Errorf("browse: %q", opened.log)
+	}
+
+	opened.end(syscall.SIGINT)
 }
 
 // TestRestoredCopy runs a copy next to the original machine, which must not notice it.

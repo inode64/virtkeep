@@ -2,11 +2,13 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -299,6 +301,21 @@ func openShared(values config.Restic) *restic.Repository {
 	repository.WaitForLock(lockLimit)
 
 	return repository
+}
+
+// awaitRepository returns a repository for the commands that read a whole backup: with a lock, nobody can delete it
+// meanwhile. Somebody is looking at them, and restic does not tell that it waits.
+func (s *settings) awaitRepository(ctx context.Context, logger *slog.Logger) (*restic.Repository, error) {
+	err := s.repository().Check(ctx)
+
+	switch {
+	case restic.Locked(err):
+		logger.WarnContext(ctx, "waiting for the repository, which another program has locked", "limit", lockLimit)
+	case err != nil:
+		return nil, fmt.Errorf("open the repository: %w", err)
+	}
+
+	return openShared(s.Restic), nil
 }
 
 // openUnlocked returns a repository for the commands that only read a little. A check can take hours, and they do not

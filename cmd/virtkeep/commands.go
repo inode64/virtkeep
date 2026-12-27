@@ -238,21 +238,18 @@ func restoreCommand(ctx context.Context, arguments []string, stdout, stderr io.W
 	// Restic would look for "latest" again for each part, and could mix two backups, even of different machines.
 	case strings.Trim(snapshot, "0123456789abcdef") != "":
 		return fmt.Errorf("%w: %q is not the identifier of a snapshot", errUsage, snapshot)
-	case len(*disks) == 1:
-		err = recovery.Disk(ctx, values.repository(), recovery.DiskRequest{
-			Snapshot:    snapshot,
-			Disk:        (*disks)[0],
-			Destination: destination,
-			Format:      cmp.Or(*format, recovery.FormatRaw),
-		})
-	case len(*disks) != 0:
-		err = recovery.Disks(ctx, values.repository(), recovery.DisksRequest{
+	}
+
+	logger := slog.New(slog.NewTextHandler(stderr, nil))
+
+	if len(*disks) != 0 {
+		err = values.restoreDisks(ctx, recovery.DisksRequest{
 			Snapshot: snapshot, Disks: *disks, Directory: destination, Format: cmp.Or(*format, recovery.FormatRaw),
-		})
-	default:
+		}, logger)
+	} else {
 		err = values.restoreMachine(ctx, recovery.MachineRequest{
 			Snapshot: snapshot, Directory: destination, Format: cmp.Or(*format, recovery.FormatQCOW2), Name: *name,
-		}, *define, stderr)
+		}, *define, logger)
 	}
 
 	if err != nil {
@@ -262,15 +259,41 @@ func restoreCommand(ctx context.Context, arguments []string, stdout, stderr io.W
 	return write(stdout, "%s\n", destination)
 }
 
+// restoreDisks writes a single disk to the destination itself, and several to a directory.
+func (s *settings) restoreDisks(ctx context.Context, request recovery.DisksRequest, logger *slog.Logger) error {
+	repository, err := s.awaitRepository(ctx, logger)
+	if err != nil {
+		return err
+	}
+
+	if len(request.Disks) == 1 {
+		err = recovery.Disk(ctx, repository, recovery.DiskRequest{
+			Snapshot: request.Snapshot, Disk: request.Disks[0], Destination: request.Directory, Format: request.Format,
+		})
+	} else {
+		err = recovery.Disks(ctx, repository, request)
+	}
+
+	if err != nil {
+		return fmt.Errorf("write the disks: %w", err)
+	}
+
+	return nil
+}
+
 func (s *settings) restoreMachine(
-	ctx context.Context, request recovery.MachineRequest, define bool, stderr io.Writer,
+	ctx context.Context, request recovery.MachineRequest, define bool, logger *slog.Logger,
 ) error {
-	restored, err := recovery.Machine(ctx, s.repository(), request)
+	repository, err := s.awaitRepository(ctx, logger)
+	if err != nil {
+		return err
+	}
+
+	restored, err := recovery.Machine(ctx, repository, request)
 	if err != nil {
 		return fmt.Errorf("write the machine: %w", err)
 	}
 
-	logger := slog.New(slog.NewTextHandler(stderr, nil))
 	for _, part := range restored.Missing {
 		logger.WarnContext(ctx, "the restored machine does not have a part of the original", "part", part)
 	}

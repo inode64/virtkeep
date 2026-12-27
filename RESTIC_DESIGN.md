@@ -162,13 +162,17 @@ contraseña puede leer las copias de los demás. Por defecto, un repositorio por
 | --- | --- |
 | `snapshots`, `status`, `inspect`, `consolidate -dry-run` y las consultas MCP | Leen con `--no-lock`, sin esperar |
 | `doctor` | Da por bueno el repositorio: Restic no mira los bloqueos hasta que lo ha abierto con la contraseña |
-| `backup`, `verify`, `replicate`, `consolidate` | Esperan hasta media hora |
+| `restore` y `browse` | Avisan y esperan hasta media hora |
+| `backup`, también con `-dry-run`, `verify`, `replicate` y `consolidate` | Esperan hasta media hora |
 
 Leer sin bloqueo es seguro aunque a la vez se borren copias. Restic identifica cada dato por su hash y lo comprueba al
 leerlo: si `prune` borra algo que hacía falta, la orden falla, pero nunca da otro contenido. La lista de copias puede ser
 la de mitad de un `forget`, que ya no tiene algunas de las que sobraban.
 
-`doctor` sí usa el bloqueo cuando el repositorio está libre: es un fichero, y así comprueba que se puede escribir en él.
+Las que leen una copia entera sí usan el bloqueo, porque impide que alguien la borre a la mitad. Sin él, un `prune`
+deja una sesión de `browse` abierta sin datos: cada lectura da un error de entrada y salida.
+
+También lo usa `doctor` cuando el repositorio está libre: es un fichero, y así comprueba que se puede escribir en él.
 
 ## 7. Solo añadir
 

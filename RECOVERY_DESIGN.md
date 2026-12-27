@@ -85,7 +85,8 @@ Sin `guestmount`, o si no entiende el disco, `-raw` ofrece los ficheros `<disco>
 virtkeep no monta nunca con el kernel por su cuenta.
 
 Mientras hay una sesión, Restic mantiene su bloqueo compartido: nadie puede borrar copias, y la consolidación espera.
-Por eso tiene un límite de tiempo.
+Por eso tiene un límite de tiempo. Si al empezar el repositorio está bloqueado, `browse` y `restore` avisan y
+[esperan](RESTIC_DESIGN.md#bloqueos).
 
 ### Pruebas
 
