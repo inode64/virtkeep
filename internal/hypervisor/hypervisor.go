@@ -42,6 +42,7 @@ var (
 // Client is a connection to libvirt.
 type Client struct {
 	connection   *libvirt.Libvirt
+	uri          libvirt.ConnectURI
 	tpmDirectory string
 }
 
@@ -95,14 +96,33 @@ type BackupRequest struct {
 // Connect opens a connection through the socket of the libvirt daemon. The TPM directory is where libvirt keeps the
 // state of the emulated TPMs whose definition does not name another place.
 func Connect(socket, uri, tpmDirectory string) (*Client, error) {
-	connection := libvirt.NewWithDialer(dialers.NewLocal(dialers.WithSocket(socket)))
+	client := &Client{
+		connection: libvirt.NewWithDialer(dialers.NewLocal(dialers.WithSocket(socket))),
+		uri:        libvirt.ConnectURI(uri), tpmDirectory: tpmDirectory,
+	}
 
-	err := connection.ConnectToURI(libvirt.ConnectURI(uri))
+	err := client.connection.ConnectToURI(client.uri)
 	if err != nil {
 		return nil, fmt.Errorf("connect to libvirt at %s: %w", socket, err)
 	}
 
-	return &Client{connection: connection, tpmDirectory: tpmDirectory}, nil
+	return client, nil
+}
+
+// Reconnect opens the connection again if it was lost. The other calls never do it on their own: when the daemon stops
+// during a backup, nobody knows what it did last.
+func (c *Client) Reconnect(ctx context.Context) error {
+	err := c.ready(ctx)
+	if !errors.Is(err, ErrDisconnected) {
+		return err
+	}
+
+	err = c.connection.ConnectToURI(c.uri)
+	if err != nil {
+		return fmt.Errorf("connect to libvirt again: %w", err)
+	}
+
+	return nil
 }
 
 // Close closes the connection.

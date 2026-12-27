@@ -36,6 +36,12 @@ func (p PoweredOff) MarshalText() ([]byte, error) { return []byte(p), nil }
 
 // inspect returns the machine, and starts it before if it is off and the request allows it.
 func (b *Backup) inspect(ctx context.Context, request Request) (hypervisor.Domain, error) {
+	// Libvirt can have restarted while the machine waited for its turn, which can take hours.
+	err := b.Hypervisor.Reconnect(ctx)
+	if err != nil {
+		return hypervisor.Domain{}, fmt.Errorf("inspect the domain: %w", err)
+	}
+
 	domain, err := b.Hypervisor.Domain(ctx, request.Machine, request.Exclude...)
 	if errors.Is(err, hypervisor.ErrInactive) && request.PoweredOff == PoweredOffStart {
 		b.Logger.InfoContext(ctx, "the machine is off, so it is started in pause for the backup")

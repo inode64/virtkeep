@@ -43,6 +43,8 @@ func poweredOff(running ...string) *poweredOffHypervisor {
 	return machines
 }
 
+func (*poweredOffHypervisor) Reconnect(context.Context) error { return nil }
+
 func (h *poweredOffHypervisor) Domain(_ context.Context, name string, _ ...string) (hypervisor.Domain, error) {
 	h.mutex.Lock()
 	defer h.mutex.Unlock()
@@ -165,6 +167,45 @@ func TestTurnedOffWhileWaiting(t *testing.T) {
 			t.Errorf("the backups were %v, and these machines are still on: %v", machines.begun, machines.running)
 		}
 	})
+}
+
+// restartedHypervisor has lost its connection.
+type restartedHypervisor struct {
+	*poweredOffHypervisor
+
+	connected bool
+}
+
+func (h *restartedHypervisor) Reconnect(context.Context) error {
+	h.connected = true
+
+	return nil
+}
+
+func (h *restartedHypervisor) Domain(
+	ctx context.Context, name string, exclude ...string,
+) (hypervisor.Domain, error) {
+	if !h.connected {
+		return hypervisor.Domain{}, hypervisor.ErrDisconnected
+	}
+
+	return h.poweredOffHypervisor.Domain(ctx, name, exclude...)
+}
+
+func TestReconnectsAfterWaiting(t *testing.T) {
+	t.Parallel()
+
+	backup, _ := testBackup(nil, nil)
+	backup.Hypervisor = &restartedHypervisor{poweredOffHypervisor: poweredOff("a"), connected: false}
+
+	var request Request
+
+	request.Machine = "a"
+
+	_, err := backup.inspect(t.Context(), request)
+	if err != nil {
+		t.Error(err)
+	}
 }
 
 // runAll starts a backup of each machine every second, and waits for all of them.

@@ -199,7 +199,8 @@ Con Ctrl+C, `SIGTERM` o al cerrarse el terminal, la copia se abandona, se cierra
 `nohup` la protege del cierre del terminal.
 
 Una VM puede esperar horas a que le llegue el turno. Sus discos se vuelven a leer justo antes de empezar: si entretanto
-se ha conectado otro, entra en la copia, que entonces es un FULL. Si la VM se ha apagado, se aplica `powered_off`.
+se ha conectado otro, entra en la copia, que entonces es un FULL. Si la VM se ha apagado, se aplica `powered_off`. Si
+libvirt se ha reiniciado, la conexión se abre de nuevo; durante una copia, en cambio, perderla es un fallo.
 
 Si la verificación rechaza un snapshot, borrar primero el checkpoint nuevo y después el snapshot, para que una
 interrupción entre ambos no lo dé por bueno.
@@ -264,6 +265,7 @@ Las marcadas con ✔ están en `internal/integration` y se ejecutan con `make te
   fallida no pierde cambios.
 - ✔ Staging sin espacio (prueba unitaria).
 - ✔ libvirt terminado con `SIGKILL` durante la captura: QEMU sigue con el job y la copia siguiente lo cierra.
+- ✔ libvirt reiniciado mientras otra copia espera su turno.
 - ✔ Un Linux real que no deja de escribir en dos discos. La VM restaurada arranca con su UEFI, y ella misma comprueba
   sus sistemas de ficheros, las huellas de sus archivos y que los dos discos son del mismo instante (con
   `VIRTKEEP_GUEST_IMAGE`).

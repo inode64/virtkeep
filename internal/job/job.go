@@ -45,6 +45,7 @@ type Hypervisor interface {
 	IdleMachine
 	Inventory
 
+	Reconnect(ctx context.Context) error
 	ActiveBackup(ctx context.Context, domain hypervisor.Domain) (string, error)
 	BeginBackup(ctx context.Context, domain hypervisor.Domain, request hypervisor.BackupRequest) error
 	Busy(ctx context.Context, domain hypervisor.Domain) (bool, error)

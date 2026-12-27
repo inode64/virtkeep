@@ -75,6 +75,15 @@ func TestWholeMachine(t *testing.T) {
 	}
 }
 
+func (l *lab) killLibvirt() {
+	l.t.Helper()
+
+	pid := l.signal(filepath.Join(l.runtime, "virtqemud.pid"), syscall.SIGKILL)
+	for syscall.Kill(pid, 0) == nil {
+		time.Sleep(pollPeriod)
+	}
+}
+
 // TestKilledLibvirt kills the daemon during the capture. QEMU keeps the backup job, so the next run has to find it.
 func TestKilledLibvirt(t *testing.T) {
 	t.Parallel()
@@ -85,12 +94,7 @@ func TestKilledLibvirt(t *testing.T) {
 
 	machine, backup := prepared(t)
 	killed := *backup
-	killed.Hypervisor = writingHypervisor{Hypervisor: machine.client, write: func() {
-		pid := machine.signal(filepath.Join(machine.runtime, "virtqemud.pid"), syscall.SIGKILL)
-		for syscall.Kill(pid, 0) == nil {
-			time.Sleep(pollPeriod)
-		}
-	}}
+	killed.Hypervisor = writingHypervisor{Hypervisor: machine.client, write: machine.killLibvirt}
 
 	_, err := killed.Run(t.Context(), machine.request())
 	if !errors.Is(err, hypervisor.ErrDisconnected) {
@@ -108,6 +112,45 @@ func TestKilledLibvirt(t *testing.T) {
 	machine.client = machine.dial()
 	machine.write("vda", 3*regionSize, block, 3)
 	requireIncremental(machine, machine.backup(), 2)
+}
+
+// TestLibvirtRestartsWhileWaiting restarts the daemon during a backup. The next one was already waiting for its turn,
+// and must not fail too.
+func TestLibvirtRestartsWhileWaiting(t *testing.T) {
+	t.Parallel()
+
+	if isSystem() {
+		t.Skip("the system daemon is shared with the other tests")
+	}
+
+	machine, backup := prepared(t)
+	waiting := machine.backup()
+	backup.Slots = job.NewSlots(1, 1)
+	client := machine.dial()
+	waiting.Hypervisor, waiting.Slots = client, backup.Slots
+	finished := make(chan error, 1)
+
+	backup.Hypervisor = writingHypervisor{Hypervisor: machine.client, write: func() {
+		go func() {
+			_, err := waiting.Run(t.Context(), machine.request())
+			finished <- err
+		}()
+
+		machine.killLibvirt()
+		// virsh starts it again.
+		machine.command("virsh", "domstate", machine.name)
+	}}
+
+	_, err := backup.Run(t.Context(), machine.request())
+	if !errors.Is(err, hypervisor.ErrDisconnected) {
+		t.Errorf("error = %v, want ErrDisconnected", err)
+	}
+
+	check(t, <-finished)
+	check(t, client.Close())
+	check(t, machine.client.Close())
+
+	machine.client = machine.dial()
 }
 
 func TestScratchReserveIsCheckedBeforeStarting(t *testing.T) {

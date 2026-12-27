@@ -321,7 +321,7 @@ func TestForeignCheckpointsAreNeverDeleted(t *testing.T) {
 	t.Parallel()
 
 	// Without a connection, any call to libvirt would panic.
-	client := &Client{connection: nil, tpmDirectory: ""}
+	client := &Client{connection: nil, uri: "", tpmDirectory: ""}
 
 	for _, name := range []string{"other", "", "Virtkeep-1"} {
 		err := client.DiscardCheckpoint(t.Context(), Domain{}, name)

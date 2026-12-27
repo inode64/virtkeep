@@ -96,6 +96,8 @@ func (h refreshedMachine) Domain(context.Context, string, ...string) (hypervisor
 	return h.domain, nil
 }
 
+func (refreshedMachine) Reconnect(context.Context) error { return nil }
+
 func (refreshedMachine) Idle(context.Context, hypervisor.Domain) (bool, error) {
 	return false, errFake
 }
