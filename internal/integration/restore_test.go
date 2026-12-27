@@ -94,11 +94,9 @@ func TestLockedRepository(t *testing.T) {
 		t.Errorf("inspect:\n%s", output)
 	}
 
-	// There is no libvirt.
-	report, err := machine.process(binary, "doctor", configFlag, path).Output()
-	if err == nil || !strings.Contains(string(report), "ok   repository: ") {
-		t.Errorf("doctor: %v\n%s", err, report)
-	}
+	machine.requireDiagnosis(binary, path, "ok   repository: it exists and the password is right, but it is locked: ")
+	machine.requireDiagnosis(binary, path, "exclusively by PID ")
+	machine.requireDiagnosis(binary, path, "FAIL repository: ", "RESTIC_PASSWORD=wrong")
 
 	time.AfterFunc(unlockTime, release)
 
@@ -121,6 +119,36 @@ func TestLockedRepository(t *testing.T) {
 	}
 
 	opened.end(syscall.SIGINT)
+}
+
+// TestReadOnlyRepository checks that doctor does not accept a repository where the backups cannot be written.
+func TestReadOnlyRepository(t *testing.T) {
+	t.Parallel()
+
+	if isSystem() {
+		t.Skip("root can write anywhere")
+	}
+
+	machine := newLab(t)
+	locks := filepath.Join(machine.directory, "repository", "locks")
+	info, err := os.Stat(locks)
+	check(t, err)
+	check(t, os.Chmod(locks, info.Mode()&^0o222))
+	machine.requireDiagnosis(buildCommand(t), machine.localConfig(), "FAIL repository: ")
+	check(t, os.Chmod(locks, info.Mode()))
+}
+
+// requireDiagnosis runs doctor where there is no libvirt, so it always fails.
+func (l *lab) requireDiagnosis(binary, path, want string, environment ...string) {
+	l.t.Helper()
+
+	process := l.process(binary, "doctor", configFlag, path, "-socket", "/nonexistent")
+	process.Env = slices.Concat(process.Env, environment)
+
+	report, err := process.Output()
+	if err == nil || !strings.Contains(string(report), want) {
+		l.t.Errorf("doctor: %v, want %q in:\n%s", err, want, report)
+	}
 }
 
 // TestRestoredCopy runs a copy next to the original machine, which must not notice it.

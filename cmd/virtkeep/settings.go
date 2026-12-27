@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/inode64/virtkeep/internal/config"
@@ -310,12 +311,19 @@ func (s *settings) awaitRepository(ctx context.Context, logger *slog.Logger) (*r
 
 	switch {
 	case restic.Locked(err):
-		logger.WarnContext(ctx, "waiting for the repository, which another program has locked", "limit", lockLimit)
+		logger.WarnContext(ctx, "waiting for the repository, which another program has locked", "limit", lockLimit,
+			"lock", oneLine(err))
 	case err != nil:
 		return nil, fmt.Errorf("open the repository: %w", err)
 	}
 
 	return openShared(s.Restic), nil
+}
+
+// oneLine keeps all that restic says of a lock. The program that made it may no longer exist, and then somebody has to
+// remove it.
+func oneLine(err error) string {
+	return strings.ReplaceAll(err.Error(), "\n", "; ")
 }
 
 // openUnlocked returns a repository for the commands that only read a little. A check can take hours, and they do not

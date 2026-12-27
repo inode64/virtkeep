@@ -63,10 +63,19 @@ func TestDoctorScratch(t *testing.T) {
 func TestLockedRepository(t *testing.T) {
 	t.Parallel()
 
-	for code, valid := range map[string]bool{"11": true, "12": false} {
-		_, err := checkRepository(t.Context(), restic.New(fakeProgram(t, "exit "+code), nil))
-		if (err == nil) != valid {
-			t.Errorf("exit code %s: %v", code, err)
+	program := fakeProgram(t, `printf 'locked by PID 7 on other\nlock was created (9h ago)\n' >&2; exit 11`)
+
+	// The lock can belong to a program that no longer exists, and only its owner and its age tell that.
+	detail, err := checkRepository(t.Context(), restic.New(program, nil))
+	if err != nil || !strings.Contains(detail, "by PID 7 on other; lock was created (9h ago)") {
+		t.Errorf("checkRepository() = %q, %v", detail, err)
+	}
+
+	// The repository cannot be written, does not exist, or has another password.
+	for _, code := range []string{"1", "10", "12"} {
+		_, err = checkRepository(t.Context(), restic.New(fakeProgram(t, "exit "+code), nil))
+		if err == nil {
+			t.Errorf("exit code %s: the repository is accepted", code)
 		}
 	}
 }

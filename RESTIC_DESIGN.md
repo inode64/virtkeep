@@ -161,7 +161,7 @@ contraseña puede leer las copias de los demás. Por defecto, un repositorio por
 | Órdenes | Qué hacen |
 | --- | --- |
 | `snapshots`, `status`, `inspect`, `consolidate -dry-run` y las consultas MCP | Leen con `--no-lock`, sin esperar |
-| `doctor` | Da por bueno el repositorio: Restic no mira los bloqueos hasta que lo ha abierto con la contraseña |
+| `doctor` | Da por bueno el repositorio, porque Restic lo abre antes de mirar los bloqueos, y muestra el que hay |
 | `restore` y `browse` | Avisan y esperan hasta media hora |
 | `backup`, también con `-dry-run`, `verify`, `replicate` y `consolidate` | Esperan hasta media hora |
 
@@ -173,6 +173,10 @@ Las que leen una copia entera sí usan el bloqueo, porque impide que alguien la 
 deja una sesión de `browse` abierta sin datos: cada lectura da un error de entrada y salida.
 
 También lo usa `doctor` cuando el repositorio está libre: es un fichero, y así comprueba que se puede escribir en él.
+
+Un proceso que termina de golpe deja su bloqueo, y esperar no sirve de nada. Por eso `doctor`, `restore` y `browse`
+muestran de quién es y su antigüedad. Un proceso vivo lo renueva cada 5 minutos: si tiene más de 30, o es de un proceso
+de este equipo que ya no existe, `restic unlock` lo quita. `verify` y `consolidate` lo hacen al empezar.
 
 ## 7. Solo añadir
 

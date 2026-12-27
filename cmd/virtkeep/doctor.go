@@ -118,7 +118,7 @@ func checkRepository(ctx context.Context, repository *restic.Repository) (string
 	// It takes the lock when it can, because that also proves that the repository can be written.
 	err := repository.Check(ctx)
 	if restic.Locked(err) {
-		return "it exists and the password is right; another program has locked it", nil
+		return "it exists and the password is right, but it is locked: " + oneLine(err), nil
 	}
 
 	if err != nil {
