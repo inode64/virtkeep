@@ -291,6 +291,21 @@ func TestFetch(t *testing.T) {
 	}
 }
 
+// TestDumpAfterWaiting gives what a program receives when restic had to wait for the repository.
+func TestDumpAfterWaiting(t *testing.T) {
+	t.Parallel()
+
+	repository, _ := fake(t, "", `case "$*" in *--quiet*) ;; *) echo 'repo already locked, waiting' ;; esac; echo data`)
+	repository.WaitForLock(time.Minute)
+
+	var output strings.Builder
+
+	err := repository.Dump(t.Context(), "id", "/file", &output)
+	if err != nil || output.String() != "data\n" {
+		t.Errorf("it wrote %q, %v", &output, err)
+	}
+}
+
 func TestForgetNothingRunsNothing(t *testing.T) {
 	t.Parallel()
 

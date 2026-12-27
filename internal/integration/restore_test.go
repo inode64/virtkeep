@@ -5,13 +5,60 @@ package integration_test
 import (
 	"bytes"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/inode64/virtkeep/internal/hypervisor"
+	"github.com/inode64/virtkeep/internal/manifest"
 	"github.com/inode64/virtkeep/internal/recovery"
 )
+
+// lockRepository leaves the lock of a check that was killed, and returns the function that removes it.
+func (l *lab) lockRepository() func() {
+	l.t.Helper()
+
+	checking := l.process("restic", "check")
+	check(l.t, checking.Start())
+
+	locks := filepath.Join(l.directory, "repository", "locks")
+
+	for deadline := time.Now().Add(readyLimit); time.Now().Before(deadline); time.Sleep(pollPeriod) {
+		found, err := filepath.Glob(filepath.Join(locks, "*[0-9a-f]"))
+		check(l.t, err)
+
+		// Restic writes it with another name, which has a suffix, and waits before it goes on.
+		if len(found) == 1 && !strings.Contains(found[0], "-tmp-") {
+			check(l.t, checking.Process.Kill())
+			l.t.Logf("the check ended: %v", checking.Wait())
+
+			return func() { check(l.t, os.Remove(found[0])) }
+		}
+	}
+
+	l.t.Fatal("restic check did not lock the repository")
+
+	return nil
+}
+
+// TestReadAfterWaiting reads a file when the repository was locked at first. Restic says that it waits in the same
+// place where it writes the content.
+func TestReadAfterWaiting(t *testing.T) {
+	t.Parallel()
+
+	machine := newLab(t)
+	snapshot := machine.run(machine.backup()).SnapshotID
+	release := machine.lockRepository()
+
+	machine.repository.WaitForLock(time.Minute)
+	// Restic needs a moment to open the repository and find the lock.
+	time.AfterFunc(5*time.Second, release)
+
+	_, err := manifest.Read(t.Context(), machine.repository, snapshot)
+	check(t, err)
+}
 
 // TestRestoredCopy runs a copy next to the original machine, which must not notice it.
 func TestRestoredCopy(t *testing.T) {

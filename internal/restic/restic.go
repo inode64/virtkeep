@@ -407,7 +407,8 @@ func (r *Repository) Changed(ctx context.Context, older, newer string) ([]string
 
 // Dump writes a file, or a directory as a tar archive.
 func (r *Repository) Dump(ctx context.Context, snapshotID, path string, output io.Writer) error {
-	command, stderr := r.command(ctx, "dump", "--archive", "tar", inside(snapshotID), path)
+	// When restic has waited for a lock, it says so in front of the content. The other commands print JSON, without it.
+	command, stderr := r.command(ctx, "dump", "--quiet", "--archive", "tar", inside(snapshotID), path)
 	command.Stdout = output
 
 	return explain(command.Run(), stderr)
