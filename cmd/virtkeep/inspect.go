@@ -60,6 +60,10 @@ func listCommand(ctx context.Context, arguments []string, stdout, stderr io.Writ
 			configured = "yes"
 		}
 
+		if len(machine.Disks) == 0 {
+			table.row(machine.Name, state, configured, noValue, noValue, noValue, noValue, noValue)
+		}
+
 		for _, disk := range machine.Disks {
 			backup := "yes"
 			if disk.Whole {

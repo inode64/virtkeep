@@ -40,20 +40,26 @@ func (l *lab) defineOff() (string, string) {
 
 	name := l.name + "-off"
 	image := filepath.Join(l.directory, "off.qcow2")
-	definition := filepath.Join(l.directory, "off.xml")
 
 	l.command("qemu-img", "create", "-q", "-f", "qcow2", image, "3M")
+	l.define(name, `<disk type='file' device='disk'><driver name='qemu' type='qcow2'/><source file='`+image+`'/>
+<target dev='vda'/></disk>`)
+
+	return name, image
+}
+
+func (l *lab) define(name, disks string) {
+	l.t.Helper()
+
+	definition := filepath.Join(l.directory, name+".xml")
 	check(l.t, os.WriteFile(definition, fmt.Appendf(nil, `<domain type='kvm'><name>%s</name>
-<memory unit='MiB'>32</memory><os><type arch='x86_64' machine='q35'>hvm</type></os><devices>
-<disk type='file' device='disk'><driver name='qemu' type='qcow2'/><source file='%s'/><target dev='vda'/></disk>
-</devices></domain>`, name, image), 0o600))
+<memory unit='MiB'>32</memory><os><type arch='x86_64' machine='q35'>hvm</type></os><devices>%s</devices></domain>`,
+		name, disks), 0o600))
 	l.command("virsh", "define", definition)
 	l.t.Cleanup(func() {
 		l.command("sh", "-c", "virsh destroy "+name+" || true")
 		l.command("virsh", "undefine", name, "--checkpoints-metadata")
 	})
-
-	return name, image
 }
 
 type listedMachine struct {
@@ -69,6 +75,8 @@ func TestMachineList(t *testing.T) {
 	binary := buildCommand(t)
 	machine := newLab(t)
 	off, image := machine.defineOff()
+	diskless := machine.name + "-without"
+	machine.define(diskless, "")
 	path := machine.listMachines(machine.name)
 
 	var listed []listedMachine
@@ -79,7 +87,7 @@ func TestMachineList(t *testing.T) {
 	listed = slices.DeleteFunc(listed, func(entry listedMachine) bool {
 		return !strings.HasPrefix(entry.Name, machine.name)
 	})
-	if len(listed) != 2 {
+	if len(listed) != 3 {
 		t.Fatalf("listed %+v", listed)
 	}
 
@@ -96,7 +104,7 @@ func TestMachineList(t *testing.T) {
 	machine.requireAssistant(binary, path, "list_machines", nil, `"name":"`+off+`"`)
 
 	table := machine.command(binary, "list", "-config", path)
-	if !strings.Contains(table, "MACHINE") || !strings.Contains(table, "64MiB") {
+	if !strings.Contains(table, "MACHINE") || !strings.Contains(table, "64MiB") || !strings.Contains(table, diskless) {
 		t.Errorf("the table is:\n%s", table)
 	}
 }
