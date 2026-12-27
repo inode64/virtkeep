@@ -158,6 +158,33 @@ func TestLongTextIsCut(t *testing.T) {
 	}
 }
 
+// TestBrokenTextIsSent sends the output of a program cut in the middle of a character, which JSON does not accept.
+func TestBrokenTextIsSent(t *testing.T) {
+	t.Parallel()
+
+	var body map[string]string
+
+	server := httptest.NewTestServer(t, http.HandlerFunc(func(_ http.ResponseWriter, request *http.Request) {
+		err := json.UnmarshalRead(request.Body, &body)
+		if err != nil {
+			t.Error(err)
+		}
+	}))
+
+	broken := message()
+	broken.Text = "web: " + "ñ"[1:] + "o space"
+
+	err := notify.Send(t.Context(), map[string]notify.Channel{"team": webhook(notify.TypeSlack, hook)},
+		post.Sender{Transport: server.Client().Transport}, broken)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if text := body["text"]; !strings.HasSuffix(text, "web: \uFFFDo space") {
+		t.Errorf("sent %q", text)
+	}
+}
+
 // TestEmail talks to a mail server on this computer, which is the only one that may not encrypt the connection.
 func TestEmail(t *testing.T) {
 	t.Parallel()

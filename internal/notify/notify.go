@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/inode64/virtkeep/internal/post"
 )
@@ -127,6 +128,8 @@ func (c Channel) validateEmail() error {
 
 // Send sends the message through every channel, and tells which ones failed.
 func Send(ctx context.Context, channels map[string]Channel, sender post.Sender, message Message) error {
+	// It can have the output of another program cut in the middle of a character, and JSON does not accept that.
+	message.Text = strings.ToValidUTF8(message.Text, string(utf8.RuneError))
 	if len(message.Text) > maxText {
 		message.Text = strings.ToValidUTF8(message.Text[:maxText], "") + "…"
 	}
