@@ -334,6 +334,30 @@ func TestTrialRejectsSizeOverflow(t *testing.T) {
 	}
 }
 
+func TestTrialOfDiskWithoutSize(t *testing.T) {
+	t.Parallel()
+
+	var description manifest.Manifest
+
+	description.Version = manifest.Version
+	description.Disks = []manifest.Disk{
+		manifest.NewDisk("vda", region.Layout{DiskSize: 0, RegionSize: 4}, region.Set{}),
+	}
+
+	data, err := description.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	source := repository(t, nil, entry{manifest.DomainPath, smallDomain})
+	source.manifest = data
+
+	size, err := recovery.Trial(t.Context(), source, "snapshot", t.TempDir(), 0)
+	if err != nil || size != 0 {
+		t.Errorf("size = %d, error = %v, want an empty disk", size, err)
+	}
+}
+
 func TestTrial(t *testing.T) {
 	t.Parallel()
 

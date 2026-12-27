@@ -110,9 +110,10 @@ func Trial(ctx context.Context, repository Repository, snapshotID, base string, 
 	for _, disk := range description.Disks {
 		length := disk.Present() * disk.RegionSize
 
-		last := disk.Layout().Count() - 1
-		if !disk.IsAbsent(last) {
-			length -= disk.RegionSize - disk.Layout().Length(last)
+		// A disk without size has no last region.
+		count := disk.Layout().Count()
+		if count != 0 && !disk.IsAbsent(count-1) {
+			length -= disk.RegionSize - disk.Layout().Length(count-1)
 		}
 
 		if length > math.MaxUint64-size {
