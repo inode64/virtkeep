@@ -22,6 +22,7 @@ import (
 
 const (
 	statusName   = "status"
+	restoreName  = "restore"
 	resticOption = "-restic"
 	configOption = "-config"
 	socketOption = "-socket"
@@ -115,12 +116,17 @@ func TestRun(t *testing.T) {
 			arguments: []string{statusName, configOption, empty, resticOption, missingFile}, code: exitFailure,
 		},
 		{
+			name: "restore of a moving snapshot", stdout: "", stderr: "identifier",
+			arguments: []string{restoreName, configOption, empty, resticOption, missingFile, "latest", "x"},
+			code:      exitUsage,
+		},
+		{
 			name: "restore needs two names", stdout: "", stderr: "2 arguments",
-			arguments: []string{"restore", configOption, empty, "x"}, code: exitUsage,
+			arguments: []string{restoreName, configOption, empty, "x"}, code: exitUsage,
 		},
 		{
 			name: "disks have no identity", stdout: "", stderr: "for a whole machine",
-			arguments: []string{"restore", configOption, empty, "-disk=a", "-disk=b", "-define", "x", "y"},
+			arguments: []string{restoreName, configOption, empty, "-disk=a", "-disk=b", "-define", "x", "y"},
 			code:      exitUsage,
 		},
 	})
@@ -234,7 +240,7 @@ func TestScratchReserveCannotBeDisabled(t *testing.T) {
 	}
 
 	// A broken backup configuration must not block recovery.
-	err = newSettings("restore", io.Discard).parse([]string{configOption, path})
+	err = newSettings(restoreName, io.Discard).parse([]string{configOption, path})
 	if err != nil {
 		t.Fatal(err)
 	}

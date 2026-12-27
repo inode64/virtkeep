@@ -235,6 +235,9 @@ func restoreCommand(ctx context.Context, arguments []string, stdout, stderr io.W
 		return fmt.Errorf("%w: the format must be qcow2 or raw", errUsage)
 	case len(*disks) != 0 && (*name != "" || *define):
 		return fmt.Errorf("%w: -name and -define are for a whole machine", errUsage)
+	// Restic would look for "latest" again for each part, and could mix two backups, even of different machines.
+	case strings.Trim(snapshot, "0123456789abcdef") != "":
+		return fmt.Errorf("%w: %q is not the identifier of a snapshot", errUsage, snapshot)
 	case len(*disks) == 1:
 		err = recovery.Disk(ctx, values.repository(), recovery.DiskRequest{
 			Snapshot:    snapshot,
