@@ -94,6 +94,25 @@ func TestDecodeRequiresDistinctDisks(t *testing.T) {
 	}
 }
 
+// TestDiskWithoutSize reads the backup of a machine that has an image of 0 bytes, which QEMU accepts.
+func TestDiskWithoutSize(t *testing.T) {
+	t.Parallel()
+
+	description := sample()
+	empty := manifest.NewDisk("vdb", region.Layout{DiskSize: 0, RegionSize: 10}, nil)
+	description.Disks = append(description.Disks, empty)
+
+	data, err := description.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = manifest.Decode(data)
+	if err != nil || empty.Present() != 0 {
+		t.Errorf("%d regions, %v", empty.Present(), err)
+	}
+}
+
 func TestDecodeRejectsInvalidManifests(t *testing.T) {
 	t.Parallel()
 

@@ -237,7 +237,7 @@ func (d Disk) validate() error {
 	}
 
 	// File offsets are signed.
-	if d.Size == 0 || d.Size > math.MaxInt64 || d.RegionSize == 0 || d.RegionSize > math.MaxInt64 {
+	if d.Size > math.MaxInt64 || d.RegionSize == 0 || d.RegionSize > math.MaxInt64 {
 		return fmt.Errorf("%w: %s", errLayout, d.Name)
 	}
 
