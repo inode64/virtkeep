@@ -44,6 +44,7 @@ de las VM configuradas y termina. Si más adelante hay un modo servicio, será u
 | `restore` | Recuperar discos o la VM |
 | `replicate` | Copiar a los repositorios secundarios lo que les falte |
 | `verify`, `doctor` | Comprobar copias y entorno |
+| `completion` | Escribir el guion que completa los comandos en bash, a partir de la ayuda de cada uno |
 
 ### Configuración (`internal/config`)
 

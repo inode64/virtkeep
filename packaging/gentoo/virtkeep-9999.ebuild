@@ -3,7 +3,7 @@
 
 EAPI=8
 
-inherit go-module optfeature systemd
+inherit go-module optfeature shell-completion systemd
 
 DESCRIPTION="Continuous backups of libvirt virtual machines in a restic repository"
 HOMEPAGE="https://github.com/inode64/virtkeep"
@@ -55,6 +55,7 @@ src_test() {
 src_install() {
 	dobin bin/virtkeep
 	systemd_dounit packaging/systemd/*
+	newbashcomp cmd/virtkeep/virtkeep.bash virtkeep
 
 	local DOCS=( README.md docs/COMPATIBILITY.md examples )
 	einstalldocs

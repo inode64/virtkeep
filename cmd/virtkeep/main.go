@@ -37,6 +37,7 @@ Commands:
   status                           show the last backup of each machine, and fail if one is late
   doctor                           check the configuration, the programs and the machines
   mcp                              answer the questions of an AI assistant, which cannot change anything
+  completion bash                  print the script that completes the commands in bash
   version                          show the version
 
 Without names, backup copies the machines of the configuration file. What that file
@@ -98,11 +99,14 @@ func dispatch(ctx context.Context, arguments []string, stdout, stderr io.Writer)
 		return versionCommand(stdout)
 	case "help", "-h", "--help":
 		return printUsage(stdout, nil)
+	case completeName:
+		return completeCommand(ctx, rest, stdout)
 	}
 
 	command, found := map[string]func(context.Context, []string, io.Writer, io.Writer) error{
 		backupName:         backupCommand,
 		"browse":           browseCommand,
+		completionName:     completionCommand,
 		doctorName:         doctorCommand,
 		"list":             listCommand,
 		"inspect":          inspectCommand,

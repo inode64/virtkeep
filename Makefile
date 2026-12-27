@@ -86,6 +86,7 @@ deadcode:
 
 lint-shell:
 	git ls-files -z --cached --others --exclude-standard '*.sh' | xargs -0 shellcheck
+	shellcheck --shell=bash cmd/virtkeep/virtkeep.bash
 
 lint-workflows:
 	actionlint
@@ -135,6 +136,7 @@ install:
 	install -D -m 755 -t "$(DESTDIR)$(PREFIX)/bin" "$(BUILD_DIR)/virtkeep"
 	install -D -m 644 -t "$(DESTDIR)$(PREFIX)/share/doc/virtkeep" LICENSE README.md examples/*
 	install -D -m 644 -t "$(DESTDIR)$(PREFIX)/lib/systemd/system" packaging/systemd/*
+	install -D -m 644 cmd/virtkeep/virtkeep.bash "$(DESTDIR)$(PREFIX)/share/bash-completion/completions/virtkeep"
 
 release:
 	sh packaging/release.sh "$(VERSION)" "$(BUILD_DIR)/release"

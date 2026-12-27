@@ -69,6 +69,10 @@ Sin systemd, [`examples/virtkeep.cron`](examples/virtkeep.cron) hace lo mismo. S
 hipervisor, el mantenimiento se programa en otra máquina. Para Gentoo hay un ebuild en
 [`packaging/gentoo`](packaging/gentoo), que se copia a `app-backup/virtkeep` de un overlay.
 
+Con el paquete `bash-completion`, el tabulador completa los comandos, sus opciones y los nombres de las VM y de los
+repositorios secundarios. Esos nombres solo los obtiene quien puede leer la configuración. Sin ese paquete, o con un
+binario instalado a mano, añade `source <(virtkeep completion bash)` a `~/.bashrc`.
+
 ## Configuración
 
 Como root, virtkeep lee `/etc/virtkeep/virtkeep.yaml`. Sin privilegios busca `virtkeep/virtkeep.yaml` en
