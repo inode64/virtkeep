@@ -3,6 +3,8 @@ package regionfs
 import (
 	"bytes"
 	"math"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/inode64/virtkeep/internal/manifest"
@@ -22,5 +24,42 @@ func TestReadAcrossLargeRegions(t *testing.T) {
 		if err != nil || count != 2 || !bytes.Equal(buffer, []byte{0, 0}) {
 			t.Errorf("region size %d: read %d bytes %v, %v", size, count, buffer, err)
 		}
+	}
+}
+
+// TestRegionOutsideTheSnapshot reads a backup that somebody has changed so that a region is a link to another file.
+func TestRegionOutsideTheSnapshot(t *testing.T) {
+	t.Parallel()
+
+	const size = 4
+
+	directory := t.TempDir()
+	secret := filepath.Join(directory, "secret")
+	source := filepath.Join(directory, "snapshot")
+	file := filepath.Join(source, region.Path("vda", 0))
+
+	err := os.WriteFile(secret, []byte("host"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = os.MkdirAll(filepath.Dir(file), 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = os.Symlink(secret, file)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	disk := new(image)
+	disk.directory = source
+	disk.disk = manifest.NewDisk("vda", region.Layout{DiskSize: size, RegionSize: size}, region.Set{0: {}})
+	buffer := make([]byte, size)
+
+	_, err = disk.fill(buffer, 0)
+	if err == nil || string(buffer) == "host" {
+		t.Errorf("read %q, %v", buffer, err)
 	}
 }

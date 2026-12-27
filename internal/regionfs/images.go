@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"syscall"
 
 	"github.com/hanwen/go-fuse/v2/fs"
@@ -103,7 +102,7 @@ func (i *image) fill(buffer []byte, offset uint64) (int, error) {
 
 // load reads from the file of the region. The kernel and restic have their own caches.
 func (i *image) load(part []byte, index, start uint64) error {
-	file, err := os.Open(filepath.Join(i.directory, region.Path(i.disk.Name, index)))
+	file, err := os.OpenInRoot(i.directory, region.Path(i.disk.Name, index))
 	if err != nil {
 		return fmt.Errorf("open the region: %w", err)
 	}
