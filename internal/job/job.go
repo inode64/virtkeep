@@ -117,7 +117,6 @@ type Result struct {
 	// Files is the number of files of the snapshot, and Read how many of them had to be read.
 	Files int
 	Read  int
-	Run   uuid.UUID
 	Full  bool
 }
 

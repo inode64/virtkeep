@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/inode64/virtkeep/internal/catalog"
 	"github.com/inode64/virtkeep/internal/job"
 	"github.com/inode64/virtkeep/internal/restic"
 )
@@ -74,7 +75,7 @@ func TestStagedChanges(t *testing.T) {
 
 	machine.verify(t, result.SnapshotID, expected)
 
-	machine.requireCaptureTime(result, captured)
+	machine.requireCaptureTime(result.SnapshotID, captured)
 	requireIncremental(machine, backup, 1)
 
 	requireNoStagingFiles(t, backup.Directory+"/"+domain.UUID.String())
@@ -120,18 +121,16 @@ func requireNoStagingFiles(t *testing.T, directory string) {
 }
 
 // The capture time rounds up to a whole second for Restic. Reconciliation and upload can both take longer.
-func (l *lab) requireCaptureTime(result job.Result, captured time.Time) {
+func (l *lab) requireCaptureTime(snapshotID string, captured time.Time) {
 	l.t.Helper()
 
-	snapshots, err := l.repository.Snapshots(l.t.Context(), "run="+result.Run.String())
+	points, err := catalog.Points(l.t.Context(), l.repository)
+	check(l.t, err)
+	point, err := catalog.FindSnapshot(points, snapshotID)
 	check(l.t, err)
 
-	if len(snapshots) != 1 {
-		l.t.Fatalf("found %d snapshots for the run, want one", len(snapshots))
-	}
-
-	delay := snapshots[0].Time.Sub(captured)
+	delay := point.Time.Sub(captured)
 	if delay < 0 || delay >= time.Second {
-		l.t.Errorf("snapshot time %v does not match the capture at %v", snapshots[0].Time, captured)
+		l.t.Errorf("snapshot time %v does not match the capture at %v", point.Time, captured)
 	}
 }

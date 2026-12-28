@@ -205,7 +205,7 @@ func (b *Backup) upload(
 	summary, err := b.Repository.Backup(ctx, upload)
 
 	result := Result{
-		Run: request.run, SnapshotID: summary.SnapshotID, Full: request.base == nil,
+		SnapshotID: summary.SnapshotID, Full: request.base == nil,
 		Files: len(tree.files), Read: tree.read, clean: tree.clean, appeared: tree.appeared,
 	}
 
