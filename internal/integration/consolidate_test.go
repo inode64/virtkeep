@@ -16,7 +16,7 @@ func TestConsolidation(t *testing.T) {
 
 	const backups = 4
 
-	binary := buildCommand(t)
+	binary := program()
 	machine, backup := prepared(t)
 	digests := machine.digests()
 

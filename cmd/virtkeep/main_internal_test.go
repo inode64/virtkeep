@@ -115,9 +115,24 @@ func TestRun(t *testing.T) {
 			name: "status needs restic", stdout: "", stderr: "list the snapshots",
 			arguments: []string{statusName, configOption, empty, resticOption, missingFile}, code: exitFailure,
 		},
+	})
+}
+
+// TestRunRestore checks what restore refuses before it reads the repository.
+func TestRunRestore(t *testing.T) {
+	t.Parallel()
+
+	empty := configure(t, "{}")
+
+	testRuns(t, []runCase{
 		{
 			name: "restore of a moving snapshot", stdout: "", stderr: "identifier",
 			arguments: []string{restoreName, configOption, empty, resticOption, missingFile, "latest", "x"},
+			code:      exitUsage,
+		},
+		{
+			name: "restore of any snapshot", stdout: "", stderr: "identifier",
+			arguments: []string{restoreName, configOption, empty, resticOption, missingFile, "", "x"},
 			code:      exitUsage,
 		},
 		{

@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"debug/elf"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -15,33 +14,10 @@ import (
 	"time"
 )
 
-// buildCommand compiles the program, unless the environment names one that is already compiled: the machine that runs
-// the tests may not have Go.
-func buildCommand(t *testing.T) string {
-	t.Helper()
-
-	if compiled := os.Getenv("VIRTKEEP_BINARY"); compiled != "" {
-		return compiled
-	}
-
-	binary := filepath.Join(t.TempDir(), "virtkeep")
-	//nolint:gosec // The output path is inside the test directory.
-	build := exec.CommandContext(t.Context(), "go", "build", "-o", binary, "../../cmd/virtkeep")
-
-	build.Env = append(os.Environ(), "CGO_ENABLED=0")
-
-	output, err := build.CombinedOutput()
-	if err != nil {
-		t.Fatalf("build: %v\n%s", err, output)
-	}
-
-	return binary
-}
-
 func TestCommandLine(t *testing.T) {
 	t.Parallel()
 
-	binary := buildCommand(t)
+	binary := program()
 
 	image, err := elf.Open(binary)
 	check(t, err)
@@ -99,7 +75,7 @@ func TestKilledProcess(t *testing.T) {
 		t.Run(signal.String(), func(t *testing.T) {
 			t.Parallel()
 
-			binary := buildCommand(t)
+			binary := program()
 			machine := newLab(t)
 			arguments := machine.backupArguments()
 
@@ -142,7 +118,7 @@ func TestClosedOutput(t *testing.T) {
 	check(t, err)
 	check(t, reader.Close())
 
-	command := buildCommand(t)
+	command := program()
 
 	process := machine.process(command, machine.backupArguments()...)
 	process.Stderr = writer

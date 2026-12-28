@@ -249,7 +249,8 @@ func restoreCommand(ctx context.Context, arguments []string, stdout, stderr io.W
 	case len(*disks) != 0 && (*name != "" || *define):
 		return fmt.Errorf("%w: -name and -define are for a whole machine", errUsage)
 	// Restic would look for "latest" again for each part, and could mix two backups, even of different machines.
-	case strings.Trim(snapshot, "0123456789abcdef") != "":
+	// And it takes an empty identifier as the only snapshot of a repository.
+	case snapshot == "" || strings.Trim(snapshot, "0123456789abcdef") != "":
 		return fmt.Errorf("%w: %q is not the identifier of a snapshot", errUsage, snapshot)
 	}
 

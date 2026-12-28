@@ -2,6 +2,7 @@ package restic_test
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -303,6 +304,33 @@ func TestDumpAfterWaiting(t *testing.T) {
 	err := repository.Dump(t.Context(), "id", "/file", &output)
 	if err != nil || output.String() != "data\n" {
 		t.Errorf("it wrote %q, %v", &output, err)
+	}
+}
+
+// TestForgetMany deletes more snapshots than the system accepts in the arguments of one program.
+func TestForgetMany(t *testing.T) {
+	t.Parallel()
+
+	binary, _ := fakeProgram(t, "", "printf '%s\\n' \"$@\" >>\"$0.all\"\n")
+	identifiers := make([]string, 40_000)
+
+	for index := range identifiers {
+		identifiers[index] = fmt.Sprintf("%064x", index)
+	}
+
+	err := restic.New(binary, os.Environ()).Forget(t.Context(), identifiers...)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	content, err := os.ReadFile(binary + ".all") //nolint:gosec // The path is inside the test directory.
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	deleted := slices.DeleteFunc(strings.Fields(string(content)), func(word string) bool { return word == "forget" })
+	if !slices.Equal(deleted, identifiers) {
+		t.Errorf("deleted %d snapshots, want %d in the same order", len(deleted), len(identifiers))
 	}
 }
 

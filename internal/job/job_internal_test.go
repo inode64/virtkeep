@@ -301,6 +301,13 @@ func TestReconcileUnusableParent(t *testing.T) {
 		"no repository":    {func(r *fakeRepository) { r.unreadable = failure(t, "exit 1") }, true, true},
 		"locked":           {func(r *fakeRepository) { r.unreadable = failure(t, "exit 11") }, false, true},
 		"killed":           {func(r *fakeRepository) { r.unreadable = failure(t, "kill -9 $$") }, false, true},
+		"not started": {
+			func(r *fakeRepository) {
+				r.unreadable = restic.New("/nonexistent", nil).Dump(t.Context(), "snapshot", "/file", io.Discard)
+			},
+			false,
+			true,
+		},
 	}
 
 	for name, test := range cases {

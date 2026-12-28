@@ -72,7 +72,7 @@ type listedMachine struct {
 func TestMachineList(t *testing.T) {
 	t.Parallel()
 
-	binary := buildCommand(t)
+	binary := program()
 	machine := newLab(t)
 	off, image := machine.defineOff()
 	diskless := machine.name + "-without"
@@ -112,7 +112,7 @@ func TestMachineList(t *testing.T) {
 func TestBackupStatus(t *testing.T) {
 	t.Parallel()
 
-	binary := buildCommand(t)
+	binary := program()
 	machine := newLab(t)
 	path := machine.listMachines(machine.name)
 
@@ -251,7 +251,7 @@ func (l *lab) requireAssistant(binary, path, tool string, arguments any, want st
 func TestRenamedMachine(t *testing.T) {
 	t.Parallel()
 
-	binary := buildCommand(t)
+	binary := program()
 	machine := newLab(t)
 	path := machine.listMachines(machine.name)
 	first := strings.Fields(machine.command(binary, "backup", configFlag, path))[1]
@@ -304,7 +304,7 @@ func TestRenamedMachine(t *testing.T) {
 func TestUnlistedMachine(t *testing.T) {
 	t.Parallel()
 
-	binary := buildCommand(t)
+	binary := program()
 	machine := newLab(t)
 	off, _ := machine.defineOff()
 	path := machine.listMachines(machine.name)

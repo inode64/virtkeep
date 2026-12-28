@@ -239,7 +239,8 @@ Cada snapshot ya es un FULL sintético. `virtkeep consolidate` borra puntos del 
 2. Elegir qué sobra. La retención se calcula en virtkeep y no con `restic forget --keep-*`, porque Restic no distingue
    los snapshots incompletos y puede conservar uno a costa de las copias válidas (apartado 4). Además `run` es distinta
    en cada copia, así que al agrupar por etiquetas cada una formaría su propio grupo.
-3. Borrar por identificador, con un solo `restic forget`, los incompletos y los que sobran.
+3. Borrar por identificador los incompletos y los que sobran, hasta mil en cada `restic forget`: el sistema limita los
+   argumentos de un programa.
 4. Liberar el espacio con `restic prune`. Bloquea el repositorio y es lo más costoso: con `-prune=false` se deja para
    otro momento.
 

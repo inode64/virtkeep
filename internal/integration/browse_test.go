@@ -122,7 +122,7 @@ func (l *lab) browse(arguments ...string) *session {
 	l.t.Helper()
 
 	opened := &session{machine: l, command: nil, directory: l.t.TempDir(), log: nil}
-	opened.command = l.process(buildCommand(l.t), append(append([]string{"browse"}, arguments...), opened.directory)...)
+	opened.command = l.process(program(), append(append([]string{"browse"}, arguments...), opened.directory)...)
 
 	output, err := opened.command.StderrPipe()
 	check(l.t, err)

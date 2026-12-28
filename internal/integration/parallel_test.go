@@ -12,7 +12,7 @@ import (
 func TestParallelBackups(t *testing.T) {
 	t.Parallel()
 
-	binary := buildCommand(t)
+	binary := program()
 	machine := newLab(t)
 	machine.write("vda", 0, 9*regionSize, 1)
 

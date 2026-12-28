@@ -32,6 +32,8 @@ const (
 	interruptGrace = 30 * time.Second
 	maxDiagnostic  = 4 << 10
 	decimal        = 10
+	// The system limits the arguments of a program, and an identifier has 64 characters.
+	forgetBatch = 1000
 )
 
 var (
@@ -39,16 +41,17 @@ var (
 	ErrIncomplete = errors.New("restic could not read every file and stored an incomplete snapshot")
 
 	errNoSummary = errors.New("restic did not report a summary")
+	errNotRun    = errors.New("restic did not run")
 	errAddress   = errors.New("the address of the repository is not valid: write the special characters of the user " +
 		"and the password as in a URL, such as %2F for /")
 )
 
-// Unfinished reports whether restic ended for a reason that says nothing about what it was reading: somebody killed it,
-// the repository was locked or the password was wrong. They have their own codes.
+// Unfinished reports whether restic ended for a reason that says nothing about what it was reading: it could not start,
+// somebody killed it, the repository was locked or the password was wrong. They have their own codes.
 func Unfinished(err error) bool {
 	exitErr, found := errors.AsType[*exec.ExitError](err)
 
-	return found && exitErr.ExitCode() != exitFailure
+	return errors.Is(err, errNotRun) || found && exitErr.ExitCode() != exitFailure
 }
 
 // Locked reports whether restic opened the repository, but another program had it for itself.
@@ -247,7 +250,7 @@ func (r *Repository) Backup(ctx context.Context, request BackupRequest) (Summary
 	command.Env = append(command.Env, "TZ=UTC")
 	command.Stdout = &stdout
 
-	runErr := explain(command.Run(), stderr)
+	runErr := run(command, stderr)
 	summary, parseErr := parseSummary(stdout.Bytes())
 
 	exitErr, found := errors.AsType[*exec.ExitError](runErr)
@@ -308,15 +311,16 @@ func (r *Repository) Files(ctx context.Context, snapshotID string) ([]File, erro
 	return files, nil
 }
 
-// Forget removes snapshots without freeing their space.
+// Forget removes snapshots, in this order, without freeing their space.
 func (r *Repository) Forget(ctx context.Context, snapshotIDs ...string) error {
-	if len(snapshotIDs) == 0 {
-		return nil
+	for batch := range slices.Chunk(snapshotIDs, forgetBatch) {
+		_, err := r.output(ctx, append([]string{"forget"}, batch...)...)
+		if err != nil {
+			return err
+		}
 	}
 
-	_, err := r.output(ctx, append([]string{"forget"}, snapshotIDs...)...)
-
-	return err
+	return nil
 }
 
 // Mount serves the files of the snapshots with these tags until the context ends. Each snapshot is in a directory with
@@ -326,12 +330,12 @@ func (r *Repository) Mount(ctx context.Context, directory string, tags ...string
 	// A Ctrl+C in the terminal must not end it while its files are in use.
 	separate(command)
 
-	err := command.Run()
+	err := run(command, stderr)
 	if err != nil && ctx.Err() != nil {
 		return nil //nolint:nilerr // It was asked to end.
 	}
 
-	return explain(err, stderr)
+	return err
 }
 
 // Unlock removes the locks of programs that no longer exist. Restic never removes the others.
@@ -387,7 +391,7 @@ func (r *Repository) Fetch(ctx context.Context, source *Repository, snapshotID s
 		}
 	}
 
-	return explain(command.Run(), stderr)
+	return run(command, stderr)
 }
 
 // Changed lists the files whose content is not the same in two snapshots. It does not read their content.
@@ -422,7 +426,7 @@ func (r *Repository) Dump(ctx context.Context, snapshotID, path string, output i
 	command, stderr := r.command(ctx, "dump", "--quiet", "--archive", "tar", inside(snapshotID), path)
 	command.Stdout = output
 
-	return explain(command.Run(), stderr)
+	return run(command, stderr)
 }
 
 // location returns the address of the repository, or nothing if it is not known.
@@ -469,7 +473,7 @@ func (r *Repository) output(ctx context.Context, arguments ...string) ([]byte, e
 
 	command, stderr := r.command(ctx, arguments...)
 	command.Stdout = &stdout
-	err := explain(command.Run(), stderr)
+	err := run(command, stderr)
 
 	return stdout.Bytes(), err
 }
@@ -511,17 +515,21 @@ func (t *tail) Write(data []byte) (int, error) {
 	return len(data), nil
 }
 
-func explain(err error, stderr *tail) error {
-	if err == nil {
-		return nil
+// run waits for the end of restic, and adds what it said to its failure.
+func run(command *exec.Cmd, stderr *tail) error {
+	err := command.Run()
+
+	switch diagnostic := bytes.TrimSpace(stderr.data); {
+	case err == nil:
+	case command.ProcessState == nil:
+		err = fmt.Errorf("%w: %w", errNotRun, err)
+	case len(diagnostic) == 0:
+		err = fmt.Errorf("restic: %w", err)
+	default:
+		err = fmt.Errorf("restic: %w: %s", err, diagnostic)
 	}
 
-	diagnostic := bytes.TrimSpace(stderr.data)
-	if len(diagnostic) == 0 {
-		return fmt.Errorf("restic: %w", err)
-	}
-
-	return fmt.Errorf("restic: %w: %s", err, diagnostic)
+	return err
 }
 
 func parseSummary(output []byte) (Summary, error) {

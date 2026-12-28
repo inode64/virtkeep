@@ -47,7 +47,7 @@ func TestWholeMachine(t *testing.T) {
 
 	result := machine.run(machine.backup())
 	restored := filepath.Join(t.TempDir(), "restored")
-	command := machine.process(buildCommand(t), "restore", configFlag, machine.localConfig(),
+	command := machine.process(program(), "restore", configFlag, machine.localConfig(),
 		"-format", recovery.FormatRaw, result.SnapshotID, restored)
 
 	var warnings bytes.Buffer
@@ -128,7 +128,7 @@ func TestDaemonLostAtTheEnd(t *testing.T) {
 
 	var log bytes.Buffer
 
-	process := machine.process(buildCommand(t),
+	process := machine.process(program(),
 		slices.Insert(machine.backupArguments(), 1, "-socket", machine.fragileSocket())...)
 	process.Stderr = &log
 
@@ -146,7 +146,7 @@ func TestDaemonLostAfterDefining(t *testing.T) {
 
 	const failure = "the machine is not defined"
 
-	command := buildCommand(t)
+	command := program()
 	machine := newLab(t)
 	snapshot := machine.run(machine.backup()).SnapshotID
 	name := machine.name + "-restored"

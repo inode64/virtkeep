@@ -72,7 +72,7 @@ func TestReadAfterWaiting(t *testing.T) {
 func TestLockedRepository(t *testing.T) {
 	t.Parallel()
 
-	binary := buildCommand(t)
+	binary := program()
 	machine := newLab(t)
 	backup := machine.backup()
 	first, last := machine.run(backup).SnapshotID, machine.run(backup).SnapshotID
@@ -134,7 +134,7 @@ func TestReadOnlyRepository(t *testing.T) {
 	info, err := os.Stat(locks)
 	check(t, err)
 	check(t, os.Chmod(locks, info.Mode()&^0o222))
-	machine.requireDiagnosis(buildCommand(t), machine.localConfig(), "FAIL repository: ")
+	machine.requireDiagnosis(program(), machine.localConfig(), "FAIL repository: ")
 	check(t, os.Chmod(locks, info.Mode()))
 }
 

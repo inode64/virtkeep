@@ -31,7 +31,7 @@ func newConfiguredLab(t *testing.T) *configuredLab {
 
 	machine := newLab(t)
 	configured := &configuredLab{
-		lab: machine, binary: buildCommand(t),
+		lab: machine, binary: program(),
 		file:       filepath.Join(machine.directory, "virtkeep.yaml"),
 		password:   filepath.Join(machine.directory, "password"),
 		repository: filepath.Join(machine.directory, "configured"),
@@ -152,7 +152,7 @@ func TestDoctorDetectsPrivateParent(t *testing.T) {
 	}
 
 	machine := newLab(t)
-	binary := buildCommand(t)
+	binary := program()
 	path := machine.listMachines(machine.name)
 	private := filepath.Join(machine.directory, "work")
 	check(t, os.Mkdir(private, 0o700))
