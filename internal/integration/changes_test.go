@@ -102,18 +102,9 @@ func TestScratchOfAnotherBoot(t *testing.T) {
 	t.Parallel()
 
 	machine, backup := prepared(t)
-	left := filepath.Join(backup.Directory, machine.identifier().String(), "scratch", "vda.qcow2")
+	left := filepath.Join(backup.Directory, machine.domain().UUID.String(), "scratch", "vda.qcow2")
 	check(t, os.WriteFile(left, []byte("old"), 0o600))
 	requireIncremental(machine, backup, 1)
-}
-
-func (l *lab) identifier() uuid.UUID {
-	l.t.Helper()
-
-	domain, err := l.client.Domain(l.t.Context(), l.name)
-	check(l.t, err)
-
-	return domain.UUID
 }
 
 // TestForeignBackupSurvives closes the backup of virtkeep when another program has already started its own.
@@ -121,16 +112,14 @@ func TestForeignBackupSurvives(t *testing.T) {
 	t.Parallel()
 
 	machine, backup := prepared(t)
+	domain := machine.domain()
 	definition := filepath.Join(machine.directory, "foreign.xml")
 	// QEMU can write there.
-	socket := filepath.Join(backup.Directory, machine.identifier().String(), "nbd", "foreign.sock")
+	socket := filepath.Join(backup.Directory, domain.UUID.String(), "nbd", "foreign.sock")
 
 	check(t, os.WriteFile(definition, fmt.Appendf(nil,
 		"<domainbackup mode='pull'><server transport='unix' socket='%s'/></domainbackup>", socket), 0o600))
 	machine.command("virsh", "backup-begin", machine.name, definition)
-
-	domain, err := machine.client.Domain(t.Context(), machine.name)
-	check(t, err)
 	check(t, machine.client.EndBackup(t.Context(), domain, "/ours"))
 
 	active, err := machine.client.ActiveBackup(t.Context(), domain)

@@ -170,10 +170,7 @@ func TestResumedMachine(t *testing.T) {
 				t.Errorf("the machine is %q after the backup, want %q", state, name)
 			}
 
-			domain, err := machine.client.Domain(t.Context(), machine.name)
-			check(t, err)
-
-			if strings.Contains(domain.XML, "virtkeep:idle") {
+			if strings.Contains(machine.domain().XML, "virtkeep:idle") {
 				t.Error("the machine is still marked")
 			}
 		})

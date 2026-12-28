@@ -296,6 +296,15 @@ func fileDigest(t *testing.T, path string) digest {
 	return digest(hash.Sum(nil))
 }
 
+func (l *lab) domain() hypervisor.Domain {
+	l.t.Helper()
+
+	domain, err := l.client.Domain(l.t.Context(), l.name)
+	check(l.t, err)
+
+	return domain
+}
+
 func (l *lab) checkpoints() []string {
 	l.t.Helper()
 

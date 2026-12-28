@@ -3,8 +3,6 @@
 package integration_test
 
 import (
-	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -12,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/inode64/virtkeep/internal/job"
-	"github.com/inode64/virtkeep/internal/restic"
 )
 
 // reformat turns off the machine, changes the format of a disk and starts it again. The content is the same.
@@ -133,18 +130,7 @@ func TestMachineWithoutCheckpoints(t *testing.T) {
 	machine.reformat("vda", "raw")
 	machine.reformat("vdb", "raw")
 
-	failing := *backup
-	failing.Repository = failingRepository{
-		Repository: machine.repository,
-		backup: func(context.Context, restic.BackupRequest) (restic.Summary, error) {
-			return restic.Summary{}, errInjected
-		},
-	}
-
-	_, err := failing.Run(t.Context(), machine.request())
-	if !errors.Is(err, errInjected) {
-		t.Errorf("error = %v, want the injected one", err)
-	}
+	failUpload(machine, backup, kindFull)
 
 	for pattern := range byte(2) {
 		machine.write("vda", regionSize, block, 20+pattern)
@@ -189,9 +175,7 @@ func TestOldVolumeList(t *testing.T) {
 	machine := newLab(t)
 	machine.reformat("vda", "qcow2", "-o", "compat=0.10")
 	source := machine.useVolume()
-
-	domain, err := machine.client.Domain(t.Context(), machine.name)
-	check(t, err)
+	domain := machine.domain()
 
 	listed, err := machine.client.Machines(t.Context(), func(string) []string { return nil })
 	check(t, err)

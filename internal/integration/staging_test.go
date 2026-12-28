@@ -26,9 +26,7 @@ func TestStagedChanges(t *testing.T) {
 	machine, backup := prepared(t)
 	backup.Staging = job.StagingAlways
 	expected := machine.digests()
-
-	domain, err := machine.client.Domain(t.Context(), machine.name)
-	check(t, err)
+	domain := machine.domain()
 
 	var started, captured time.Time
 
@@ -61,7 +59,7 @@ func TestStagedChanges(t *testing.T) {
 		},
 	}
 
-	_, err = staged.Run(t.Context(), machine.request())
+	_, err := staged.Run(t.Context(), machine.request())
 	if !errors.Is(err, errInjected) {
 		t.Fatalf("error = %v, want the injected one", err)
 	}
@@ -88,10 +86,7 @@ func TestStagedEmptyState(t *testing.T) {
 	const empty = "tpm2/empty"
 
 	machine := newLabWith(t, withState())
-
-	domain, err := machine.client.Domain(t.Context(), machine.name)
-	check(t, err)
-	check(t, os.WriteFile(filepath.Join(domain.TPM, empty), nil, 0o600))
+	check(t, os.WriteFile(filepath.Join(machine.domain().TPM, empty), nil, 0o600))
 
 	for _, staging := range []job.Staging{job.StagingNever, job.StagingAlways} {
 		backup := machine.backup()

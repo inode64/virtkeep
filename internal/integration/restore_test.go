@@ -186,13 +186,10 @@ func TestRestoredCopy(t *testing.T) {
 	t.Cleanup(func() { machine.command("sh", "-c", "virsh destroy "+machine.name+" || true") })
 	machine.command("virsh", "start", machine.name)
 
-	domain, err := machine.client.Domain(t.Context(), machine.name)
-	check(t, err)
-
 	const permanent = "tpm2/tpm2-00.permall"
 
 	want := readFile(t, filepath.Join(directory, "tpm", permanent))
-	if len(want) == 0 || !bytes.Equal(readFile(t, filepath.Join(domain.TPM, permanent)), want) {
+	if len(want) == 0 || !bytes.Equal(readFile(t, filepath.Join(machine.domain().TPM, permanent)), want) {
 		t.Error("the copy did not start with the restored TPM")
 	}
 

@@ -42,9 +42,7 @@ func TestWholeMachine(t *testing.T) {
 	// The firmware changes its variables while it starts, and they are compared with the live file.
 	machine.command("virsh", "suspend", machine.name)
 
-	domain, err := machine.client.Domain(t.Context(), machine.name)
-	check(t, err)
-
+	domain := machine.domain()
 	result := machine.run(machine.backup())
 	restored := filepath.Join(t.TempDir(), "restored")
 	command := machine.process(program(), "restore", configFlag, machine.localConfig(),
@@ -388,8 +386,7 @@ func TestScratchFillsUp(t *testing.T) {
 func (l *lab) waitNoJob() {
 	l.t.Helper()
 
-	domain, err := l.client.Domain(l.t.Context(), l.name)
-	check(l.t, err)
+	domain := l.domain()
 
 	for deadline := time.Now().Add(readyLimit); time.Now().Before(deadline); time.Sleep(pollPeriod) {
 		socket, err := l.client.ActiveBackup(l.t.Context(), domain)

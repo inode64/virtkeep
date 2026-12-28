@@ -76,23 +76,33 @@ func requireIncremental(machine *lab, backup *job.Backup, regions int) {
 	}
 }
 
-func TestFailedUploadLosesNoChanges(t *testing.T) {
-	t.Parallel()
+// failUpload runs a backup of the given kind that fails when it sends the files.
+func failUpload(machine *lab, backup *job.Backup, kind string) {
+	machine.t.Helper()
 
-	machine, backup := prepared(t)
 	failing := *backup
 	failing.Repository = failingRepository{
 		Repository: machine.repository,
-		backup: func(context.Context, restic.BackupRequest) (restic.Summary, error) {
+		backup: func(_ context.Context, request restic.BackupRequest) (restic.Summary, error) {
+			if (request.Parent == "") != (kind == kindFull) {
+				machine.t.Errorf("the parent of the %s backup is %q", kind, request.Parent)
+			}
+
 			return restic.Summary{}, errInjected
 		},
 	}
 
-	_, err := failing.Run(t.Context(), machine.request())
+	_, err := failing.Run(machine.t.Context(), machine.request())
 	if !errors.Is(err, errInjected) {
-		t.Fatalf("error = %v, want the injected one", err)
+		machine.t.Fatalf("error = %v, want the injected one", err)
 	}
+}
 
+func TestFailedUploadLosesNoChanges(t *testing.T) {
+	t.Parallel()
+
+	machine, backup := prepared(t)
+	failUpload(machine, backup, kindIncremental)
 	machine.write("vda", 3*regionSize, block, 3)
 	requireIncremental(machine, backup, 2)
 }
@@ -231,10 +241,7 @@ func TestKilledDuringTheCapture(t *testing.T) {
 	t.Parallel()
 
 	machine, backup := prepared(t)
-
-	domain, err := machine.client.Domain(t.Context(), machine.name)
-	check(t, err)
-
+	domain := machine.domain()
 	work := filepath.Join(backup.Directory, domain.UUID.String())
 	order := hypervisor.BackupRequest{
 		Socket: work + "/nbd/nbd.sock", ScratchDirectory: work + "/scratch",
@@ -411,10 +418,7 @@ func TestCheckpointClockRollback(t *testing.T) {
 	parent := machine.checkpoints()[0]
 	child := machine.redefineChild(`<creationTime>\d+</creationTime>`, "<creationTime>1</creationTime>")
 
-	domain, err := machine.client.Domain(t.Context(), machine.name)
-	check(t, err)
-
-	got, linked, err := machine.client.Checkpoints(t.Context(), domain)
+	got, linked, err := machine.client.Checkpoints(t.Context(), machine.domain())
 	check(t, err)
 
 	if !linked || !slices.Equal(got, []string{parent, child}) {
@@ -446,8 +450,7 @@ func TestFullAfterFailedMerge(t *testing.T) {
 
 	machine, backup := prepared(t)
 	parent := machine.checkpoints()[0]
-	domain, err := machine.client.Domain(t.Context(), machine.name)
-	check(t, err)
+	domain := machine.domain()
 
 	backup.Hypervisor = failedMerge{Hypervisor: machine.client}
 	backup.Repository = failingRepository{
@@ -502,22 +505,7 @@ func checkFailedFull(t *testing.T, machine *lab, backup *job.Backup) {
 	t.Helper()
 
 	before := machine.checkpoints()
-	failing := *backup
-	failing.Repository = failingRepository{
-		Repository: machine.repository,
-		backup: func(_ context.Context, request restic.BackupRequest) (restic.Summary, error) {
-			if request.Parent != "" {
-				t.Errorf("the backup used the parent %s", request.Parent)
-			}
-
-			return restic.Summary{}, errInjected
-		},
-	}
-
-	_, err := failing.Run(t.Context(), machine.request())
-	if !errors.Is(err, errInjected) {
-		t.Fatalf("error = %v, want the injected one", err)
-	}
+	failUpload(machine, backup, kindFull)
 
 	if got := machine.checkpoints(); !slices.Equal(got, before) {
 		t.Fatalf("checkpoints after the failed full backup = %v, want %v", got, before)
