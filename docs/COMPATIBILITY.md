@@ -18,8 +18,14 @@ ese mismo núcleo.
 
 Las versiones de Go y de las librerías están en `go.mod`.
 
-Sin comprobar: el demonio único `libvirtd`, núcleos antiguos, SELinux y AppArmor, invitados Windows, el agente invitado,
-discos con cadena de backing files y otras arquitecturas.
+El 2026-12-28 se probó a mano, con la combinación actual, un Windows Server 2019 real con UEFI, el agente de QEMU, un
+disco qcow2 de 50 GiB en CephFS y el repositorio en NFS. El FULL tardó un minuto y el incremental siguiente, 6 segundos.
+En las dos copias el agente congeló los tres sistemas de ficheros durante 1,2 segundos. La VM se restauró en otro
+hipervisor, sin red, y arrancó. Allí se copió otra vez, en marcha y apagada, y el disco de la última copia, restaurado,
+fue idéntico byte a byte al suyo.
+
+Sin comprobar: el demonio único `libvirtd`, núcleos antiguos, SELinux y AppArmor, el agente de QEMU en Linux, discos con
+más de una imagen base y otras arquitecturas.
 
 ## Mínimos
 
@@ -61,7 +67,8 @@ discos con cadena de backing files y otras arquitecturas.
 
 ## Otras herramientas de copia
 
-virtkeep solo mira y borra sus checkpoints, que empiezan por `virtkeep-`. Al revés no siempre es así: virtnbdbackup 2.53
-se niega a copiar una VM que tenga checkpoints ajenos, salvo con `--level copy` (visto en su código, sin probar). Las
-dos no pueden copiar a la vez la misma VM: para volver a virtnbdbackup hay que borrar antes los de virtkeep con
-`virsh checkpoint-delete`.
+virtkeep solo mira y borra sus checkpoints, que empiezan por `virtkeep-`. Al revés no siempre es así: virtnbdbackup 2.55
+se niega a hacer copias completas, incrementales y diferenciales de una VM que tenga checkpoints ajenos (visto en su
+código, sin probar). Las dos no pueden copiar a la vez la misma VM: para volver a virtnbdbackup hay que borrar antes los
+de virtkeep con `virsh checkpoint-delete`, sin `--metadata`. Los de virtnbdbackup conservan entonces todos sus cambios,
+también los que se escribieron entre las copias de virtkeep.

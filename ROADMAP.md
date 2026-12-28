@@ -11,7 +11,8 @@ donde QEMU corre con otro usuario. Comprueban con discos reales:
 - Criterio 4 en parte: muertes de virtkeep a lo largo de todo el flujo, de libvirt durante la captura y de QEMU entre dos
   copias.
 - Criterio 7 en parte: un Linux con dos discos y UEFI, copiado mientras escribe, se restaura y arranca. Se hizo en el
-  mismo hipervisor, después de borrar la VM original.
+  mismo hipervisor, después de borrar la VM original. El 2026-12-28 un Windows con UEFI y un disco se restauró en otro
+  hipervisor y arrancó.
 - Repositorio remoto con REST server, directo y con una copia local intermedia (`restic copy`).
 - Las versiones mínimas de [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md).
 
