@@ -140,7 +140,7 @@ func LocalPath(location string) (string, bool) {
 
 // BackupRequest describes a new snapshot.
 type BackupRequest struct {
-	// Time is the instant of the content. Zero is the one of the backup.
+	// Time is the instant of the content.
 	Time time.Time
 	// Directory is the one that contains Root. It must not be inside a file system that this process serves: Go
 	// suspends a thread until the new process has entered it, and that can stop the threads that would answer.
@@ -226,7 +226,9 @@ func (r *Repository) Check(ctx context.Context) error {
 
 // Backup stores the Root directory. With ErrIncomplete the summary still identifies the unusable snapshot.
 func (r *Repository) Backup(ctx context.Context, request BackupRequest) (Summary, error) {
-	arguments := []string{"backup", "--json", "--no-scan", "--ignore-inode", "--host", request.Host}
+	arguments := []string{
+		"backup", "--json", "--no-scan", "--ignore-inode", "--host", request.Host, "--time", formatTime(request.Time),
+	}
 	if request.Parent == "" {
 		// Without --force restic would choose a parent on its own.
 		arguments = append(arguments, "--force")
@@ -239,10 +241,6 @@ func (r *Repository) Backup(ctx context.Context, request BackupRequest) (Summary
 	}
 
 	var stdout bytes.Buffer
-
-	if !request.Time.IsZero() {
-		arguments = append(arguments, "--time", formatTime(request.Time))
-	}
 
 	command, stderr := r.command(ctx, append(arguments, Root)...)
 	command.Dir = request.Directory

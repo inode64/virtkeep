@@ -50,7 +50,7 @@ func TestUploadDuringGarbageCollection(t *testing.T) {
 	repository := restic.New("true", os.Environ())
 	for range attempts {
 		_, err := repository.Backup(t.Context(), restic.BackupRequest{
-			Time:      time.Time{},
+			Time:      time.Now(),
 			Directory: directory, Host: "lab", Parent: "", Tags: nil,
 		})
 

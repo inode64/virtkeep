@@ -69,7 +69,7 @@ func request(t *testing.T, parent string) restic.BackupRequest {
 		Host:      "host",
 		Parent:    parent,
 		Tags:      []string{"files=6"},
-		Time:      time.Time{},
+		Time:      time.Date(2026, 10, 25, 2, 30, 59, 1, time.FixedZone("", 7200)),
 	}
 }
 
@@ -112,10 +112,7 @@ func TestBackupArguments(t *testing.T) {
 		t.Errorf("incremental arguments: %s", got)
 	}
 
-	full := request(t, "")
-	full.Time = time.Date(2026, 10, 25, 2, 30, 59, 1, time.FixedZone("", 7200))
-
-	_, err = repository.Backup(t.Context(), full)
+	_, err = repository.Backup(t.Context(), request(t, ""))
 	if err != nil {
 		t.Fatal(err)
 	}
