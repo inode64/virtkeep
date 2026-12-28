@@ -37,7 +37,7 @@ func openWorkspace(base string, domain hypervisor.Domain) (*workspace, error) {
 		return nil, err
 	}
 
-	err = createDirectory(space.path, privateMode)
+	err = createPrivate(space.path)
 	if err != nil {
 		return nil, err
 	}
@@ -68,7 +68,7 @@ func openWorkspace(base string, domain hypervisor.Domain) (*workspace, error) {
 // it creates the socket itself, but only opens the scratch files, which libvirt creates.
 func (w *workspace) prepare(owner *hypervisor.Owner) error {
 	for _, directory := range []string{filepath.Dir(w.socket()), w.scratch(), w.tree()} {
-		err := createDirectory(directory, privateMode)
+		err := createPrivate(directory)
 		if err != nil {
 			return err
 		}
@@ -92,8 +92,8 @@ func (w *workspace) prepare(owner *hypervisor.Owner) error {
 	return nil
 }
 
-func createDirectory(path string, mode fs.FileMode) error {
-	err := os.Mkdir(path, mode)
+func createPrivate(path string) error {
+	err := os.Mkdir(path, privateMode)
 	if err != nil && !errors.Is(err, fs.ErrExist) {
 		return fmt.Errorf("prepare the working directory: %w", err)
 	}
