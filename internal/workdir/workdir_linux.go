@@ -76,7 +76,7 @@ func Free(path string) (uint64, error) {
 	return stat.Bavail * uint64(stat.Bsize), nil
 }
 
-// Lock locks an open file or directory until it is closed, or fails at once with ErrLocked.
+// Lock locks an open file or directory until Unlock, or fails at once with ErrLocked.
 func Lock(file *os.File) error {
 	err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 	if errors.Is(err, syscall.EWOULDBLOCK) {
@@ -85,6 +85,17 @@ func Lock(file *os.File) error {
 
 	if err != nil {
 		return fmt.Errorf("lock %s: %w", file.Name(), err)
+	}
+
+	return nil
+}
+
+// Unlock releases the lock and closes the file. Closing is not enough while a process that is being started has a copy
+// of the descriptor.
+func Unlock(file *os.File) error {
+	err := errors.Join(syscall.Flock(int(file.Fd()), syscall.LOCK_UN), file.Close())
+	if err != nil {
+		return fmt.Errorf("unlock %s: %w", file.Name(), err)
 	}
 
 	return nil

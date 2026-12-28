@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"syscall"
 
 	"github.com/inode64/virtkeep/internal/hypervisor"
 	"github.com/inode64/virtkeep/internal/restic"
@@ -59,7 +58,7 @@ func openWorkspace(base string, domain hypervisor.Domain) (*workspace, error) {
 
 	err = space.prepare(domain.Owner)
 	if err != nil {
-		return nil, errors.Join(err, space.lock.Close())
+		return nil, errors.Join(err, workdir.Unlock(space.lock))
 	}
 
 	return space, nil
@@ -139,8 +138,7 @@ func (w *workspace) clean(owner *hypervisor.Owner) error {
 
 // close releases the lock. The directory is kept, because deleting a lock file allows two owners.
 func (w *workspace) close(ctx context.Context, logger *slog.Logger) {
-	// Closing is not enough while a process that is being started has a copy of the descriptor.
-	err := errors.Join(syscall.Flock(int(w.lock.Fd()), syscall.LOCK_UN), w.lock.Close())
+	err := workdir.Unlock(w.lock)
 	if err != nil {
 		logger.WarnContext(ctx, "could not release the lock", "error", err)
 	}

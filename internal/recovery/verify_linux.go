@@ -199,7 +199,7 @@ func openTrial(path string) (*os.File, error) {
 
 	err = os.RemoveAll(filepath.Join(path, trialMachine))
 	if err != nil {
-		return nil, errors.Join(fmt.Errorf("remove the previous trial: %w", err), directory.Close())
+		return nil, errors.Join(fmt.Errorf("remove the previous trial: %w", err), workdir.Unlock(directory))
 	}
 
 	return directory, nil
@@ -207,7 +207,7 @@ func openTrial(path string) (*os.File, error) {
 
 // closeTrial leaves the empty directory, because it is the lock.
 func closeTrial(directory *os.File) error {
-	err := errors.Join(os.RemoveAll(filepath.Join(directory.Name(), trialMachine)), directory.Close())
+	err := errors.Join(os.RemoveAll(filepath.Join(directory.Name(), trialMachine)), workdir.Unlock(directory))
 	if err != nil {
 		return fmt.Errorf("remove the trial: %w", err)
 	}

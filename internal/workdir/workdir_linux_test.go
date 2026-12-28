@@ -48,3 +48,59 @@ func TestCreateNested(t *testing.T) {
 		t.Errorf("regular file: %v, want ENOTDIR", err)
 	}
 }
+
+// TestUnlock keeps a copy of the descriptor, as a process that is being started does until it replaces its image.
+func TestUnlock(t *testing.T) {
+	t.Parallel()
+
+	path := t.TempDir()
+	first, second := openDirectory(t, path), openDirectory(t, path)
+
+	err := workdir.Lock(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	duplicate, err := syscall.Dup(int(first.Fd()))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		closeErr := syscall.Close(duplicate)
+		if closeErr != nil {
+			t.Error(closeErr)
+		}
+	})
+
+	err = workdir.Lock(second)
+	if !errors.Is(err, workdir.ErrLocked) {
+		t.Errorf("second lock: %v, want ErrLocked", err)
+	}
+
+	err = workdir.Unlock(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = workdir.Lock(second)
+	if err != nil {
+		t.Errorf("lock after the release: %v", err)
+	}
+
+	err = workdir.Unlock(second)
+	if err != nil {
+		t.Error(err)
+	}
+}
+
+func openDirectory(t *testing.T, path string) *os.File {
+	t.Helper()
+
+	directory, err := os.Open(path) //nolint:gosec // It is the directory of the test.
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return directory
+}
