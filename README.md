@@ -243,7 +243,7 @@ make check   # análisis estático, seguridad, documentos, compilación y prueba
 make fmt     # corrige el formato; «go fix -tags=integration ./...» aplica lo que propone fix-check
 
 make tools-integration   # instala rest-server en bin/
-make test-integration    # copias reales con un libvirt propio; unos dos minutos y 3 GB de memoria
+make test-integration    # copias reales con un libvirt propio; unos tres minutos y 3 GB de memoria
 make test-system         # las mismas como root, con QEMU en otro usuario; AS_ROOT=... si no se usa sudo
 ```
 

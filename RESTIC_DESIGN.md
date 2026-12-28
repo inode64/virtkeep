@@ -54,7 +54,7 @@ igualmente.
 
 ```text
 cd <directorio de trabajo de la VM> && restic backup vm --json --no-scan --ignore-inode \
-  --parent <snapshot confirmado> --host <hipervisor> \
+  --parent <snapshot confirmado> --host <hipervisor> --time <hora de la captura, en UTC> \
   --tag virtkeep --tag vm=<uuid> --tag name=<nombre> --tag run=<uuid> --tag files=<n>
 ```
 

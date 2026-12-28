@@ -63,5 +63,5 @@ src_install() {
 }
 
 pkg_postinst() {
-	optfeature "browsing the files of a backup" app-emulation/guestfs-tools
+	optfeature "browsing the files of a backup" "app-emulation/libguestfs[fuse]"
 }
