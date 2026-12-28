@@ -8,7 +8,7 @@ import (
 )
 
 // TestParallelBackups backs up two machines at the same time in the same repository, first as full ones that wait for
-// each other and then as incrementals.
+// each other and then as incrementals. A machine that is named twice has only one.
 func TestParallelBackups(t *testing.T) {
 	t.Parallel()
 
@@ -30,6 +30,11 @@ func TestParallelBackups(t *testing.T) {
 				t.Errorf("the %s backups printed:\n%s", kind, output)
 			}
 		}
+	}
+
+	output := machine.command(binary, "backup", "-config", path, "-parallel", "2", machine.name, machine.name)
+	if strings.Count(output, "\n") != 1 {
+		t.Errorf("a repeated name printed:\n%s", output)
 	}
 
 	snapshots, err := machine.repository.Snapshots(t.Context(), "virtkeep")

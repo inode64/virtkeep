@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"sync"
 
@@ -55,8 +56,12 @@ func backupCommand(ctx context.Context, arguments []string, stdout, stderr io.Wr
 	machines := values.Machines
 	if values.flags.NArg() != 0 {
 		machines = nil
-		for _, name := range values.flags.Args() {
-			machines = append(machines, values.Machine(name))
+
+		for index, name := range values.flags.Args() {
+			// Two backups of the same machine at the same time get in the way of each other.
+			if !slices.Contains(values.flags.Args()[:index], name) {
+				machines = append(machines, values.Machine(name))
+			}
 		}
 	}
 

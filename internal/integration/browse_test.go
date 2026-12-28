@@ -121,7 +121,13 @@ type session struct {
 func (l *lab) browse(arguments ...string) *session {
 	l.t.Helper()
 
-	opened := &session{machine: l, command: nil, directory: l.t.TempDir(), log: nil}
+	return l.browseOn(l.t.TempDir(), arguments...)
+}
+
+func (l *lab) browseOn(directory string, arguments ...string) *session {
+	l.t.Helper()
+
+	opened := &session{machine: l, command: nil, directory: directory, log: nil}
 	opened.command = l.process(program(), append(append([]string{"browse"}, arguments...), opened.directory)...)
 
 	output, err := opened.command.StderrPipe()
@@ -226,6 +232,29 @@ func TestBrowse(t *testing.T) {
 	newer.end(syscall.SIGHUP)
 
 	machine.command("restic", "forget", first)
+}
+
+// TestBrowseOnLink uses a link to a directory of another file system, which looks like something mounted.
+func TestBrowseOnLink(t *testing.T) {
+	t.Parallel()
+
+	target, err := os.MkdirTemp("/dev/shm", "vk") //nolint:usetesting // It has to be another file system.
+	check(t, err)
+	t.Cleanup(func() { check(t, os.Remove(target)) })
+
+	link := filepath.Join(t.TempDir(), "link")
+	check(t, os.Symlink(target, link))
+
+	machine := newLab(t)
+	machine.write("vda", 0, block, 1)
+	machine.run(machine.backup())
+
+	opened := machine.browseOn(link, "-raw", machine.name)
+	if fileDigest(t, filepath.Join(link, "vda.raw")) != machine.digests()["vda"] {
+		t.Error("the disk differs")
+	}
+
+	opened.end(syscall.SIGINT)
 }
 
 // TestBrowseGuest finds the file systems of a Linux system that never stopped writing, so their journals are pending.

@@ -68,13 +68,21 @@ func Show(ctx context.Context, repository Repository, request Request) error {
 		}
 	}
 
-	occupied, err := mount.IsPoint(request.Directory)
+	// A link is in the file system of its parent and not in the one of its directory, and nothing can be mounted on it.
+	directory, err := filepath.EvalSymlinks(request.Directory)
+	if err != nil {
+		return fmt.Errorf("find the destination: %w", err)
+	}
+
+	request.Directory = directory
+
+	occupied, err := mount.IsPoint(directory)
 	if err != nil {
 		return fmt.Errorf("check the destination: %w", err)
 	}
 
 	if occupied {
-		return fmt.Errorf("%w: %s", errInUse, request.Directory)
+		return fmt.Errorf("%w: %s", errInUse, directory)
 	}
 
 	work, err := os.MkdirTemp("", "virtkeep-browse-")
