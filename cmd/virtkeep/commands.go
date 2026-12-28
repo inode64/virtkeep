@@ -163,8 +163,7 @@ func (s *settings) runBackup(
 	backup := s.newBackup(client, host, machine, slots, reports.base)
 	result, err := backup.Run(ctx, job.Request{
 		Machine: machine.Name, Exclude: machine.Exclude, Run: reports.run, Started: reports.start,
-		Freeze: cmp.Or(machine.Freeze, s.Backup.Freeze), PoweredOff: cmp.Or(machine.PoweredOff, s.Backup.PoweredOff),
-		Compare: s.compare,
+		Freeze: cmp.Or(machine.Freeze, s.Backup.Freeze), PoweredOff: s.poweredOff(machine), Compare: s.compare,
 	})
 
 	disconnect(ctx, client, reports.base)
@@ -174,6 +173,11 @@ func (s *settings) runBackup(
 	}
 
 	return result, nil
+}
+
+// poweredOff returns the policy that backup applies to a machine, and that doctor and the previews have to foresee.
+func (s *settings) poweredOff(machine config.Machine) job.PoweredOff {
+	return cmp.Or(machine.PoweredOff, s.Backup.PoweredOff)
 }
 
 // disconnect only warns, because libvirt can restart at the last moment and that does not change what is already done.

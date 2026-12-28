@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/inode64/virtkeep/internal/catalog"
@@ -133,7 +132,9 @@ func (b *Backup) findParent(ctx context.Context, domain hypervisor.Domain) (hist
 }
 
 func (b *Backup) snapshots(ctx context.Context, domain hypervisor.Domain) ([]restic.Snapshot, error) {
-	snapshots, err := b.Repository.Snapshots(ctx, catalog.ProductTag, catalog.DomainTag+"="+domain.UUID.String())
+	snapshots, err := b.Repository.Snapshots(
+		ctx, catalog.ProductTag, restic.Tag(catalog.DomainTag, domain.UUID.String()),
+	)
 	if err != nil {
 		return nil, fmt.Errorf("list the snapshots of the domain: %w", err)
 	}
@@ -156,7 +157,7 @@ func (b *Backup) load(
 
 	snapshot := snapshots[position]
 
-	files, description, err := b.contents(ctx, snapshot.ID)
+	files, description, err := recovery.Inspect(ctx, b.Repository, snapshot.ID)
 	if err != nil {
 		return nil, b.reject(ctx, domain, fmt.Errorf("inspect the snapshot %s: %w", snapshot.ID, err))
 	}
@@ -210,32 +211,6 @@ func (b *Backup) reject(ctx context.Context, domain hypervisor.Domain, cause err
 	b.Logger.WarnContext(ctx, "the previous backup is damaged, so it cannot be continued", "error", cause)
 
 	return fmt.Errorf("%w: damaged snapshot", errNoParent)
-}
-
-// contents reads both parts at the same time, because opening the repository takes longer than reading them.
-func (b *Backup) contents(ctx context.Context, snapshotID string) ([]restic.File, manifest.Manifest, error) {
-	var (
-		wait     sync.WaitGroup
-		files    []restic.File
-		filesErr error
-	)
-
-	wait.Go(func() { files, filesErr = b.Repository.Files(ctx, snapshotID) })
-
-	description, err := manifest.Read(ctx, b.Repository, snapshotID)
-
-	wait.Wait()
-
-	err = errors.Join(filesErr, err)
-	if err == nil {
-		err = recovery.Check(description, files)
-	}
-
-	if err != nil {
-		return nil, manifest.Manifest{}, fmt.Errorf("read the snapshot: %w", err)
-	}
-
-	return files, description, nil
 }
 
 // comparable reports whether the domain still has the disks of the snapshot. If one of them could not record its

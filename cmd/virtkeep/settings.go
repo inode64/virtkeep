@@ -39,6 +39,9 @@ const lockLimit = 30 * time.Minute
 // resticProgram is also the name of the option that replaces it.
 const resticProgram = "restic"
 
+// regionSizeOption also replaces the size that a machine has of its own.
+const regionSizeOption = "region-size"
+
 // settings joins the default values, the configuration file and the options of a command.
 type settings struct {
 	*config.Config
@@ -132,7 +135,7 @@ func (s *settings) addSecondary() {
 func (s *settings) addBackup() {
 	s.flags.StringVar(&s.Backup.Directory, "directory", s.Backup.Directory,
 		"working `directory`, with room for the scratch files")
-	s.flags.TextVar(&s.Backup.RegionSize, "region-size", s.Backup.RegionSize, "`size` of each stored region")
+	s.flags.TextVar(&s.Backup.RegionSize, regionSizeOption, s.Backup.RegionSize, "`size` of each stored region")
 	s.flags.TextVar(&s.Backup.ScratchReserve, "scratch-reserve", s.Backup.ScratchReserve,
 		"abandon the backup when the working directory has less free space than this `size`")
 	s.flags.TextVar(&s.Backup.Freeze, "freeze", s.Backup.Freeze,
@@ -186,7 +189,7 @@ func (s *settings) parse(arguments []string) error {
 
 func (s *settings) applyOverrides() error {
 	s.flags.Visit(func(option *flag.Flag) {
-		if option.Name == "region-size" {
+		if option.Name == regionSizeOption {
 			for index := range s.Machines {
 				s.Machines[index].RegionSize = nil
 			}

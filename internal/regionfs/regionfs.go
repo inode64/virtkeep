@@ -63,21 +63,26 @@ func Mount(ctx context.Context, directory string, files []File) (*Tree, error) {
 	tree.read = make(map[string]struct{})
 	root := new(fs.Inode)
 
-	var options fs.Options
-
-	options.FsName = productName
-	options.Name = productName
-	options.Options = []string{"ro"}
-	options.EntryTimeout = new(attributeTimeout)
-	options.AttrTimeout = new(attributeTimeout)
+	options := readOnly()
 	options.OnAdd = func(ctx context.Context) { tree.build(ctx, root, files) }
 
-	tree.server, err = fs.Mount(directory, root, &options)
+	tree.server, err = fs.Mount(directory, root, options)
 	if err != nil {
 		return nil, fmt.Errorf("mount the region tree on %s: %w", directory, err)
 	}
 
 	return tree, nil
+}
+
+// readOnly returns what the file systems of this package have in common, and adds more mount options.
+func readOnly(more ...string) *fs.Options {
+	options := new(fs.Options)
+	options.FsName, options.Name = productName, productName
+	options.EntryTimeout, options.AttrTimeout = new(attributeTimeout), new(attributeTimeout)
+
+	options.Options = append([]string{"ro"}, more...)
+
+	return options
 }
 
 // Read returns the number of files whose content was requested.

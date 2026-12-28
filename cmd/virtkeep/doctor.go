@@ -133,9 +133,8 @@ func (s *settings) inspectMachine(
 	ctx context.Context, client *hypervisor.Client, machine config.Machine,
 ) (hypervisor.Domain, bool, error) {
 	domain, err := client.Domain(ctx, machine.Name, machine.Exclude...)
-	off := errors.Is(err, hypervisor.ErrInactive) &&
-		cmp.Or(machine.PoweredOff, s.Backup.PoweredOff) == job.PoweredOffStart
 
+	off := errors.Is(err, hypervisor.ErrInactive) && s.poweredOff(machine) == job.PoweredOffStart
 	if off {
 		domain, err = client.Startable(ctx, machine.Name, machine.Exclude...)
 	}

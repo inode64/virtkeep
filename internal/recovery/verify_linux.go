@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/inode64/virtkeep/internal/manifest"
 	"github.com/inode64/virtkeep/internal/region"
@@ -17,6 +18,9 @@ import (
 
 var errSpace = errors.New("there is not enough free space")
 
+// trialMachine is the machine that is being restored, inside the directory of the trials.
+const trialMachine = "machine"
+
 // Listing also knows which files a snapshot has.
 type Listing interface {
 	Repository
@@ -24,23 +28,40 @@ type Listing interface {
 	Files(ctx context.Context, snapshotID string) ([]restic.File, error)
 }
 
-// Inspect proves that a snapshot has exactly the regions that its manifest announces, without reading them.
-func Inspect(ctx context.Context, repository Listing, snapshotID string) error {
+// Inspect proves that a snapshot has exactly the regions that its manifest announces, without reading them. It gets the
+// files and the manifest at the same time, because opening the repository takes longer than reading them.
+func Inspect(
+	ctx context.Context, repository Listing, snapshotID string,
+) ([]restic.File, manifest.Manifest, error) {
+	var (
+		wait     sync.WaitGroup
+		files    []restic.File
+		filesErr error
+	)
+
+	wait.Go(func() { files, filesErr = repository.Files(ctx, snapshotID) })
+
 	description, err := manifest.Read(ctx, repository, snapshotID)
-	if err != nil {
-		return err
+
+	wait.Wait()
+
+	if filesErr != nil {
+		err = errors.Join(fmt.Errorf("list the files: %w", filesErr), err)
 	}
 
-	files, err := repository.Files(ctx, snapshotID)
-	if err != nil {
-		return fmt.Errorf("list the files: %w", err)
+	if err == nil {
+		err = check(description, files)
 	}
 
-	return Check(description, files)
+	if err != nil {
+		return nil, manifest.Manifest{}, err
+	}
+
+	return files, description, nil
 }
 
-// Check compares the files of a snapshot with its manifest, which says which regions it has and their sizes.
-func Check(description manifest.Manifest, files []restic.File) error {
+// check compares the files of a snapshot with its manifest, which says which regions it has and their sizes.
+func check(description manifest.Manifest, files []restic.File) error {
 	stored := make(map[string][]restic.File)
 	definition := false
 
@@ -139,7 +160,7 @@ func Trial(ctx context.Context, repository Repository, snapshotID, base string, 
 	}
 
 	_, err = Machine(ctx, repository, MachineRequest{
-		Snapshot: snapshotID, Directory: filepath.Join(directory.Name(), "machine"), Format: FormatRaw, Name: "",
+		Snapshot: snapshotID, Directory: filepath.Join(directory.Name(), trialMachine), Format: FormatRaw, Name: "",
 	})
 
 	return size, errors.Join(err, closeTrial(directory))
@@ -176,7 +197,7 @@ func openTrial(path string) (*os.File, error) {
 		return nil, errors.Join(err, directory.Close())
 	}
 
-	err = os.RemoveAll(filepath.Join(path, "machine"))
+	err = os.RemoveAll(filepath.Join(path, trialMachine))
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("remove the previous trial: %w", err), directory.Close())
 	}
@@ -186,7 +207,7 @@ func openTrial(path string) (*os.File, error) {
 
 // closeTrial leaves the empty directory, because it is the lock.
 func closeTrial(directory *os.File) error {
-	err := errors.Join(os.RemoveAll(filepath.Join(directory.Name(), "machine")), directory.Close())
+	err := errors.Join(os.RemoveAll(filepath.Join(directory.Name(), trialMachine)), directory.Close())
 	if err != nil {
 		return fmt.Errorf("remove the trial: %w", err)
 	}

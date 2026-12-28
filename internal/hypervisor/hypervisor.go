@@ -27,8 +27,6 @@ var (
 	ErrInactive = errors.New("the domain is not running")
 	// ErrBrokenCheckpoint reports that the bitmaps of a checkpoint are missing or inconsistent.
 	ErrBrokenCheckpoint = errors.New("the checkpoint cannot be used for an incremental backup")
-	// ErrForeignCheckpoint reports an attempt to modify a checkpoint of another program.
-	ErrForeignCheckpoint = errors.New("the checkpoint does not belong to virtkeep")
 
 	// ErrDisconnected reports that the connection to libvirt was lost.
 	ErrDisconnected = errors.New("the connection to libvirt was lost")
@@ -36,7 +34,8 @@ var (
 	// ErrExists reports that a new domain would replace another one.
 	ErrExists = errors.New("a domain with the same name or UUID already exists")
 
-	errStillRunning = errors.New("the backup job did not end in time")
+	errForeignCheckpoint = errors.New("the checkpoint does not belong to virtkeep")
+	errStillRunning      = errors.New("the backup job did not end in time")
 )
 
 // Client is a connection to libvirt.
@@ -358,7 +357,7 @@ func (c *Client) removeCheckpoint(
 	ctx context.Context, domain Domain, name string, flags libvirt.DomainCheckpointDeleteFlags,
 ) error {
 	if !strings.HasPrefix(name, CheckpointPrefix) {
-		return fmt.Errorf("%w: %s", ErrForeignCheckpoint, name)
+		return fmt.Errorf("%w: %s", errForeignCheckpoint, name)
 	}
 
 	err := c.ready(ctx)

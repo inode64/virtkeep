@@ -169,7 +169,7 @@ func (s *settings) verifyMachine(
 func (s *settings) verifyPoint(
 	ctx context.Context, repository *restic.Repository, point catalog.Point, restore bool, table *table,
 ) error {
-	err := recovery.Inspect(ctx, repository, point.Snapshot)
+	_, _, err := recovery.Inspect(ctx, repository, point.Snapshot)
 	if err != nil {
 		return fmt.Errorf("inspect the snapshot %s: %w", point.Snapshot, err)
 	}

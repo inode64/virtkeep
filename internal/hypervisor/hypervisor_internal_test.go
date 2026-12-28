@@ -341,8 +341,8 @@ func TestForeignCheckpointsAreNeverDeleted(t *testing.T) {
 
 	for _, name := range []string{"other", "", "Virtkeep-1"} {
 		err := client.DiscardCheckpoint(t.Context(), Domain{}, name)
-		if !errors.Is(err, ErrForeignCheckpoint) {
-			t.Errorf("DiscardCheckpoint(%q) = %v, want ErrForeignCheckpoint", name, err)
+		if !errors.Is(err, errForeignCheckpoint) {
+			t.Errorf("DiscardCheckpoint(%q) = %v, want errForeignCheckpoint", name, err)
 		}
 	}
 }

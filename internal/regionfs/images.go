@@ -131,13 +131,9 @@ func ImageName(disk manifest.Disk) string { return disk.Name + ".raw" }
 func ServeImages(ctx context.Context, target, source string, disks []manifest.Disk, report func(error)) error {
 	root := new(directory)
 
-	var options fs.Options
-
-	options.FsName, options.Name = productName, productName
-	options.Options = []string{"ro", "nosuid", "nodev", "noexec"}
+	options := readOnly("nosuid", "nodev", "noexec")
 	options.MaxReadAhead = readSize
 	options.UID, options.GID = uint32(os.Geteuid()), uint32(os.Getegid()) //nolint:gosec // Never negative on Linux.
-	options.EntryTimeout, options.AttrTimeout = new(attributeTimeout), new(attributeTimeout)
 	options.OnAdd = func(ctx context.Context) {
 		for _, disk := range disks {
 			file := new(image)
@@ -147,7 +143,7 @@ func ServeImages(ctx context.Context, target, source string, disks []manifest.Di
 		}
 	}
 
-	server, err := fs.Mount(target, root, &options)
+	server, err := fs.Mount(target, root, options)
 	if err != nil {
 		return fmt.Errorf("show the disks on %s: %w", target, err)
 	}

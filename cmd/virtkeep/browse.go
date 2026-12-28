@@ -12,6 +12,7 @@ import (
 	"github.com/inode64/virtkeep/internal/browse"
 	"github.com/inode64/virtkeep/internal/catalog"
 	"github.com/inode64/virtkeep/internal/manifest"
+	"github.com/inode64/virtkeep/internal/restic"
 )
 
 const browseArguments = 2
@@ -60,7 +61,7 @@ func browseCommand(ctx context.Context, arguments []string, _, stderr io.Writer)
 
 	return values.browse(ctx, point, stderr, browse.Request{
 		FileSystems: *fileSystems, Raw: *raw, Directory: values.flags.Arg(1), Diagnostics: stderr,
-		Snapshot: point.Snapshot, Tag: catalog.RunTag + "=" + point.Run, Ready: nil, Logger: nil, Disks: nil,
+		Snapshot: point.Snapshot, Tag: restic.Tag(catalog.RunTag, point.Run), Ready: nil, Logger: nil, Disks: nil,
 	})
 }
 

@@ -168,10 +168,13 @@ type Snapshot struct {
 	Summary Summary  `json:"summary"`
 }
 
-// Tag returns the value of a key=value tag.
+// Tag returns the tag that keeps a value under a key.
+func Tag(key, value string) string { return key + "=" + value }
+
+// Tag returns the value that a tag of the snapshot keeps under a key.
 func (s Snapshot) Tag(key string) string {
 	for _, tag := range s.Tags {
-		if value, found := strings.CutPrefix(tag, key+"="); found {
+		if value, found := strings.CutPrefix(tag, Tag(key, "")); found {
 			return value
 		}
 	}

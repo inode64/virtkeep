@@ -186,15 +186,15 @@ func (b *Backup) upload(
 		Time:      instant,
 		Tags: []string{
 			catalog.ProductTag,
-			catalog.DomainTag + "=" + request.domain.UUID.String(),
-			catalog.NameTag + "=" + catalog.EscapeName(request.domain.Name),
-			catalog.RunTag + "=" + request.run.String(),
-			restic.FilesTag + "=" + strconv.Itoa(len(tree.files)),
+			restic.Tag(catalog.DomainTag, request.domain.UUID.String()),
+			restic.Tag(catalog.NameTag, catalog.EscapeName(request.domain.Name)),
+			restic.Tag(catalog.RunTag, request.run.String()),
+			restic.Tag(restic.FilesTag, strconv.Itoa(len(tree.files))),
 		},
 	}
 	for _, disk := range request.domain.Disks {
 		if identity := request.domain.Images[disk]; identity != "" {
-			upload.Tags = append(upload.Tags, imageTag+disk+"="+identity)
+			upload.Tags = append(upload.Tags, restic.Tag(imageTag+disk, identity))
 		}
 	}
 

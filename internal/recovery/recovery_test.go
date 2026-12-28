@@ -298,7 +298,7 @@ func TestInspect(t *testing.T) {
 		source := repository(t, nil)
 		source.files = test.files
 
-		err := recovery.Inspect(t.Context(), source, "snapshot")
+		_, _, err := recovery.Inspect(t.Context(), source, "snapshot")
 		if (err == nil) != (test.message == "") || (err != nil && !strings.Contains(err.Error(), test.message)) {
 			t.Errorf("%s: error = %v, want %q", name, err, test.message)
 		}
