@@ -431,12 +431,16 @@ varios UUID, elige uno por UUID. La navegación requiere las etiquetas `vm` y `r
 
 ### Avisos
 
-- `healthchecks`, en cada VM: la dirección de un check que recibe el resultado de cada copia. `consolidate`,
-  `verify` y `replicate` tienen el suyo.
-- `notifiers`: correo, Slack, Telegram o un webhook. Reciben las copias que fallan. `virtkeep status -notify` avisa
-  además de las atrasadas; se puede lanzar una vez al día.
+- Cada VM puede tener una dirección en `healthchecks` que recibe el inicio, el resultado y el final del log de la
+  copia. La sección `healthchecks` de la raíz admite direcciones independientes para `consolidate`, `verify` y
+  `replicate`.
+- Los canales de `notifiers` reciben los fallos de las copias y de esas tres tareas de mantenimiento por correo,
+  Slack, Telegram o webhook. Ejecuta `virtkeep status -notify` para avisar si hay VM sin copias o con copias atrasadas,
+  o si falla la consulta de antigüedad. Cada ejecución que encuentra un problema vuelve a avisar.
 
-`virtkeep doctor -notify` envía un mensaje de prueba por todos los canales.
+`virtkeep doctor -notify` envía un mensaje de prueba a cada canal de `notifiers`. Los checks de Healthchecks
+quedan intactos. Protege las URL de los webhooks y de los checks como contraseñas. Si un servicio HTTP rechaza
+un mensaje, virtkeep muestra el código y una descripción estándar porque el texto del servidor puede incluir la URL.
 
 ### Asistentes de IA
 

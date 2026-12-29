@@ -425,12 +425,15 @@ choose one by UUID. Browsing needs the `vm` and `run` tags of the snapshot.
 
 ### Notifications
 
-- `healthchecks`, on each machine: the address of a check that receives the result of each backup. `consolidate`,
-  `verify` and `replicate` have their own.
-- `notifiers`: email, Slack, Telegram or a webhook. They receive the backups that fail. `virtkeep status -notify` also
-  warns about the late ones, and can be run once a day.
+- Each machine can have a `healthchecks` address that receives the start, result and end of the backup log.
+  The top-level `healthchecks` section holds separate addresses for `consolidate`, `verify` and `replicate`.
+- The channels in `notifiers` receive failures of backups and of those three maintenance tasks by email, Slack,
+  Telegram or webhook. Run `virtkeep status -notify` to report machines with late or missing backups, or a failure
+  to check their age. Each run that finds a problem sends a new alert.
 
-`virtkeep doctor -notify` sends a test message through every channel.
+`virtkeep doctor -notify` sends a test message to each channel in `notifiers`. It leaves the Healthchecks
+checks untouched. Treat webhook and check URLs as passwords. When an HTTP service rejects a message,
+virtkeep reports the status code with a standard description because the server's own text can contain the URL.
 
 ### AI assistants
 

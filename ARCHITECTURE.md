@@ -161,14 +161,16 @@ del log de cada copia:
 - Si la copia termina bien pero no se puede notificar, la ejecución falla: el check dará una alarma falsa y hay que
   saber por qué. El aviso de inicio solo se intenta una vez y no detiene la copia.
 
-Los canales de `notifiers` (`internal/notify`) reciben un mensaje cuando fallan copias y, si se ejecuta
-`status -notify`, cuando hay copias atrasadas:
+Los canales de `notifiers` (`internal/notify`) reciben un mensaje cuando fallan las copias o el mantenimiento
+con `consolidate`, `verify` o `replicate`. Con `status -notify` se avisa también de las VM sin copias recientes
+y de los errores al consultar su antigüedad.
 
 - Como no hay estado local, no se recuerda lo ya avisado: cada ejecución que encuentra un problema envía un mensaje.
 - El correo exige cifrado, salvo si el servidor es el propio equipo.
 
-La dirección de un check o de un webhook y el token de un bot no aparecen en los logs ni en los errores: quien los conoce
-puede usarlos.
+Quien conoce la dirección de un check o un webhook o el token de un bot puede usarlos. Para evitar que aparezcan en
+los errores y los logs, `internal/post` usa el código HTTP y descripciones locales. La respuesta del servidor y los
+errores del transporte pueden repetir la URL privada.
 
 ## 5. Estado
 

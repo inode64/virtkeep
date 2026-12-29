@@ -20,3 +20,4 @@ This will be the first published version. Until now virtkeep was built from its 
 - A null `machines` value or list entry now stops the command before repository access. To select all machines
   for maintenance, omit the key or use `machines: []`.
 - `-socket`, `-tpm-directory` and `-directory` now require absolute paths even when overriding a configuration file.
+- HTTP notification failures now use local descriptions to keep private URLs out of error messages.
