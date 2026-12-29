@@ -96,12 +96,13 @@ type inspectInput struct {
 
 type snapshotsInput struct {
 	repositoryInput
-
-	From     string   `json:"from,omitempty"     jsonschema:"inclusive start, date or time, yesterday, 12h, 2d or 1w"`
-	To       string   `json:"to,omitempty"       jsonschema:"inclusive end, local date or time, yesterday, 12h, 2d or 1w"`
-	Machines []string `json:"machines,omitempty" jsonschema:"names of the machines; all of them when it is empty"`
-	Limit    int      `json:"limit,omitempty"    jsonschema:"how many of the newest backups to return (default 50)"`
-	Latest   bool     `json:"latest,omitempty"   jsonschema:"last snapshot per VM in range, even if incomplete"`
+	From       string   `json:"from,omitempty"        jsonschema:"inclusive start, date or time, yesterday, 12h, 2d or 1w"`
+	To         string   `json:"to,omitempty"          jsonschema:"inclusive end, date or time, yesterday, 12h, 2d or 1w"`
+	Machines   []string `json:"machines,omitempty"    jsonschema:"names of the machines; all of them when it is empty"`
+	Limit      int      `json:"limit,omitempty"       jsonschema:"how many of the newest backups to return (default 50)"`
+	OnlyValid  bool     `json:"only_valid,omitempty"  jsonschema:"only identified, complete snapshots"`
+	OnlyErrors bool     `json:"only_errors,omitempty" jsonschema:"only failed or unknown snapshots"`
+	Latest     bool     `json:"latest,omitempty"      jsonschema:"last snapshot per VM in range, even if incomplete"`
 }
 
 func (s *settings) mcpServer() *mcp.Server {

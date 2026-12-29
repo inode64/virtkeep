@@ -157,3 +157,27 @@ func TestHistoryFilters(t *testing.T) {
 		{name: "bad end", arguments: append(cmd, "-to", "bad"), stdout: "", stderr: "-to", code: exitUsage},
 	})
 }
+
+func TestHistoryByResult(t *testing.T) {
+	t.Parallel()
+
+	broken := strings.Replace(snapshotList, `run=r2","files=2`, `run=r2","files=3`, 1)
+
+	session := assistant(t, "echo '"+broken+"'")
+	for flag, want := range map[string]string{"only_valid": "s1", "only_errors": "s2"} {
+		text, failed := ask(
+			t,
+			session,
+			toolSnapshots,
+			map[string]any{flag: true, latest: true, machinesKey: []string{webName}},
+		)
+		if failed || !strings.Contains(text, want) || !strings.Contains(text, `"total":1`) {
+			t.Errorf("%s: %s", flag, text)
+		}
+	}
+
+	_, failed := ask(t, session, toolSnapshots, map[string]bool{"only_valid": true, "only_errors": true})
+	if !failed {
+		t.Error("accepted incompatible filters")
+	}
+}

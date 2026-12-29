@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -115,6 +116,10 @@ func (s *settings) snapshots(ctx context.Context, input snapshotsInput) ([]catal
 		err        error
 	)
 
+	if input.OnlyValid && input.OnlyErrors {
+		return nil, fmt.Errorf("%w: -only-valid and -only-errors cannot be combined", errUsage)
+	}
+
 	now := time.Now()
 
 	if input.From != "" {
@@ -141,6 +146,11 @@ func (s *settings) snapshots(ctx context.Context, input snapshotsInput) ([]catal
 	}
 
 	selected := catalog.Select(points, input.Machines...)
+	if input.OnlyValid || input.OnlyErrors {
+		selected = slices.DeleteFunc(selected, func(point catalog.Point) bool {
+			return (point.Result == "ok") != input.OnlyValid
+		})
+	}
 
 	return catalog.History(selected, start, end, input.Latest), nil
 }
@@ -149,6 +159,13 @@ func snapshotsCommand(ctx context.Context, arguments []string, stdout, stderr io
 	var input snapshotsInput
 
 	values := newSettings("snapshots", stderr)
+	values.flags.BoolVar(
+		&input.OnlyValid,
+		"only-valid",
+		false,
+		"only identified snapshots with the expected file count",
+	)
+	values.flags.BoolVar(&input.OnlyErrors, "only-errors", false, "only failed or unknown snapshots")
 	values.flags.Func("from", "first included `date` or time, yesterday, 12h, 2d or 1w", nonEmpty(&input.From))
 	values.flags.Func("to", "last included `date` or time, yesterday, 12h, 2d or 1w", nonEmpty(&input.To))
 	values.flags.BoolVar(&input.Latest, latest, false, "show the last snapshot per machine, even if incomplete")
