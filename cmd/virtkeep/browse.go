@@ -11,7 +11,6 @@ import (
 
 	"github.com/inode64/virtkeep/internal/browse"
 	"github.com/inode64/virtkeep/internal/catalog"
-	"github.com/inode64/virtkeep/internal/manifest"
 	"github.com/inode64/virtkeep/internal/restic"
 )
 
@@ -89,12 +88,7 @@ func (s *settings) browse(
 		return fmt.Errorf("locate the destination: %w", err)
 	}
 
-	repository, err := s.awaitRepository(ctx, logger)
-	if err != nil {
-		return err
-	}
-
-	description, err := manifest.Read(ctx, repository, point.Snapshot)
+	repository, description, err := s.prepareRecovery(ctx, logger, point)
 	if err != nil {
 		return fmt.Errorf("browse the backup: %w", err)
 	}

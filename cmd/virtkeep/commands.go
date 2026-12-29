@@ -290,12 +290,17 @@ func restoreCommand(ctx context.Context, arguments []string, stdout, stderr io.W
 	snapshot := point.Snapshot
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
 
+	repository, _, err := values.prepareRecovery(ctx, logger, point)
+	if err != nil {
+		return err
+	}
+
 	if len(*disks) != 0 {
-		err = values.restoreDisks(ctx, recovery.DisksRequest{
+		err = restoreDisks(ctx, repository, recovery.DisksRequest{
 			Snapshot: snapshot, Disks: *disks, Directory: destination, Format: cmp.Or(*format, recovery.FormatRaw),
-		}, logger)
+		})
 	} else {
-		err = values.restoreMachine(ctx, recovery.MachineRequest{
+		err = values.restoreMachine(ctx, repository, recovery.MachineRequest{
 			Snapshot: snapshot, Directory: destination, Format: cmp.Or(*format, recovery.FormatQCOW2), Name: *name,
 		}, *define, logger)
 	}
@@ -308,11 +313,8 @@ func restoreCommand(ctx context.Context, arguments []string, stdout, stderr io.W
 }
 
 // restoreDisks writes a single disk to the destination itself, and several to a directory.
-func (s *settings) restoreDisks(ctx context.Context, request recovery.DisksRequest, logger *slog.Logger) error {
-	repository, err := s.awaitRepository(ctx, logger)
-	if err != nil {
-		return err
-	}
+func restoreDisks(ctx context.Context, repository recovery.Repository, request recovery.DisksRequest) error {
+	var err error
 
 	if len(request.Disks) == 1 {
 		err = recovery.Disk(ctx, repository, recovery.DiskRequest{
@@ -330,13 +332,12 @@ func (s *settings) restoreDisks(ctx context.Context, request recovery.DisksReque
 }
 
 func (s *settings) restoreMachine(
-	ctx context.Context, request recovery.MachineRequest, define bool, logger *slog.Logger,
+	ctx context.Context,
+	repository recovery.Repository,
+	request recovery.MachineRequest,
+	define bool,
+	logger *slog.Logger,
 ) error {
-	repository, err := s.awaitRepository(ctx, logger)
-	if err != nil {
-		return err
-	}
-
 	restored, err := recovery.Machine(ctx, repository, request)
 	if err != nil {
 		return fmt.Errorf("write the machine: %w", err)

@@ -4,11 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/inode64/virtkeep/internal/catalog"
+	"github.com/inode64/virtkeep/internal/manifest"
+	"github.com/inode64/virtkeep/internal/restic"
 )
 
 const (
@@ -167,4 +170,24 @@ func snapshotID(id string) bool {
 	const maxID = 64
 
 	return len(id) >= catalog.MinIdentifier && len(id) <= maxID && strings.Trim(id, "0123456789abcdef") == ""
+}
+
+// Validate the pinned snapshot before opening a mount or creating any part of the destination.
+func (s *settings) prepareRecovery(
+	ctx context.Context,
+	logger *slog.Logger,
+	point catalog.Point,
+) (*restic.Repository, manifest.Manifest, error) {
+	repository, err := s.awaitRepository(ctx, logger)
+	if err != nil {
+		return nil, manifest.Manifest{}, err
+	}
+
+	report, err := assess(ctx, repository, point)
+	err = errors.Join(err, report.Problem)
+	if err != nil {
+		return nil, manifest.Manifest{}, fmt.Errorf("check snapshot %s: %w", point.Snapshot, err)
+	}
+
+	return repository, report.Manifest, nil
 }
