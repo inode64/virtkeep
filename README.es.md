@@ -105,9 +105,12 @@ Hace falta Restic 0.17.1 o posterior, libvirt 7.6.0 o posterior y QEMU 6.1 o pos
 un Restic más antiguo, y el paquete no se instala en ellos.
 
 Si AppArmor confina las VM, como en Debian y Ubuntu, QEMU necesita permiso para crear su socket en el directorio de
-trabajo. El paquete trae la [regla](packaging/apparmor/virtkeep). Sin el paquete, instálala con la orden siguiente. Si
-cambias `backup.directory`, cámbialo también en la regla. `doctor` lo comprueba en las VM activas. Sin la regla, la copia
-falla con `Failed to bind socket` y la VM sigue funcionando.
+trabajo. El paquete de Debian instala la [regla](packaging/apparmor/virtkeep). Si cambias `backup.directory`, cámbialo
+también en la regla. En las VM activas con perfil dinámico de AppArmor, `doctor` comprueba en los ficheros del perfil
+si QEMU puede escribir el socket. Sin ese permiso la copia falla con `Failed to bind socket` y la VM sigue funcionando.
+
+Para instalar la regla a mano, ejecuta esta orden desde el árbol de fuentes. Si has descomprimido el archivo de la
+versión publicada, usa `apparmor/virtkeep` como fichero de origen.
 
 ```sh
 sudo install -D -m 644 packaging/apparmor/virtkeep /etc/apparmor.d/abstractions/libvirt-qemu.d/virtkeep
@@ -155,6 +158,10 @@ Como root, virtkeep lee `/etc/virtkeep/virtkeep.yaml`. Sin privilegios busca `vi
 `$XDG_CONFIG_HOME` o, por defecto, en `$HOME/.config`. Si faltan las dos variables, usa la carpeta personal que consta
 en el sistema. Para elegir otro fichero usa `-config` antes de los nombres de las VM. Para usar el fichero
 predeterminado, omite la opción. Tanto `-config` como `-secondary` rechazan un valor vacío.
+
+Usa rutas absolutas para `libvirt.socket`, `libvirt.tpm_directory` y `backup.directory`, también cuando sustituyas
+sus valores con `-socket`, `-tpm-directory` y `-directory`.
+
 [`examples/virtkeep.yaml`](examples/virtkeep.yaml) explica todas las claves. Para copiar basta con el repositorio, su
 contraseña y las VM.
 
@@ -535,6 +542,7 @@ como root, así que virtkeep lo rechaza si otros usuarios pueden leerlo o su gru
 | En ejecución | Uso |
 | --- | --- |
 | libvirt y QEMU | Ya presentes en el hipervisor |
+| `apparmor_parser` | Lo necesita `doctor` para las VM activas con perfiles dinámicos de AppArmor |
 | `restic` | Almacenamiento; se invoca como proceso externo |
 | `fusermount3` | Montar el árbol que lee Restic; suele estar en el paquete `fuse3` |
 | `qemu-img` | Restaurar en qcow2; viene con QEMU |

@@ -54,6 +54,8 @@ virtkeep decide por VM si se puede continuar con un incremental o hace falta un 
 Un fichero YAML. Las opciones de la línea de órdenes ganan al fichero, y el fichero al entorno:
 
 - Las claves desconocidas o repetidas son un error, igual que las rutas relativas: dependerían de quién lance virtkeep.
+- El socket de libvirt y los directorios del TPM y de trabajo requieren rutas absolutas también en la línea de
+  órdenes ([ADR 19](docs/adr/0019-rutas-de-la-linea-de-ordenes.md)).
 - Los valores vacíos de `-config` y `-secondary` son errores de uso
   ([ADR 12](docs/adr/0012-seleccion-explicita.md)).
 - El repositorio del fichero sustituye a cualquier variable de Restic. Una variable olvidada mandaría la copia a otro

@@ -39,6 +39,7 @@ secondaries:
     # password_file: /etc/virtkeep/usb-password
     # environment: {}
 
+# Use absolute paths for the socket, TPM and working directories, also on the command line.
 libvirt:
   uri: qemu:///system
   # With the single daemon it is /run/libvirt/libvirt-sock.

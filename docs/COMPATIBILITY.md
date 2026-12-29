@@ -35,7 +35,11 @@ se restauraron y compararon los dos discos de la VM. También se comprobó la re
 tras terminar QEMU con `SIGKILL`. Se usaron directorios en tmpfs y montajes de enlace en el laboratorio
 de sistema. Queda por probar la extracción física de un USB durante una copia.
 
-Quedan por comprobar el demonio único `libvirtd`, núcleos antiguos, SELinux y AppArmor, discos con más de una
+En Debian 13 con perfiles dinámicos de AppArmor se comprobó que el diagnóstico de `doctor` coincidía con el
+resultado de la copia con y sin la regla del socket. Al cambiar `backup.directory` se repitió la prueba antes
+y después de adaptar la regla, sin reiniciar la VM.
+
+Quedan por comprobar el demonio único `libvirtd`, núcleos antiguos, SELinux, discos con más de una
 imagen base y otras arquitecturas.
 
 ## Mínimos
