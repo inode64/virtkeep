@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json/v2"
 	"errors"
 	"io"
 	"strings"
@@ -104,6 +105,7 @@ func TestRestoreSelection(t *testing.T) {
 }
 
 const (
+	jsonOption    = "-json"
 	machineField  = "machine"
 	snapshotField = "snapshot"
 )
@@ -186,5 +188,35 @@ func TestHistoryByResult(t *testing.T) {
 	_, failed := ask(t, session, toolSnapshots, map[string]bool{"only_valid": true, "only_errors": true})
 	if !failed {
 		t.Error("accepted incompatible filters")
+	}
+}
+
+func TestInspectUnknownCount(t *testing.T) {
+	t.Parallel()
+
+	const identifier, unknownResult = "12345678", "unknown"
+
+	program := fakeProgram(t, `case "$*" in
+*snapshots*) echo '[{"id":"12345678","tags":["virtkeep","vm=12345678-1000-4000-8000-0123456789ab",
+"name=web","run=12345678-2000-4000-8000-0123456789ab"],"summary":{"total_files_processed":2}}]' ;;
+*dump*) echo '{"version":2,"domain_uuid":"12345678-1000-4000-8000-0123456789ab",
+"run":"12345678-2000-4000-8000-0123456789ab","disks":[{"name":"vda","size":0,"region_size":1}]}' ;;
+*ls*) echo '{"type":"file","path":"/meta/manifest.json","size":100}
+{"type":"file","path":"/meta/domain.xml","size":12}' ;;
+*) exit 1 ;;
+esac`)
+	file := configure(t, "{}")
+	args := []string{"inspect", configOption, file, resticOption, program, jsonOption, "-allow-incomplete", identifier}
+
+	var output strings.Builder
+
+	code := run(t.Context(), args, &output, &output)
+
+	var detail snapshotDetail
+
+	err := json.Unmarshal([]byte(output.String()), &detail)
+	if code != 0 || err != nil || detail.Result != unknownResult || detail.Diagnosis == nil ||
+		detail.Diagnosis.Problem != errUnknownCount.Error() || strings.Contains(output.String(), `"expected_files"`) {
+		t.Errorf("unknown count: %s", output.String())
 	}
 }

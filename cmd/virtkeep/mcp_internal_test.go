@@ -246,7 +246,7 @@ func TestRepositoriesCommand(t *testing.T) {
 		},
 		{
 			name:      "json",
-			arguments: []string{repositoriesName, configOption, file, "-json"},
+			arguments: []string{repositoriesName, configOption, file, jsonOption},
 			stdout:    `"protect_pending": false`,
 			stderr:    "",
 			code:      0,

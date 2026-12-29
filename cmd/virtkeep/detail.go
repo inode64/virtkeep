@@ -56,7 +56,10 @@ func assess(ctx context.Context, repository recovery.Listing, point catalog.Poin
 		return recovery.Assessment{}, errIdentity
 	}
 
-	if len(report.Files) != point.ExpectedFiles {
+	switch {
+	case point.ExpectedFiles == 0:
+		report.Problem = errors.Join(report.Problem, errUnknownCount)
+	case len(report.Files) != point.ExpectedFiles:
 		report.Problem = errors.Join(report.Problem, fmt.Errorf("%w: expected %d files, found %d",
 			errFileCount, point.ExpectedFiles, len(report.Files)))
 	}
@@ -64,7 +67,10 @@ func assess(ctx context.Context, repository recovery.Listing, point catalog.Poin
 	return report, nil
 }
 
-var errFileCount = errors.New("snapshot file count mismatch")
+var (
+	errFileCount    = errors.New("snapshot file count mismatch")
+	errUnknownCount = errors.New("the expected file count is unknown")
+)
 
 func (s *settings) inspect(ctx context.Context, snapshot string, allowIncomplete bool) (snapshotDetail, error) {
 	ctx, cancel := context.WithTimeoutCause(ctx, repositoryLimit, errNoAnswer)

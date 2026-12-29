@@ -40,7 +40,7 @@ func TestCompletionOffersWhatTheHelpNames(t *testing.T) {
 		{"backup -config " + missingFile + " w", ""},
 		{"browse -config FILE -raw w", "web"},
 		{"mount -config FILE -raw w", "web"},
-		{"mounts -", "-json"},
+		{"mounts -", jsonOption},
 		{"unm", "unmount"},
 		{"browse -config FILE web ", ""},
 		{"status -config FILE -secondary ", "offsite usb"},
