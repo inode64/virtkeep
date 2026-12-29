@@ -1,0 +1,103 @@
+package main
+
+import (
+	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"io"
+	"os/exec"
+	"syscall"
+
+	"github.com/inode64/virtkeep/internal/browse"
+)
+
+const (
+	mountName   = "mount"
+	mountWorker = "__mount"
+)
+
+type mountResult struct {
+	Failure string         `json:"failure,omitempty"`
+	Session browse.Session `json:"session"`
+}
+
+var errMount = errors.New("mount failed")
+
+func mountCommand(ctx context.Context, arguments []string, stdout, stderr io.Writer) error {
+	return openMount(ctx, mountName, arguments, stdout, stderr, nil)
+}
+
+// serveMount owns all layers. If the caller goes away before the handshake, Show unwinds them.
+func serveMount(ctx context.Context, arguments []string, stdout, _ io.Writer) error {
+	encoder := jsontext.NewEncoder(stdout)
+	ready := func(session browse.Session) error {
+		err := json.MarshalEncode(encoder, mountResult{Session: session, Failure: ""})
+		if err != nil {
+			return fmt.Errorf("report the mount: %w", err)
+		}
+
+		return nil
+	}
+
+	err := openMount(ctx, mountName, arguments, io.Discard, io.Discard, ready)
+	if err != nil {
+		return errors.Join(
+			err,
+			json.MarshalEncode(encoder, mountResult{Session: browse.Session{}, Failure: err.Error()}),
+		)
+	}
+
+	return nil
+}
+
+// Start another instance of this binary so that the session outlives the terminal or MCP request.
+// Its standard streams must not keep an SSH or MCP connection open.
+func startMount(ctx context.Context, arguments []string, output io.Writer) error {
+	//nolint:gosec // The executable is this process, and the arguments have passed the mount parser.
+	command := exec.CommandContext(
+		context.WithoutCancel(ctx),
+		"/proc/self/exe",
+		append([]string{mountWorker}, arguments...)...,
+	)
+
+	var attributes syscall.SysProcAttr
+
+	attributes.Setsid = true
+	command.SysProcAttr = &attributes
+
+	pipe, err := command.StdoutPipe()
+	if err != nil {
+		return fmt.Errorf("create the readiness pipe: %w", err)
+	}
+
+	err = command.Start()
+	if err != nil {
+		return fmt.Errorf("start the mount: %w", err)
+	}
+
+	stop := context.AfterFunc(ctx, func() {
+		signalErr := command.Process.Signal(syscall.SIGTERM)
+		if signalErr != nil {
+			return
+		}
+	})
+
+	var result mountResult
+
+	err = json.UnmarshalDecode(jsontext.NewDecoder(pipe), &result)
+	if !stop() || err != nil || result.Failure != "" {
+		return errors.Join(ctx.Err(), err, fmt.Errorf("%w: %s", errMount, result.Failure), command.Wait())
+	}
+
+	go func() {
+		waitErr := command.Wait()
+		if waitErr != nil {
+			return
+		}
+	}()
+
+	return write(output, "%s mounted on %s until %s\n", result.Session.Snapshot,
+		result.Session.Directory, formatTime(result.Session.Until))
+}

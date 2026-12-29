@@ -19,10 +19,20 @@ const browseArguments = 2
 
 var errMoment = errors.New("the date must be like 2026-01-31, 2026-01-31 18:30 or 2026-01-31 18:30:05")
 
-func browseCommand(ctx context.Context, arguments []string, _, stderr io.Writer) error {
+func browseCommand(ctx context.Context, arguments []string, stdout, stderr io.Writer) error {
+	return openMount(ctx, "browse", arguments, stdout, stderr, nil)
+}
+
+func openMount(
+	ctx context.Context,
+	name string,
+	arguments []string,
+	stdout, stderr io.Writer,
+	ready func(browse.Session) error,
+) error {
 	const session = 8 * time.Hour
 
-	values := newSettings("browse", stderr)
+	values := newSettings(name, stderr)
 	values.addSecondary()
 	moment := values.flags.String("at", "",
 		"show the last backup made before this `date`, such as 2026-01-31 or \"2026-01-31 18:30\"")
@@ -37,6 +47,10 @@ func browseCommand(ctx context.Context, arguments []string, _, stderr io.Writer)
 		return err
 	}
 
+	if *raw && len(*fileSystems) != 0 {
+		return fmt.Errorf("%w: -mount and -raw cannot be used together", errUsage)
+	}
+
 	if *limit <= 0 {
 		return fmt.Errorf("%w: the limit must be positive", errUsage)
 	}
@@ -46,23 +60,35 @@ func browseCommand(ctx context.Context, arguments []string, _, stderr io.Writer)
 		return fmt.Errorf("%w: %w", errUsage, err)
 	}
 
-	points, err := values.points(ctx)
-	if err != nil {
-		return err
+	if name == mountName && ready == nil {
+		return startMount(ctx, arguments, stdout)
 	}
 
-	point, err := catalog.Find(points, values.flags.Arg(0), before)
+	point, err := values.mountPoint(ctx, before)
 	if err != nil {
 		return fmt.Errorf("find the backup: %w", err)
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, *limit)
+	until := time.Now().Add(*limit)
+
+	ctx, cancel := context.WithDeadline(ctx, until)
 	defer cancel()
 
 	return values.browse(ctx, point, stderr, browse.Request{
-		FileSystems: *fileSystems, Raw: *raw, Directory: values.flags.Arg(1), Diagnostics: stderr,
-		Snapshot: point.Snapshot, Tag: restic.Tag(catalog.RunTag, point.Run), Ready: nil, Logger: nil, Disks: nil,
+		Machine: point.Machine, Snapshot: point.Snapshot, Directory: values.flags.Arg(1),
+		Raw: *raw, Until: until,
+		FileSystems: *fileSystems, Diagnostics: stderr,
+		Tag: restic.Tag(catalog.RunTag, point.Run), Ready: ready, Logger: nil, Disks: nil,
 	})
+}
+
+func (s *settings) mountPoint(ctx context.Context, before time.Time) (catalog.Point, error) {
+	points, err := s.points(ctx)
+	if err != nil {
+		return catalog.Point{}, err
+	}
+
+	return catalog.Find(points, s.flags.Arg(0), before)
 }
 
 func (s *settings) browse(
@@ -88,8 +114,12 @@ func (s *settings) browse(
 	logger.InfoContext(ctx, "opening the backup", "time", formatTime(point.Time))
 
 	request.Directory, request.Disks, request.Logger = directory, description.Disks, logger
-	request.Ready = func() {
-		logger.InfoContext(ctx, "the files are ready; press Ctrl+C to finish", "directory", directory)
+	if request.Ready == nil {
+		request.Ready = func(session browse.Session) error {
+			logger.InfoContext(ctx, "the files are ready; press Ctrl+C to finish", "directory", session.Directory)
+
+			return nil
+		}
 	}
 
 	err = browse.Show(ctx, repository, request)

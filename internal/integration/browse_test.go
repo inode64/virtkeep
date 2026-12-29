@@ -384,3 +384,63 @@ func TestCancelImageServer(t *testing.T) {
 		t.Error("images remain mounted after cancellation")
 	}
 }
+
+func TestMountCommands(t *testing.T) {
+	t.Parallel()
+
+	machine := newLab(t)
+	machine.write("vda", 0, block, firstLetter)
+
+	point := machine.run(machine.backup())
+	directory := filepath.Join(t.TempDir(), "backup copy")
+	check(t, os.Mkdir(directory, 0o700))
+
+	binary := program()
+	machine.command(binary, "mount", "-limit", "2m", "-raw", machine.name, directory)
+
+	t.Cleanup(func() {
+		if t.Failed() {
+			err := machine.process(binary, "unmount", directory).Run()
+			if err != nil {
+				t.Log(err)
+			}
+		}
+	})
+
+	type mountInfo struct {
+		Directory string `json:"directory"`
+		Machine   string `json:"machine"`
+		Snapshot  string `json:"snapshot"`
+		Raw       bool   `json:"raw"`
+	}
+
+	list := machine.commandList[mountInfo](binary, "mounts", "-json")
+
+	var found bool
+
+	for _, entry := range list {
+		if entry.Directory == directory {
+			found = entry.Machine == machine.name && entry.Snapshot == point.SnapshotID && entry.Raw
+		}
+	}
+
+	if !found {
+		t.Fatalf("the new mount is missing from %v", list)
+	}
+
+	if machine.process(binary, "unmount", filepath.Dir(directory)).Run() == nil {
+		t.Fatal("unmount accepted the parent of the mount")
+	}
+
+	if fileDigest(t, filepath.Join(directory, "vda.raw")) != machine.digests()["vda"] {
+		t.Error("the mounted disk differs")
+	}
+
+	machine.command(binary, "unmount", directory)
+
+	if machine.process(binary, "unmount", directory).Run() == nil {
+		t.Error("unmount succeeded twice")
+	}
+
+	machine.command("restic", "forget", point.SnapshotID)
+}

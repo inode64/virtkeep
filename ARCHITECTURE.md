@@ -42,7 +42,8 @@ virtkeep decide por VM si se puede continuar con un incremental o hace falta un 
 | `snapshots`, `status` | Listar puntos y comprobar la antigüedad de las copias |
 | `inspect` | Consultar la consistencia obtenida, los discos, las regiones leídas y las omisiones de un punto |
 | `mcp` | Responder a las consultas de un asistente de IA |
-| `browse` | Navegar por los archivos de un punto |
+| `browse`, `mount` | Navegar por los archivos de un punto en primer o segundo plano |
+| `mounts`, `unmount` | Consultar las sesiones y cerrar una por su directorio |
 | `restore` | Recuperar discos o la VM |
 | `replicate` | Copiar a los repositorios secundarios lo que les falte |
 | `verify`, `doctor` | Comprobar copias y entorno |

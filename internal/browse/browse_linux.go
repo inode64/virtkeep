@@ -41,22 +41,18 @@ type Repository interface {
 
 // Request selects what to show and where.
 type Request struct {
+	Session
+
 	Logger *slog.Logger
 	// Diagnostics receives what guestmount says.
 	Diagnostics io.Writer
 	// Ready is called when the files can be used.
-	Ready func()
-	// Snapshot is the whole identifier of a snapshot that has the tag.
-	Snapshot string
-	Tag      string
-	// Directory must exist.
-	Directory string
-	Disks     []manifest.Disk
+	Ready func(Session) error
+	Tag   string
+	Disks []manifest.Disk
 	// FileSystems are the ones of the guest to show, as DEVICE or DEVICE:DIRECTORY. Without them, guestmount looks for
 	// the ones of the operating system.
 	FileSystems []string
-	// Raw shows the disks instead of their files.
-	Raw bool
 }
 
 // Show makes the files visible until the context ends or somebody unmounts them.
@@ -85,23 +81,32 @@ func Show(ctx context.Context, repository Repository, request Request) error {
 		return fmt.Errorf("%w: %s", errInUse, directory)
 	}
 
-	work, err := os.MkdirTemp("", "virtkeep-browse-")
+	work, err := os.MkdirTemp("", workPrefix)
 	if err != nil {
 		return fmt.Errorf("create the working directory: %w", err)
 	}
 
-	places := places{work: work, repository: filepath.Join(work, "repository"), disks: filepath.Join(work, "disks")}
+	places := places{
+		control:    new(control),
+		work:       work,
+		repository: filepath.Join(work, "repository"),
+		disks:      filepath.Join(work, "disks"),
+	}
 
 	err = places.create()
 	if err == nil {
 		err = showSnapshot(ctx, repository, request, places)
 	}
 
-	return errors.Join(err, places.remove())
+	err = errors.Join(err, places.remove())
+	places.control.confirm(err)
+
+	return err
 }
 
 // places are the private mount points.
 type places struct {
+	control    *control
 	work       string
 	repository string
 	disks      string
@@ -165,7 +170,7 @@ func showDisks(ctx context.Context, request Request, places places, tree string,
 	switch {
 	case err != nil:
 	case request.Raw:
-		err = wait(ctx, request, snapshots, disks)
+		err = places.wait(ctx, request, snapshots, disks)
 	default:
 		err = showFiles(ctx, request, places, snapshots)
 	}
@@ -180,17 +185,35 @@ func showFiles(ctx context.Context, request Request, places places, snapshots *l
 
 	err := files.await(ctx, func() (bool, error) { return mount.IsPoint(request.Directory) })
 	if err == nil {
-		err = wait(ctx, request, snapshots, files)
+		err = places.wait(ctx, request, snapshots, files)
 	}
 
 	return errors.Join(err, files.close(context.WithoutCancel(ctx)))
 }
 
 // wait returns when the session ends. The user sees the visible layer and can unmount it.
-func wait(ctx context.Context, request Request, snapshots, visible *layer) error {
-	request.Ready()
+func (p places) wait(ctx context.Context, request Request, snapshots, visible *layer) error {
+	listener, err := p.control.listen(p.work, request.Session)
+	if err != nil {
+		return err
+	}
 
+	err = request.Ready(request.Session)
+	if err == nil {
+		err = p.waitForEnd(ctx, snapshots, visible)
+	}
+
+	closeErr := listener.Close()
+
+	<-p.control.done
+
+	return errors.Join(err, closeErr, p.control.err)
+}
+
+func (p places) waitForEnd(ctx context.Context, snapshots, visible *layer) error {
 	select {
+	case <-p.control.done:
+		return nil
 	case <-ctx.Done():
 		return nil
 	case <-visible.finished:
@@ -220,7 +243,7 @@ func serveFiles(ctx context.Context, request Request, images string) error {
 		arguments = append(arguments, "-m", selected)
 	}
 
-	arguments = append(arguments, "-o", "nosuid", "-o", "nodev", "-o", "noexec", "--", request.Directory)
+	arguments = append(arguments, "-o", "ro", "-o", "nosuid", "-o", "nodev", "-o", "noexec", "--", request.Directory)
 
 	command := exec.CommandContext(ctx, guestmount, arguments...)
 	// Libvirt would run its virtual machine as another user, who cannot see the disks.

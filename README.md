@@ -159,6 +159,11 @@ virtkeep browse web /mnt/web                 # archivos de la última copia, has
 virtkeep browse -at 2026-01-31 web /mnt/web  # última copia hasta el final de ese día, en hora local
 virtkeep browse -raw 1a2b3c4d /mnt/web       # imágenes de solo lectura, por ejemplo /mnt/web/vda.raw
 
+# Para recuperar archivos desde la misma terminal
+virtkeep mount -limit 1h web /mnt/web       # devuelve el control cuando los archivos ya se pueden leer
+virtkeep mounts -json                       # sesiones activas de browse y mount
+virtkeep unmount /mnt/web                   # espera al cierre de la sesión y del repositorio
+
 virtkeep restore 1a2b3c4d /srv/web                 # escribe la VM en un directorio nuevo; con -define, la da de alta
 virtkeep restore -disk vda 1a2b3c4d /srv/vda.raw   # solo un disco
 ```
@@ -170,6 +175,13 @@ qué discos se guardaron. La copia de `web` del ejemplo solo contiene `vda`.
 Cada orden `browse` ocupa el terminal hasta que termina la sesión. Usa otro terminal para copiar archivos y
 pulsa Ctrl+C en el primero para desmontar. Con `-raw`, abre las imágenes en una VM aislada y en modo de
 solo lectura. Consulta las [opciones de montaje](RECOVERY_DESIGN.md#montaje-del-sistema-de-ficheros).
+
+`mount` admite las mismas opciones que `browse`, incluidas `-raw`, `-at`, `-secondary` y `-mount`.
+Usa un directorio vacío y privado. Para elegir una partición puedes ejecutar
+`virtkeep mount -mount /dev/sda4:/:ro,norecover web /mnt/web` si esa es la partición NTFS.
+`mounts`, la consulta MCP `list_mounts` y `unmount` funcionan con el mismo usuario, espacio de nombres de
+montaje y directorio temporal (`TMPDIR`) de la sesión. No necesitan acceso al fichero de configuración.
+El proceso sigue sujeto al límite de tiempo y a las políticas de cierre de sesión del sistema.
 
 `backup -dry-run` consulta libvirt y el repositorio sin arrancar VM, alterar checkpoints, escribir copias ni enviar
 avisos. Puedes combinarlo con `-compare` o indicar las VM por nombre. El resultado es una previsión. Solo al iniciar

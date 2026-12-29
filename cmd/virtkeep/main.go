@@ -30,6 +30,9 @@ Commands:
   verify [MACHINE...]              check the repository and selected backups (the last of each machine by default)
   replicate [MACHINE...]           copy to the secondary repositories the backups that they do not have
   browse MACHINE DIRECTORY         show the files of the last backup of a machine, or of another one, until Ctrl+C
+  mount MACHINE DIRECTORY          mount a backup in the background with the same options as browse
+  mounts                           list the active backup mounts of this user
+  unmount DIRECTORY                close a backup mount and release its repository lock
   restore SNAPSHOT DESTINATION     write a machine or some of its disks as new files
   list                             show the machines of this host and which disks can be backed up
   repositories                     list the primary and secondary repositories without their addresses
@@ -107,6 +110,10 @@ func dispatch(ctx context.Context, arguments []string, stdout, stderr io.Writer)
 	command, found := map[string]func(context.Context, []string, io.Writer, io.Writer) error{
 		backupName:         backupCommand,
 		"browse":           browseCommand,
+		mountName:          mountCommand,
+		mountWorker:        serveMount,
+		"mounts":           mountsCommand,
+		"unmount":          unmountCommand,
 		completionName:     completionCommand,
 		doctorName:         doctorCommand,
 		"list":             listCommand,

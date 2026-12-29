@@ -9,11 +9,13 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/inode64/virtkeep/internal/browse"
 	"github.com/inode64/virtkeep/internal/catalog"
 )
 
 const (
 	toolMachines     = "list_machines"
+	toolMounts       = "list_mounts"
 	toolRepositories = "list_repositories"
 	toolInspect      = "inspect_snapshot"
 	toolSnapshots    = "list_snapshots"
@@ -88,6 +90,13 @@ func (s *settings) mcpServer() *mcp.Server {
 			machines, err := s.machines(ctx)
 
 			return map[string]any{"machines": machines}, err
+		})
+
+	addQuery(server, toolMounts, "List this user's active virtkeep mounts, their snapshots and expiration times.",
+		func(ctx context.Context, _ noInput) (any, error) {
+			sessions, err := browse.Sessions(ctx)
+
+			return map[string]any{"mounts": sessions}, err
 		})
 
 	s.addRepositoryQueries(server)

@@ -72,6 +72,9 @@ repositorio ──► restic mount ──► <disco>.raw ──► sistema de fi
 
 Al cerrar el terminal o perder la conexión también se desmonta todo, salvo que se use `nohup`: entonces la sesión sigue.
 
+Con `mount`, otra instancia del mismo binario se separa del terminal y confirma que la copia está disponible.
+`mounts` y `unmount` consultan la sesión por un socket temporal. Ver el [ADR 13](docs/adr/0013-montajes.md).
+
 Los procesos auxiliares no reciben el Ctrl+C del terminal; si lo recibieran, morirían antes de que se desmontase lo que
 sirven.
 
