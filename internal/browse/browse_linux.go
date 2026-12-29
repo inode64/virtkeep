@@ -203,7 +203,7 @@ func (p places) wait(ctx context.Context, request Request, snapshots, visible *l
 		err = p.waitForEnd(ctx, snapshots, visible)
 	}
 
-	closeErr := listener.Close()
+	closeErr := p.control.close(listener)
 
 	<-p.control.done
 

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"os"
 	"path/filepath"
@@ -40,6 +41,7 @@ type Session struct {
 // control serves one session under its existing private working directory. Only the process
 // that opened the mount can close it. The client never invokes umount on a supplied path.
 type control struct {
+	work    *os.File
 	closing net.Conn
 	done    chan struct{}
 	err     error
@@ -55,17 +57,48 @@ func controlName() (string, error) {
 	return "session-" + namespace, nil
 }
 
+// A Linux socket address can only hold 107 path bytes. A descriptor keeps the path
+// short even with a long TMPDIR and pins the directory until the socket is removed.
+func controlAddress(directory *os.File, name string) string {
+	return fmt.Sprintf("/proc/self/fd/%d/%s", directory.Fd(), name)
+}
+
+func openWork(path string) (*os.File, error) {
+	root, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return nil, fmt.Errorf("open the temporary directory: %w", err)
+	}
+
+	defer discard(root)
+
+	directory, err := root.OpenFile(filepath.Base(path), os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return nil, fmt.Errorf("open the session directory: %w", err)
+	}
+
+	return directory, nil
+}
+
+func (c *control) close(listener *net.UnixListener) error {
+	return errors.Join(listener.Close(), c.work.Close())
+}
+
 func (c *control) listen(work string, session Session) (*net.UnixListener, error) {
 	name, err := controlName()
 	if err != nil {
 		return nil, err
 	}
 
-	address := &net.UnixAddr{Name: filepath.Join(work, name), Net: "unix"}
+	c.work, err = openWork(work)
+	if err != nil {
+		return nil, err
+	}
+
+	address := &net.UnixAddr{Name: controlAddress(c.work, name), Net: "unix"}
 
 	listener, err := net.ListenUnix("unix", address)
 	if err != nil {
-		return nil, fmt.Errorf("open the session socket: %w", err)
+		return nil, fmt.Errorf("open the session socket: %w", errors.Join(err, c.work.Close()))
 	}
 
 	c.done = make(chan struct{})
@@ -127,16 +160,16 @@ func (c *control) confirm(result error) {
 	if result == nil && c.closing.SetWriteDeadline(time.Now().Add(queryTimeout)) == nil {
 		_, err := c.closing.Write([]byte{'y'})
 		if err != nil {
-			return
+			slog.Debug("confirming the unmount failed", "error", err)
 		}
 	}
 }
 
-func discard(client net.Conn) {
+func discard(client io.Closer) {
 	// A disconnected client must not make a working mount fail.
 	err := client.Close()
 	if err != nil {
-		return
+		slog.Debug("closing the session connection failed", "error", err)
 	}
 }
 
@@ -178,21 +211,25 @@ func visitSessions(ctx context.Context, target string) ([]Session, error) {
 	var result []Session
 
 	for _, entry := range entries {
-		if !owned(entry) {
+		if !strings.HasPrefix(entry.Name(), workPrefix) || !entry.IsDir() {
 			continue
 		}
 
-		session, err := query(ctx, filepath.Join(parent, entry.Name(), name), target)
-		if err != nil {
-			// Other sessions can be starting, stopping or left behind by a crash.
-			if stale(err) {
-				continue
-			}
+		session, err := query(ctx, filepath.Join(parent, entry.Name()), name, target)
+		// Other sessions can be starting, stopping or left behind by a crash.
+		if stale(err) {
+			continue
+		}
 
+		if err != nil {
 			return nil, fmt.Errorf("query the session: %w", err)
 		}
 
-		if target != "" && target == session.Directory {
+		if session.Directory == "" {
+			continue
+		}
+
+		if target == session.Directory {
 			return nil, nil
 		}
 
@@ -213,12 +250,8 @@ func stale(err error) bool {
 		errors.Is(err, syscall.ECONNRESET) || errors.Is(err, io.EOF))
 }
 
-func owned(entry os.DirEntry) bool {
-	if !strings.HasPrefix(entry.Name(), workPrefix) || !entry.IsDir() {
-		return false
-	}
-
-	info, err := entry.Info()
+func owned(directory *os.File) bool {
+	info, err := directory.Stat()
 	if err != nil || !info.IsDir() || info.Mode().Perm()&0o077 != 0 {
 		return false
 	}
@@ -228,7 +261,26 @@ func owned(entry os.DirEntry) bool {
 	return ok && int(stat.Uid) == os.Geteuid()
 }
 
-func query(ctx context.Context, address, target string) (Session, error) {
+func query(ctx context.Context, path, name, target string) (Session, error) {
+	directory, err := openWork(path)
+	if err != nil {
+		if errors.Is(err, os.ErrPermission) {
+			return Session{}, nil
+		}
+
+		return Session{}, err
+	}
+
+	defer discard(directory)
+
+	if !owned(directory) {
+		return Session{}, nil
+	}
+
+	return exchange(ctx, controlAddress(directory, name), target)
+}
+
+func exchange(ctx context.Context, address, target string) (Session, error) {
 	var dialer net.Dialer
 
 	dialer.Timeout = queryTimeout

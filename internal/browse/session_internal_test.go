@@ -2,16 +2,19 @@ package browse
 
 import (
 	"errors"
-	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
 
 func TestSessionControl(t *testing.T) {
 	// All session discovery uses this process's temporary directory.
-	parent := t.TempDir()
+	const longPath = 128
+
+	parent := filepath.Join(t.TempDir(), strings.Repeat("x", longPath))
+	requireOK(t, os.Mkdir(parent, 0o700))
 	t.Setenv("TMPDIR", parent)
 
 	work := filepath.Join(parent, workPrefix+"1")
@@ -24,7 +27,7 @@ func TestSessionControl(t *testing.T) {
 	listener, err := active.listen(work, session)
 	requireOK(t, err)
 
-	defer func() { requireOK(t, listener.Close()) }()
+	defer func() { requireOK(t, active.close(listener)) }()
 
 	all, err := Sessions(t.Context())
 	requireOK(t, err)
@@ -56,15 +59,13 @@ func TestSessionSkipsStaleSockets(t *testing.T) {
 	work := filepath.Join(parent, workPrefix+"2")
 	requireOK(t, os.Mkdir(work, 0o700))
 
-	name, err := controlName()
-	requireOK(t, err)
+	var active control
 
-	address := &net.UnixAddr{Name: filepath.Join(work, name), Net: "unix"}
-
-	listener, err := net.ListenUnix("unix", address)
+	listener, err := active.listen(work, Session{})
 	requireOK(t, err)
 	listener.SetUnlinkOnClose(false)
-	requireOK(t, listener.Close())
+	requireOK(t, active.close(listener))
+	<-active.done
 
 	list, err := Sessions(t.Context())
 	requireOK(t, err)
