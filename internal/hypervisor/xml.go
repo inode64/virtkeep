@@ -204,6 +204,11 @@ func (d *Domain) parse(tpmDirectory string, selection DiskSelection, resolve fun
 	}
 
 	for _, label := range definition.Labels {
+		// The administrator writes the profile of a static label, and nobody knows where it is.
+		if label.Model == "apparmor" && label.Type == "dynamic" {
+			d.AppArmor = label.Label
+		}
+
 		// Libvirt chooses the user when the machine starts. A definition taken from a running one has an empty label.
 		if label.Model != "dac" || definition.ID == "" || label.Type == "none" {
 			continue

@@ -69,6 +69,8 @@ type Domain struct {
 	TPM string
 	// Owner is the user that runs QEMU. It is nil when it is the same one that runs libvirt.
 	Owner *Owner
+	// AppArmor is the profile that libvirt wrote to confine QEMU, if there is one.
+	AppArmor string
 	// Disks are the targets of the disks to back up.
 	Disks []string
 	// Whole are the ones among them that every backup reads whole, because their modified blocks cannot be recorded.
@@ -432,6 +434,7 @@ func (c *Client) describe(ctx context.Context, handle libvirt.Domain, selection 
 		Firmware: "",
 		TPM:      "",
 		Owner:    nil,
+		AppArmor: "",
 		Images:   nil,
 		Disks:    nil,
 		Whole:    nil,

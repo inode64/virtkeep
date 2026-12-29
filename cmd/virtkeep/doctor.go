@@ -202,7 +202,7 @@ func (s *settings) checkAccess(ctx context.Context, domain hypervisor.Domain) er
 		access = workdir.CheckTraversal(s.Backup.Directory, owner.UID, owner.GID)
 	}
 
-	return errors.Join(access, job.CheckState(ctx, domain))
+	return errors.Join(access, s.checkAppArmor(ctx, domain), job.CheckState(ctx, domain))
 }
 
 func (s *settings) checkScratch(directory string) (string, error) {

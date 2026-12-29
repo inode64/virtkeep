@@ -106,8 +106,8 @@ older Restic, and the package does not install there.
 
 If AppArmor confines the machines, as on Debian and Ubuntu, QEMU needs permission to make its socket in the working
 directory. The package brings the [rule](packaging/apparmor/virtkeep). Without the package, install it with the command
-below. If you change `backup.directory`, change it in the rule too. `doctor` does not check it: without the rule, the
-backup fails with `Failed to bind socket` and the machine goes on.
+below. If you change `backup.directory`, change it in the rule too. `doctor` checks it for the running machines. Without
+the rule, the backup fails with `Failed to bind socket` and the machine goes on.
 
 ```sh
 sudo install -D -m 644 packaging/apparmor/virtkeep /etc/apparmor.d/abstractions/libvirt-qemu.d/virtkeep

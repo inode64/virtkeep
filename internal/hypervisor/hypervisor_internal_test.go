@@ -196,6 +196,22 @@ func TestParseTPM(t *testing.T) {
 	}
 }
 
+func TestParseAppArmor(t *testing.T) {
+	t.Parallel()
+
+	for definition, want := range map[string]string{
+		"<seclabel type='dynamic' model='apparmor' relabel='yes'><label>libvirt-1</label></seclabel>": "libvirt-1",
+		"<seclabel type='static' model='apparmor'><label>own</label></seclabel>":                      "",
+		"<seclabel type='none' model='apparmor'/>":                                                    "",
+		"<seclabel type='dynamic' model='selinux'><label>x</label></seclabel>":                        "",
+	} {
+		domain, err := parseDomain("", "", definition)
+		if err != nil || domain.AppArmor != want {
+			t.Errorf("%s: profile = %q, %v, want %q", definition, domain.AppArmor, err, want)
+		}
+	}
+}
+
 func TestParseOwner(t *testing.T) {
 	t.Parallel()
 

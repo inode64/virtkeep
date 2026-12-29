@@ -15,6 +15,9 @@ import (
 // Scratch is the directory within a machine's workspace where libvirt puts the scratch files.
 const Scratch = "scratch"
 
+// Socket is the path within a machine's workspace of the socket that QEMU creates for each backup.
+const Socket = "nbd/nbd.sock"
+
 // Inspect checks the effective permissions of this process and reports the mount and available space.
 func Inspect(path string) (string, uint64, error) {
 	directory, err := existingDirectory(path)

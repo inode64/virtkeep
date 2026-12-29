@@ -106,8 +106,8 @@ un Restic más antiguo, y el paquete no se instala en ellos.
 
 Si AppArmor confina las VM, como en Debian y Ubuntu, QEMU necesita permiso para crear su socket en el directorio de
 trabajo. El paquete trae la [regla](packaging/apparmor/virtkeep). Sin el paquete, instálala con la orden siguiente. Si
-cambias `backup.directory`, cámbialo también en la regla. `doctor` no lo comprueba: sin la regla, la copia falla con
-`Failed to bind socket` y la VM sigue funcionando.
+cambias `backup.directory`, cámbialo también en la regla. `doctor` lo comprueba en las VM activas. Sin la regla, la copia
+falla con `Failed to bind socket` y la VM sigue funcionando.
 
 ```sh
 sudo install -D -m 644 packaging/apparmor/virtkeep /etc/apparmor.d/abstractions/libvirt-qemu.d/virtkeep

@@ -101,7 +101,7 @@ func createPrivate(path string) error {
 	return nil
 }
 
-func (w *workspace) socket() string { return filepath.Join(w.path, "nbd", "nbd.sock") }
+func (w *workspace) socket() string { return filepath.Join(w.path, workdir.Socket) }
 
 func (w *workspace) scratch() string { return filepath.Join(w.path, workdir.Scratch) }
 
