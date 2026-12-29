@@ -24,6 +24,8 @@ mkdir "$w/m"
 restic init -q
 
 mount_tree() {
+	# El hijo puede tardar en abrir el log y dejar visible el «listo» del montaje anterior.
+	: >"$w/log"
 	"$w/regionfs" "$@" "${args[@]}" "$w/m" 2>"$w/log" &
 	pid=$!
 	until grep -q listo "$w/log"; do kill -0 "$pid" || fail "no se pudo montar"; sleep .05; done
