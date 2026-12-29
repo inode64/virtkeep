@@ -132,8 +132,8 @@ func TestHTTPChannels(t *testing.T) {
 	}
 }
 
-func TestLongTextIsCut(t *testing.T) {
-	t.Parallel()
+func sentText(t *testing.T, channel notify.Channel, text string) string {
+	t.Helper()
 
 	var body map[string]string
 
@@ -144,17 +144,24 @@ func TestLongTextIsCut(t *testing.T) {
 		}
 	}))
 
-	long := message()
-	long.Text = "x" + strings.Repeat("ñ", 4000)
+	warning := message()
+	warning.Text = text
 
-	err := notify.Send(t.Context(), map[string]notify.Channel{"chat": telegram("1:a", "-100")},
-		post.Sender{Transport: server.Client().Transport}, long)
+	err := notify.Send(t.Context(), map[string]notify.Channel{"test": channel},
+		post.Sender{Transport: server.Client().Transport}, warning)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if text := body["text"]; len(text) > 4096 || !strings.HasSuffix(text, "ñ…") || !utf8.ValidString(text) {
-		t.Errorf("sent %d bytes that end in %q", len(text), text[len(text)-5:])
+	return body["text"]
+}
+
+func TestLongTextIsCut(t *testing.T) {
+	t.Parallel()
+
+	text := sentText(t, telegram("1:a", "-100"), "x"+strings.Repeat("ñ", 4000))
+	if len(text) > 4096 || !strings.HasSuffix(text, "ñ…") || !utf8.ValidString(text) {
+		t.Errorf("sent %d bytes that end in %q", len(text), text[max(0, len(text)-5):])
 	}
 }
 
@@ -162,25 +169,8 @@ func TestLongTextIsCut(t *testing.T) {
 func TestBrokenTextIsSent(t *testing.T) {
 	t.Parallel()
 
-	var body map[string]string
-
-	server := httptest.NewTestServer(t, http.HandlerFunc(func(_ http.ResponseWriter, request *http.Request) {
-		err := json.UnmarshalRead(request.Body, &body)
-		if err != nil {
-			t.Error(err)
-		}
-	}))
-
-	broken := message()
-	broken.Text = "web: " + "ñ"[1:] + "o space"
-
-	err := notify.Send(t.Context(), map[string]notify.Channel{"team": webhook(notify.TypeSlack, hook)},
-		post.Sender{Transport: server.Client().Transport}, broken)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if text := body["text"]; !strings.HasSuffix(text, "web: \uFFFDo space") {
+	text := sentText(t, webhook(notify.TypeSlack, hook), "web: "+"ñ"[1:]+"o space")
+	if !strings.HasSuffix(text, "web: \uFFFDo space") {
 		t.Errorf("sent %q", text)
 	}
 }

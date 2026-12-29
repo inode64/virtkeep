@@ -70,8 +70,8 @@ type Message struct {
 // Validate checks that the channel has the settings of its type and no other. Its errors do not contain the values,
 // because most of them are secrets.
 func (c Channel) Validate() error {
-	required, found := c.settings()
-	if !found {
+	required := c.requiredSettings()
+	if required == nil {
 		return fmt.Errorf("%w: the type must be email, slack, telegram or webhook", errChannel)
 	}
 
@@ -99,15 +99,17 @@ func (c Channel) Validate() error {
 	}
 }
 
-func (c Channel) settings() ([]string, bool) {
-	required, found := map[string][]string{
-		TypeEmail:    {settingDSN, settingFrom, settingTo},
-		TypeSlack:    {settingWebhook},
-		TypeTelegram: {settingToken, settingChat},
-		TypeWebhook:  {settingWebhook},
-	}[c.Type]
-
-	return required, found
+func (c Channel) requiredSettings() []string {
+	switch c.Type {
+	case TypeEmail:
+		return []string{settingDSN, settingFrom, settingTo}
+	case TypeSlack, TypeWebhook:
+		return []string{settingWebhook}
+	case TypeTelegram:
+		return []string{settingToken, settingChat}
+	default:
+		return nil
+	}
 }
 
 func (c Channel) validateEmail() error {
