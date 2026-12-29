@@ -100,6 +100,7 @@ func (s *settings) mcpServer() *mcp.Server {
 		})
 
 	s.addRepositoryQueries(server)
+	s.addPreviews(server)
 
 	return server
 }

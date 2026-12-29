@@ -10,6 +10,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+const machinesKey = "machines"
+
 const snapshotList = `[
 {"id":"s1","time":"2026-01-01T00:00:00Z","hostname":"h","tags":["virtkeep","vm=u1","name=site","run=r1","files=2"],
  "summary":{"total_files_processed":2}},
@@ -112,7 +114,19 @@ func TestAssistantQueries(t *testing.T) {
 
 	if !slices.Equal(
 		names,
-		[]string{toolStatus, toolInspect, toolMachines, toolMounts, toolRepositories, toolSnapshots},
+		[]string{
+			doctorName,
+			toolCompletion,
+			toolStatus,
+			toolVersion,
+			toolInspect,
+			toolMachines,
+			toolMounts,
+			toolRepositories,
+			toolSnapshots,
+			toolPreviewBackup,
+			toolPreviewConsolidation,
+		},
 	) {
 		t.Errorf("tools = %q", names)
 	}
@@ -124,7 +138,7 @@ func TestAssistantQueries(t *testing.T) {
 		Total int `json:"total"`
 	}
 
-	text, _ := ask(t, session, toolSnapshots, map[string]any{"machines": []string{webName}, "limit": 1})
+	text, _ := ask(t, session, toolSnapshots, map[string]any{machinesKey: []string{webName}, "limit": 1})
 
 	err = json.Unmarshal([]byte(text), &answer)
 	if err != nil || answer.Total != 2 || len(answer.Snapshots) != 1 || answer.Snapshots[0].Snapshot != "s2" {
@@ -223,4 +237,37 @@ func TestRepositoriesCommand(t *testing.T) {
 			code:      0,
 		},
 	})
+}
+
+func TestAssistantPreviews(t *testing.T) {
+	t.Parallel()
+
+	const safe = `case " $* " in
+*" snapshots "*) echo '` + snapshotList + `' ;;
+*) echo "unexpected operation" >&2; exit 1 ;;
+esac`
+
+	session := configuredAssistant(t, "retention: {last: 1}", safe)
+
+	for _, tool := range []string{toolCompletion, toolVersion} {
+		text, failed := ask(t, session, tool, nil)
+		if failed || text == "" || tool == toolCompletion && !strings.Contains(text, "virtkeep") {
+			t.Errorf("%s = %s", tool, text)
+		}
+	}
+
+	text, failed := ask(t, session, toolPreviewConsolidation, map[string]any{machinesKey: []string{webName}})
+	if failed || !strings.Contains(text, "s1") || strings.Contains(text, "s2") {
+		t.Errorf("preview = %s", text)
+	}
+
+	text, failed = ask(t, session, toolPreviewBackup, map[string]string{"staging": "unknown"})
+	if !failed || !strings.Contains(text, "staging") {
+		t.Errorf("preview accepted invalid staging: %s", text)
+	}
+
+	text, failed = ask(t, session, toolPreviewConsolidation, map[string]any{machinesKey: []string{"-dry-run=false"}})
+	if !failed || !strings.Contains(text, "-dry-run=false") {
+		t.Errorf("machine became a flag: %s", text)
+	}
 }

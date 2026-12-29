@@ -242,6 +242,12 @@ Usa `list_repositories` para conocer los nombres de los secundarios sin mostrar 
 En `list_snapshots`, `inspect_snapshot` y `get_status` puedes pasar `{"secondary":"usb"}` junto a los demás
 argumentos, como en `virtkeep snapshots -secondary usb`. Omite `secondary` para consultar el principal.
 
+`preview_backup` y `preview_consolidation` ejecutan las vistas previas de `backup` y `consolidate` con
+`-dry-run`. Aceptan una lista `machines`. La primera admite las políticas de copia, por ejemplo
+`{"machines":["web"],"staging":"never","region_size":"2MiB"}`. La segunda admite `secondary`.
+`doctor` comprueba el entorno sin enviar avisos. `get_version` y `get_completion` devuelven la versión y
+el guion de Bash.
+
 ### Repositorio
 
 El repositorio tiene que existir (`restic init`). El fichero puede contener credenciales y elige órdenes que se ejecutan
