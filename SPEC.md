@@ -26,7 +26,7 @@ Herramienta para respaldar de forma continua máquinas virtuales QEMU/KVM admini
 - Linux con QEMU/KVM y libvirt. La captura se ejecuta en el propio hipervisor.
 - **Un solo binario** en Go, estático (`CGO_ENABLED=0`), para la CLI y cualquier modo futuro.
 - Restic como proceso externo. Las herramientas de montaje y conversión necesarias para cada operación se detallan
-  en [Dependencias](README.md#dependencias).
+  en [Dependencias](README.es.md#dependencias).
 - Conexión a libvirt por socket Unix con `digitalocean/go-libvirt`.
 - Lectura de bloques por NBD, en socket Unix, con `digitalocean/go-nbd`.
 - Sin estado local que conservar: solo la configuración. Lo demás se deduce de libvirt y del repositorio.

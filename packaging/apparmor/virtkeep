@@ -1,0 +1,4 @@
+# Lets QEMU make the socket through which virtkeep reads the disks of a machine during a backup. libvirt only allows by
+# itself the scratch files of the same directory. If backup.directory is another one in virtkeep.yaml, change it here.
+# It goes in /etc/apparmor.d/abstractions/libvirt-qemu.d, which libvirt includes in the profile of every machine.
+/var/lib/virtkeep/*/nbd/nbd.sock w,

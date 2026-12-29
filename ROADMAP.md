@@ -50,10 +50,10 @@ definición de la VM restaurada con las rutas nuevas y MCP con consultas por def
 - ✔ Contraste periódico.
 - ✔ `check` programado y `virtkeep verify -restore`.
 - ✔ Repositorios secundarios.
-- ✔ [Repositorios rotatorios con incrementales independientes](README.md#discos-usb-rotatorios).
+- ✔ [Repositorios rotatorios con incrementales independientes](README.es.md#discos-usb-rotatorios).
 - ✔ Prueba con un secundario desconectado.
-- ✔ Instalación: `make install`, timers de systemd, ejemplo de cron, ebuild y un `release.yml` que adjunta el binario a
-  cada versión publicada.
+- ✔ Instalación: `make install`, timers de systemd, ejemplo de cron, ebuild y un `release.yml` que adjunta el binario y
+  un `.deb` a cada versión publicada.
 - Pendiente: publicar la primera versión.
 
 **Salida:** un mes de uso real sin intervención manual.

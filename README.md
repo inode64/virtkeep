@@ -1,87 +1,163 @@
 # virtkeep
 
-Copias de seguridad continuas de máquinas virtuales QEMU/KVM gestionadas por libvirt, con [Restic](https://restic.net)
-como almacén. Un solo binario en Go.
+**Back up only what changed in a virtual machine, and get one file back without restoring the whole disk.**
 
-> **Estado:** el circuito completo funciona en laboratorio: FULL, incrementales y restauración de una VM con sus discos,
-> su NVRAM y su TPM. Todavía no está listo para producción: ver [`ROADMAP.md`](ROADMAP.md).
+[English](README.md) | [Español](README.es.md)
 
-## Qué hace
+virtkeep backs up the QEMU/KVM machines of a libvirt host while they run. After the first backup it reads only the
+blocks that changed. Even so, every backup in the [Restic](https://restic.net) repository is complete: you can restore
+any of them, delete the others, or open one as a directory and copy a file from it. It is one program that runs Restic,
+with no server or database to set up.
 
-- **Copia de forma continua**: un FULL inicial y, desde entonces, solo los bloques modificados. No hace falta repetir el
-  FULL periódicamente.
-- **Consolida sin tocar la VM**: cada incremental produce un snapshot de Restic completo, así que las copias intermedias
-  se pueden borrar en cualquier momento.
-- **Ahorra espacio**: Restic deduplica y comprime entre copias, discos y VM.
-- **Permite navegar por los archivos** de cualquier copia, sin restaurarla ni arrancar la VM.
-- Guarda también la definición de la VM (XML), la NVRAM de UEFI y el estado del TPM emulado.
-- Se ejecuta en el propio hipervisor y almacena en un repositorio local o remoto.
-- Restaura discos o VM completas.
+> **Status:** not ready for production yet. The whole cycle of backing up and restoring a machine works in the
+> laboratory, and [`ROADMAP.md`](ROADMAP.md) (in Spanish) says what is left.
 
-## Cómo funciona
+![A terminal session: the first backup of the machine web reads 334 files in 11 seconds, the second one reads 6 in 2.7
+seconds, and a file deleted in the machine is copied back from the backup, mounted as a directory](assets/demo.svg)
 
-1. libvirt inicia el backup y, si algún disco admite incrementales, crea su checkpoint en el mismo instante.
-2. virtkeep lee por NBD qué bloques han cambiado.
-3. Presenta cada disco a Restic como un árbol de ficheros de tamaño fijo (*regiones*). Solo las regiones modificadas
-   tienen contenido legible; las demás se reutilizan del snapshot anterior.
-4. Si Restic termina bien y el resultado se verifica, el checkpoint nuevo sustituye al anterior de esa serie.
-   Los [USB rotatorios](#discos-usb-rotatorios) tienen una serie independiente por repositorio.
+In this session on Debian 13, `web` has 1.1 GB of data. Its first backup reads everything. Then one line is added to a
+file, and the second backup reads only 6 of the 334 files, of 4 MiB at most, into which virtkeep divides the machine.
+When that file is deleted by mistake, the last backup is mounted as a directory and gives it back, while `web` keeps
+running. The times were measured with the repository on the same disk and `web` emulated without KVM, inside a virtual
+machine with two processors. The session hides the log, which goes to the standard error.
 
-virtkeep no tiene base de datos: todo lo que necesita saber está en libvirt y en el repositorio.
+## Quick start
 
-## Ejecución local, almacenamiento local o remoto
+On Debian 13, on x86-64, on the host where libvirt runs your machines. Write the name of yours, which `virsh list`
+shows, instead of `web`:
 
-virtkeep se instala en cada hipervisor y habla con libvirt y QEMU por sockets Unix. No administra hipervisores a
-distancia. El repositorio puede estar en un disco local o en cualquier destino remoto de Restic: REST server, S3, SFTP,
-etc.
+```sh
+curl -fLO https://github.com/inode64/virtkeep/releases/latest/download/virtkeep_amd64.deb
+sudo apt install ./virtkeep_amd64.deb
+sudo sh -c 'umask 077; set -C; openssl rand -base64 32 > /etc/virtkeep/password'
+sudo sh -c 'umask 077; set -C; cat > /etc/virtkeep/virtkeep.yaml' <<'END'
+restic:
+  repository: /srv/virtkeep
+  password_file: /etc/virtkeep/password
+libvirt:
+  socket: /run/libvirt/libvirt-sock
+machines:
+  - name: web
+END
+sudo restic init --repo /srv/virtkeep --password-file /etc/virtkeep/password
+sudo virtkeep doctor
+sudo virtkeep backup
+```
 
-## Instalación
+Keep a copy of `/etc/virtkeep/password` somewhere else: without it nobody can read the backups. Run
+`sudo virtkeep backup` again and it will only read what changed, if the disk is a qcow2 image: the others are
+[read whole every time](#limits). To take a file out of the last backup:
 
-Para compilar hace falta la versión de Go que indica [`go.mod`](go.mod). Instala también las
-[dependencias en ejecución](#dependencias). En una instalación nueva, prepara el fichero de contraseña de Restic y
-define `RESTIC_REPOSITORY` y `RESTIC_PASSWORD_FILE` para inicializar el repositorio si aún no existe.
+```sh
+sudo apt install guestmount
+sudo mkdir -p /mnt/web
+sudo virtkeep mount web /mnt/web
+sudo cp /mnt/web/etc/hostname /tmp/
+sudo virtkeep unmount /mnt/web
+```
+
+`guestmount` brings about a hundred packages. Without it, `mount -raw` shows the disks as image files.
+
+`sudo systemctl enable --now virtkeep-backup.timer` makes a backup every day. A repository on the same host is lost with
+it, so read [Configuration](#configuration) to send the backups to another one, and to choose how long they are kept.
+For other distributions and for building it, see [Installation](#installation).
+
+The [changelog](CHANGELOG.md) tells what each version changes, and [SECURITY.md](SECURITY.md) what protects the backups
+and how to report a vulnerability in private.
+
+## What it does
+
+- **Backs up continuously**: a first full backup and, from then on, only the blocks that changed. The full backup never
+  has to be repeated on a schedule.
+- **Consolidates without touching the machine**: every incremental backup makes a complete Restic snapshot, so the
+  backups in between can be deleted at any time.
+- **Saves space**: Restic deduplicates and compresses across backups, disks and machines.
+- **Lets you browse the files** of any backup, without restoring it or starting the machine.
+- It also keeps the definition of the machine (XML), the UEFI NVRAM and the state of the emulated TPM.
+- It runs on the hypervisor itself and stores in a local or remote repository.
+- It restores disks or whole machines.
+
+## How it works
+
+1. libvirt starts the backup and, if some disk can have incremental backups, creates its checkpoint at the same instant.
+2. virtkeep reads over NBD which blocks have changed.
+3. It shows each disk to Restic as a tree of files of a fixed size (*regions*). Only the regions that changed have
+   contents that can be read. The others are reused from the previous snapshot.
+4. If Restic ends well and the result is verified, the new checkpoint replaces the previous one of that series. The
+   [rotating USB drives](#rotating-usb-drives) have an independent series for each repository.
+
+virtkeep has no database: everything that it needs to know is in libvirt and in the repository.
+
+## It runs locally, and stores locally or remotely
+
+virtkeep is installed on each hypervisor and talks to libvirt and QEMU through Unix sockets. It does not manage remote
+hypervisors. The repository can be on a local disk or on any remote destination of Restic: REST server, S3, SFTP and so
+on.
+
+## Installation
+
+The [quick start](#quick-start) installs the package for Debian. The
+[latest release](https://github.com/inode64/virtkeep/releases/latest) also has an archive with the program, the units
+and the examples for other distributions on x86-64, and there is an ebuild for Gentoo in
+[`packaging/gentoo`](packaging/gentoo), which you copy to `app-backup/virtkeep` of an overlay.
+
+Restic has to be 0.17.1 or later, libvirt 7.6.0 or later, and QEMU 6.1 or later. Debian 12 and Ubuntu 24.04 have an
+older Restic, and the package does not install there.
+
+If AppArmor confines the machines, as on Debian and Ubuntu, QEMU needs permission to make its socket in the working
+directory. The package brings the [rule](packaging/apparmor/virtkeep). Without the package, install it with the command
+below. If you change `backup.directory`, change it in the rule too. `doctor` does not check it: without the rule, the
+backup fails with `Failed to bind socket` and the machine goes on.
+
+```sh
+sudo install -D -m 644 packaging/apparmor/virtkeep /etc/apparmor.d/abstractions/libvirt-qemu.d/virtkeep
+```
+
+To build it you need the version of Go that [`go.mod`](go.mod) says. Install the
+[runtime dependencies](#dependencies) too. On a new installation, prepare the password file of Restic and set
+`RESTIC_REPOSITORY` and `RESTIC_PASSWORD_FILE` to initialize the repository if it does not exist yet.
 
 ```sh
 make build
-sudo make install             # en /usr/local; con PREFIX=/usr, en /usr
-restic init                   # solo para un repositorio nuevo
+sudo make install             # in /usr/local; with PREFIX=/usr, in /usr
+restic init                   # only for a new repository
 sudo install -d -m 700 /etc/virtkeep
-sudo install -m 600 examples/virtkeep.yaml /etc/virtkeep/virtkeep.yaml   # solo la primera vez
+sudo install -m 600 examples/virtkeep.yaml /etc/virtkeep/virtkeep.yaml   # only the first time
 sudoedit /etc/virtkeep/virtkeep.yaml
 sudo virtkeep doctor
 ```
 
-En el YAML indica el mismo repositorio y fichero de contraseña, las VM y la retención. Quita los secundarios y
-avisos de ejemplo que no vayas a usar. `doctor` intenta abrir cada secundario y comprueba los permisos de escritura,
-el montaje local y la reserva de espacio del directorio de trabajo y del scratch de cada VM. Si faltan directorios,
-revisa el primero que ya existe sin crear los demás. Comprueba los permisos y montajes del proceso que lo ejecuta.
-QEMU puede usar otro usuario y otro espacio de montajes.
+In the YAML, set the same repository and password file, the machines and the retention. Remove the secondary
+repositories and the notifiers of the example that you are not going to use. `doctor` tries to open each secondary
+repository and checks the write permissions, the local mount and the space reserve of the working directory and of the
+scratch of each machine. If directories are missing, it looks at the first one that exists and does not create the
+others. It checks the permissions and mounts of the process that runs it. QEMU can use another user and another mount
+namespace.
 
-La instalación no activa nada. Con systemd, estos timers copian las VM cada día y comprueban el repositorio cada
-semana. Solo si `verify` termina bien se ejecuta `consolidate`. La replicación se programa aparte.
+The installation does not enable anything. With systemd, these timers back up the machines every day and check the
+repository every week. `consolidate` runs only if `verify` ends well. Replication is scheduled apart.
 
 ```sh
 sudo systemctl daemon-reload
 sudo systemctl enable --now virtkeep-backup.timer virtkeep-maintenance.timer
-sudo systemctl edit virtkeep-backup.timer   # otro horario: OnCalendar= vacío y debajo OnCalendar=hourly
+sudo systemctl edit virtkeep-backup.timer   # another schedule: an empty OnCalendar= and below it OnCalendar=hourly
 ```
 
-Sin systemd, [`examples/virtkeep.cron`](examples/virtkeep.cron) hace lo mismo. Si el repositorio no deja borrar desde el
-hipervisor, el mantenimiento se programa en otra máquina. Para Gentoo hay un ebuild en
-[`packaging/gentoo`](packaging/gentoo), que se copia a `app-backup/virtkeep` de un overlay.
+Without systemd, [`examples/virtkeep.cron`](examples/virtkeep.cron) does the same. If the repository does not allow
+deleting from the hypervisor, schedule the maintenance on another machine.
 
-Con el paquete `bash-completion`, el tabulador completa los comandos, sus opciones y los nombres de las VM y de los
-repositorios secundarios. Esos nombres solo los obtiene quien puede leer la configuración. Sin ese paquete, o con un
-binario instalado a mano, añade `source <(virtkeep completion bash)` a `~/.bashrc`.
+With the `bash-completion` package, the Tab key completes the commands, their options and the names of the machines and
+of the secondary repositories. Only someone who can read the configuration gets those names. Without that package, or
+with a program installed by hand, add `source <(virtkeep completion bash)` to `~/.bashrc`.
 
-## Configuración
+## Configuration
 
-Como root, virtkeep lee `/etc/virtkeep/virtkeep.yaml`. Sin privilegios busca `virtkeep/virtkeep.yaml` en
-`$XDG_CONFIG_HOME` o, por defecto, en `$HOME/.config`. Si faltan las dos variables, usa la carpeta personal que consta
-en el sistema. Para elegir otro fichero usa `-config` antes de los nombres de las VM. Para usar el fichero
-predeterminado, omite la opción. Tanto `-config` como `-secondary` rechazan un valor vacío.
-[`examples/virtkeep.yaml`](examples/virtkeep.yaml) explica todas las claves. Para copiar basta con el repositorio, su
-contraseña y las VM.
+As root, virtkeep reads `/etc/virtkeep/virtkeep.yaml`. Without privileges it looks for `virtkeep/virtkeep.yaml` in
+`$XDG_CONFIG_HOME` or, by default, in `$HOME/.config`. If both variables are missing, it uses the home directory that
+the system records. To choose another file, use `-config` before the names of the machines. To use the default file,
+leave the option out. Both `-config` and `-secondary` refuse an empty value.
+[`examples/virtkeep.yaml`](examples/virtkeep.yaml) explains every key. A backup only needs the repository, its password
+and the machines.
 
 ```yaml
 restic:
@@ -94,35 +170,35 @@ machines:
     exclude: [vdb]
 ```
 
-Usa los nombres de la columna `DISK` de `virtkeep list`. En el ejemplo, de `web` solo se copia `vda` y de `database`
-se copian todos los discos salvo `vdb`. Si conectas otro disco, entrará en la copia de `database` y quedará fuera
-de la de `web`. Sin listas se copian todos los discos de escritura compatibles.
+Use the names of the `DISK` column of `virtkeep list`. In the example, only `vda` of `web` is backed up, and every disk
+of `database` except `vdb`. If you attach another disk, it will enter the backup of `database` and stay out of the one
+of `web`. Without lists, every writable disk that is supported is backed up.
 
-Escribe un nombre por elemento, por ejemplo `include: [vda, vdb]`. Si combinas las dos listas, `exclude` tiene
-prioridad. Un disco excluido puede estar ausente. `include` debe tener al menos un nombre. La copia falla si
-falta un disco requerido tras aplicar ambas listas, si no se puede copiar o si no queda ninguno.
-Comprueba la selección con `virtkeep doctor`.
-Cambiar los discos que se copian obliga a hacer un FULL. Al restaurar la VM solo se conectan los discos copiados.
+Write one name per item, for example `include: [vda, vdb]`. If you combine both lists, `exclude` takes precedence. An
+excluded disk may be absent. `include` needs at least one name. The backup fails if a required disk is missing after
+applying both lists, if it cannot be backed up or if none is left. Check the selection with `virtkeep doctor`.
+Changing the disks that are backed up forces a full backup. When the machine is restored, only the disks that were
+backed up are attached.
 
-### Tamaño de región y copia temporal
+### Region size and temporary copy
 
-`region_size` y `staging` se pueden elegir en `backup` o para cada VM en `machines`. La VM hereda lo que no
-define. Las opciones `-region-size` y `-staging` prevalecen para todas las VM de esa ejecución.
+`region_size` and `staging` can be chosen in `backup` or for each machine in `machines`. The machine inherits what it
+does not define. The options `-region-size` and `-staging` prevail for every machine of that run.
 
-- `region_size` admite de 64 KiB a 32 MiB (por defecto 4 MiB). Una región más pequeña permite leer menos ante
-  escrituras dispersas, pero genera más ficheros. Cambiar el tamaño de una VM obliga a un FULL de esa VM.
-- `staging: auto` copia los cambios a un fichero temporal en `backup.directory` para liberar antes a QEMU
-  cuando el destino es remoto y caben en el espacio libre y en `backup.staging_limit` (16 GiB por defecto).
-  En los demás casos lee directamente. `never` lee directamente y `always` exige espacio para la copia
-  temporal aunque supere el límite de `auto`. Todos los modos respetan la reserva de scratch.
+- `region_size` accepts from 64 KiB to 32 MiB (4 MiB by default). A smaller region reads less when the writes are
+  scattered, but makes more files. Changing the size for a machine forces a full backup of that machine.
+- `staging: auto` copies the changes to a temporary file in `backup.directory` to release QEMU sooner when the
+  destination is remote and they fit in the free space and in `backup.staging_limit` (16 GiB by default). In the other
+  cases it reads directly. `never` reads directly, and `always` demands space for the temporary copy even if it exceeds
+  the limit of `auto`. Every mode respects the scratch reserve.
 
-Cambiar solo el staging permite seguir con incrementales. El fichero temporal desaparece al cerrar la copia.
-Para una copia local que sobreviva a un corte de red, usa un repositorio local y `virtkeep replicate`.
+Changing only the staging lets the incremental backups go on. The temporary file disappears when the backup is closed.
+For a local copy that survives a network outage, use a local repository and `virtkeep replicate`.
 
-`virtkeep backup -dry-run` indica el tamaño de región y la política de staging de cada VM. Durante la copia,
-el registro indica si se usó el temporal (`staged`), los bytes que se escribieron en él (`temporary_bytes`) y
-el tiempo desde el inicio de la lectura hasta el cierre de la captura (`since_read_start`). El tiempo de
-cada VM (`elapsed`) incluye la espera de turno. La congelación del invitado se mide por separado.
+`virtkeep backup -dry-run` shows the region size and the staging policy of each machine. During the backup, the log says
+if the temporary file was used (`staged`), the bytes written to it (`temporary_bytes`) and the time from the start of
+the reading to the end of the capture (`since_read_start`). The time of each machine (`elapsed`) includes the wait for
+its turn. The freeze of the guest is measured apart.
 
 ```yaml
 backup:
@@ -135,25 +211,25 @@ machines:
     staging: never
 ```
 
-### Discos USB rotatorios
+### Rotating USB drives
 
-Para copiar directamente al único USB conectado, monta cada disco por turno en el mismo directorio.
-Cada uno tendrá su propio repositorio Restic. La primera copia de la VM en A será un FULL, igual que la
-primera en B. Al volver A, virtkeep leerá los cambios desde la última copia de A, incluidos los que
-se hicieron mientras estaba B. Cada disco permite restaurar por separado los instantes que se guardaron
-en él. El tiempo sin conectar un disco puede aumentar la cantidad de cambios que hay que leer al volver.
+To back up directly to the only USB drive that is connected, mount each drive in turn on the same directory. Each one
+will have its own Restic repository. The first backup of the machine on A will be a full one, and so will the first one
+on B. When A returns, virtkeep will read the changes since the last backup of A, including those made while B was
+connected. Each drive can restore by itself the moments that were stored on it. The longer a drive is away, the more
+changes there may be to read when it returns.
 
-1. Comprueba el montaje antes de inicializar cada repositorio. Usa `restic init` solo para uno nuevo.
-   No clones un repositorio para preparar el siguiente disco. Cada uno necesita su propio ID.
-2. En cada disco, con las credenciales de Restic configuradas, ejecuta la siguiente orden y anota solo
-   el valor de `id`. Conserva también las credenciales de restauración fuera del hipervisor.
+1. Check the mount before you initialize each repository. Use `restic init` only for a new one. Do not clone a
+   repository to prepare the next drive. Each one needs its own ID.
+2. On each drive, with the credentials of Restic configured, run the following command and write down only the value of
+   `id`. Keep the credentials to restore outside of the hypervisor too.
 
    ```sh
    restic -r /mnt/usb/virtkeep --password-file /etc/virtkeep/password --no-lock cat config
    ```
 
-3. Sustituye los dos valores de ejemplo por esos ID completos de 64 caracteres hexadecimales en minúsculas.
-   Este ejemplo usa el mismo fichero de contraseña para los dos repositorios.
+3. Replace the two example values with those complete IDs, of 64 lowercase hexadecimal characters. This example uses
+   the same password file for both repositories.
 
    ```yaml
    restic:
@@ -162,8 +238,8 @@ en él. El tiempo sin conectar un disco puede aumentar la cantidad de cambios qu
      rotation:
        mount: /mnt/usb
        ids:
-         - ID_COMPLETO_DE_A
-         - ID_COMPLETO_DE_B
+         - COMPLETE_ID_OF_A
+         - COMPLETE_ID_OF_B
    backup:
      staging: never
    machines:
@@ -171,356 +247,352 @@ en él. El tiempo sin conectar un disco puede aumentar la cantidad de cambios qu
    retention: {daily: 14, weekly: 4}
    ```
 
-4. Ejecuta `virtkeep doctor` y `virtkeep backup -dry-run` para comprobar el ID y la previsión.
-   Programa `virtkeep backup` como de costumbre. Comprueba cada medio con `virtkeep verify` y prueba
-   periódicamente una restauración con `virtkeep verify -restore` donde haya espacio para ella.
-   `virtkeep consolidate -dry-run` muestra la retención del medio conectado. Desmonta el USB una vez
-   terminadas las operaciones antes de retirarlo.
+4. Run `virtkeep doctor` and `virtkeep backup -dry-run` to check the ID and the forecast. Schedule `virtkeep backup` as
+   usual. Check each drive with `virtkeep verify`, and try a restore from time to time with `virtkeep verify -restore`
+   where there is space for it. `virtkeep consolidate -dry-run` shows the retention of the connected drive. Unmount the
+   USB drive when the operations have ended, before you remove it.
 
-El montaje debe existir y contener el repositorio, sin enlaces simbólicos ni montajes intermedios
-entre ambos. La rotación utiliza `openat2`, el atributo de raíz de montaje de `statx` y `/proc/self/fd`.
-Si no se puede comprobar el montaje o el ID, la copia falla antes de tocar la VM. El ejemplo usa
-`staging: never` para leer directamente, sin guardar los cambios ni otro repositorio en el hipervisor.
-Reserva [espacio temporal para QEMU](BACKUP_DESIGN.md#4-scratch-y-staging) en `backup.directory`.
-Crece con lo que escribe la VM mientras dura la captura. Un USB lento puede aumentar ese consumo.
-Cada USB debe tener capacidad para una copia completa y los cambios que conserve su retención.
-Tras una caída de QEMU puede hacer falta otro FULL en cada disco cuando vuelva a conectarse.
-Restic reutiliza los datos que ya están en ese repositorio.
+The mount has to exist and contain the repository, without symbolic links or other mounts between them. The rotation
+uses `openat2`, the mount root attribute of `statx` and `/proc/self/fd`. If the mount or the ID cannot be checked, the
+backup fails before touching the machine. The example uses `staging: never` to read directly, without storing the
+changes or another repository on the hypervisor. Reserve [temporary space for QEMU](BACKUP_DESIGN.md#4-scratch-y-staging)
+(in Spanish) in `backup.directory`. It grows with what the machine writes while the capture lasts. A slow USB drive can
+increase that use. Each USB drive needs room for a complete backup and the changes that its retention keeps. After a
+crash of QEMU, each drive may need another full backup when it is connected again. Restic reuses the data that is
+already in that repository.
 
-Al retirar un USB de forma permanente, quita su ID de `ids`. Para liberar además sus checkpoints, añade
-ese ID a `retire` dentro de `rotation`, por ejemplo `retire: [ID_COMPLETO_DE_B]`. Revisa `backup -dry-run`.
-Tras verificar una nueva copia de cada VM en un medio autorizado, virtkeep intenta fusionar los checkpoints
-retirados. Revisa el registro antes de quitar `retire`. Las copias existentes en B se conservan.
-Si vuelves a autorizar B después de retirar sus checkpoints, su próxima copia será un FULL.
+When you remove a USB drive for good, delete its ID from `ids`. To release its checkpoints too, add that ID to `retire`
+inside `rotation`, for example `retire: [COMPLETE_ID_OF_B]`. Look at `backup -dry-run`. After verifying a new backup of
+each machine on an authorized drive, virtkeep tries to merge the retired checkpoints. Look at the log before you delete
+`retire`. The existing backups on B are kept. If you authorize B again after retiring its checkpoints, its next backup
+will be a full one.
 
-**Compatibilidad.** Actualiza todos los procesos que copian esas VM antes de activar la rotación.
-Una versión anterior puede retirar checkpoints de los demás discos. Los discos virtuales raw y LVM
-siguen requiriendo lectura completa. Si hay espacio para un principal permanente y quieres replicar
-también los puntos intermedios, usa [secundarios](RESTIC_DESIGN.md#8-replicación).
+**Compatibility.** Update every process that backs up those machines before you turn the rotation on. An earlier version
+can remove the checkpoints of the other drives. The raw and LVM virtual disks still have to be read whole. If there is
+room for a permanent primary repository and you want to replicate the points in between too, use
+[secondary repositories](RESTIC_DESIGN.md#8-replicación) (in Spanish).
 
-### Órdenes
+### Commands
 
-En los ejemplos, sustituye `1a2b3c4d` por el identificador de una copia completa que muestre `snapshots`.
+In the examples, replace `1a2b3c4d` with the identifier of a complete backup that `snapshots` shows.
 
 ```sh
-virtkeep doctor         # comprueba la configuración, el repositorio y cada VM
-virtkeep backup -dry-run  # anticipa FULL o incremental y explica el motivo para cada VM
-virtkeep backup         # copia todas las VM de la lista
-virtkeep backup web     # copia solo esa
-virtkeep list           # VM del hipervisor y qué discos se pueden copiar
-virtkeep repositories   # nombres de los secundarios y protección de copias pendientes
-virtkeep snapshots web  # copias que hay en el repositorio
+virtkeep doctor         # check the configuration, the repository and each machine
+virtkeep backup -dry-run  # foresee full or incremental and explain why, for each machine
+virtkeep backup         # back up every machine of the list
+virtkeep backup web     # back up only that one
+virtkeep list           # machines of the hypervisor and which disks can be backed up
+virtkeep repositories   # names of the secondary repositories and protection of pending backups
+virtkeep snapshots web  # backups in the repository
 virtkeep snapshots -from 2026-01-01 -to 2026-01-31 web
-virtkeep snapshots -from 1w -latest  # punto más reciente de cada VM en la última semana
-virtkeep inspect 1a2b3c4d  # consistencia obtenida, discos y omisiones de una copia
-virtkeep status         # última copia de cada VM; falla si alguna es más antigua que max_age
-virtkeep consolidate    # borra las copias que la retención no conserva; admite -dry-run
-virtkeep replicate      # copia a los repositorios secundarios lo que les falte
-virtkeep verify         # comprueba el repositorio y la última copia completa de cada VM
-virtkeep verify -snapshot 1a2b3c4d -restore  # prueba una restauración y borra los ficheros temporales
-virtkeep verify -all    # comprueba todas las copias completas de las VM seleccionadas
+virtkeep snapshots -from 1w -latest  # newest point of each machine in the last week
+virtkeep inspect 1a2b3c4d  # consistency obtained, disks and omissions of a backup
+virtkeep status         # last backup of each machine; fails if one is older than max_age
+virtkeep consolidate    # delete the backups that the retention does not keep; accepts -dry-run
+virtkeep replicate      # copy to the secondary repositories what they lack
+virtkeep verify         # check the repository and the last complete backup of each machine
+virtkeep verify -snapshot 1a2b3c4d -restore  # try a restore and delete the temporary files
+virtkeep verify -all    # check every complete backup of the selected machines
 
-mkdir -p /mnt/web                            # directorio libre para el montaje
-virtkeep browse web /mnt/web                 # archivos de la última copia, hasta Ctrl+C o 8 horas (-limit)
-virtkeep browse -at 2026-01-31 web /mnt/web  # última copia hasta el final de ese día, en hora local
-virtkeep browse -raw 1a2b3c4d /mnt/web       # imágenes de solo lectura, por ejemplo /mnt/web/vda.raw
+mkdir -p /mnt/web                            # free directory for the mount
+virtkeep browse web /mnt/web                 # files of the last backup, until Ctrl+C or 8 hours (-limit)
+virtkeep browse -at 2026-01-31 web /mnt/web  # last backup up to the end of that day, in local time
+virtkeep browse -raw 1a2b3c4d /mnt/web       # read-only images, for example /mnt/web/vda.raw
 
-# Para recuperar archivos desde la misma terminal
-virtkeep mount -limit 1h web /mnt/web       # devuelve el control cuando los archivos ya se pueden leer
-virtkeep mounts -json                       # sesiones activas de browse y mount
-virtkeep unmount /mnt/web                   # espera al cierre de la sesión y del repositorio
+# To recover files from the same terminal
+virtkeep mount -limit 1h web /mnt/web       # returns when the files can be read
+virtkeep mounts -json                       # active sessions of browse and mount
+virtkeep unmount /mnt/web                   # waits until the session and the repository are closed
 
-virtkeep restore -latest web /srv/ultima           # última copia completa de esta VM
-virtkeep restore -at "2026-01-31 18:30" web /srv/anterior
-virtkeep restore -at yesterday -disk vda web /srv/ayer.raw
-virtkeep restore 1a2b3c4d /srv/web                 # escribe la VM en un directorio nuevo; con -define, la da de alta
-virtkeep restore -disk vda 1a2b3c4d /srv/vda.raw   # solo un disco
+virtkeep restore -latest web /srv/latest           # last complete backup of this machine
+virtkeep restore -at "2026-01-31 18:30" web /srv/previous
+virtkeep restore -at yesterday -disk vda web /srv/yesterday.raw
+virtkeep restore 1a2b3c4d /srv/web                 # write the machine to a new directory; -define also defines it
+virtkeep restore -disk vda 1a2b3c4d /srv/vda.raw   # only one disk
 ```
 
-Para restaurar varios discos desde una copia que los contenga, repite `-disk` y da como destino un directorio
-nuevo. Por ejemplo, `virtkeep restore -disk vda -disk vdb 1a2b3c4d /srv/discos`. Comprueba antes con `inspect`
-qué discos se guardaron. La copia de `web` del ejemplo solo contiene `vda`.
+To restore several disks from a backup that has them, repeat `-disk` and give a new directory as the destination. For
+example, `virtkeep restore -disk vda -disk vdb 1a2b3c4d /srv/disks`. Check first with `inspect` which disks were
+stored. The backup of `web` in the example only has `vda`.
 
-Cada orden `browse` ocupa el terminal hasta que termina la sesión. Usa otro terminal para copiar archivos y
-pulsa Ctrl+C en el primero para desmontar. Con `-raw`, abre las imágenes en una VM aislada y en modo de
-solo lectura. Consulta las [opciones de montaje](RECOVERY_DESIGN.md#montaje-del-sistema-de-ficheros).
+Each `browse` command keeps the terminal busy until the session ends. Use another terminal to copy files and press
+Ctrl+C in the first one to unmount. With `-raw`, open the images in an isolated machine and read-only. See the
+[mount options](RECOVERY_DESIGN.md#montaje-del-sistema-de-ficheros) (in Spanish).
 
-`mount` admite las mismas opciones que `browse`, incluidas `-raw`, `-at`, `-secondary` y `-mount`.
-Usa un directorio vacío y privado. Para elegir una partición puedes ejecutar
-`virtkeep mount -mount /dev/sda4:/:ro,norecover web /mnt/web` si esa es la partición NTFS.
-`mounts`, la consulta MCP `list_mounts` y `unmount` funcionan con el mismo usuario, espacio de nombres de
-montaje y directorio temporal (`TMPDIR`) de la sesión. No necesitan acceso al fichero de configuración.
-El proceso sigue sujeto al límite de tiempo y a las políticas de cierre de sesión del sistema.
+`mount` accepts the same options as `browse`, including `-raw`, `-at`, `-secondary` and `-mount`. Use an empty and
+private directory. To choose a partition you can run `virtkeep mount -mount /dev/sda4:/:ro,norecover web /mnt/web`, if
+that is the NTFS partition. `mounts`, the MCP query `list_mounts` and `unmount` work with the same user, mount namespace
+and temporary directory (`TMPDIR`) as the session. They do not need access to the configuration file. The process is
+still subject to the time limit and to the logout policies of the system.
 
-`backup -dry-run` consulta libvirt y el repositorio sin arrancar VM, alterar checkpoints, escribir copias ni enviar
-avisos. Puedes combinarlo con `-compare` o indicar las VM por nombre. El resultado es una previsión. Solo al iniciar
-la captura se puede confirmar que el bitmap es utilizable y saber qué bloques han cambiado.
+`backup -dry-run` queries libvirt and the repository without starting machines, altering checkpoints, writing backups
+or sending notifications. You can combine it with `-compare` or name the machines. The result is a forecast. Only when
+the capture starts can it be confirmed that the bitmap is usable and known which blocks have changed.
 
-Para `restore` puedes indicar el ID que muestra `snapshots` o usar `-latest` o `-at` junto al nombre o UUID
-de la VM. El destino debe ser nuevo. En `mount` y `browse` basta el nombre para elegir la última copia completa.
+For `restore` you can give the ID that `snapshots` shows, or use `-latest` or `-at` with the name or UUID of the
+machine. The destination must be new. For `mount` and `browse` the name is enough to choose the last complete backup.
 
-En `snapshots`, `-from` y `-to` incluyen ambos límites. Una fecha sin hora empieza a medianoche para
-`-from` y termina al final del día para `-to`. Con `-latest` se muestra el último punto de cada VM
-dentro del intervalo, aunque esté incompleto. Así se puede detectar un fallo reciente aunque aún
-se pueda restaurar una copia anterior. Para ver solo las copias con resultado `ok` usa `-only-valid`.
-Para ver los fallos y los resultados desconocidos usa `-only-errors`. Son excluyentes y se aplican antes
-de `-latest`. Por ejemplo, `virtkeep snapshots -only-valid -latest web` muestra el último punto
-completo de esa VM según el catálogo.
+In `snapshots`, `-from` and `-to` include both limits. A date without a time starts at midnight for `-from` and ends at
+the end of the day for `-to`. `-latest` shows the last point of each machine in the interval, even if it is incomplete.
+That way a recent failure can be seen even if an earlier backup can still be restored. To see only the backups with the
+result `ok`, use `-only-valid`. To see the failures and the unknown results, use `-only-errors`. They exclude each
+other and are applied before `-latest`. For example, `virtkeep snapshots -only-valid -latest web` shows the last
+complete point of that machine according to the catalog.
 
-La columna `RESULT` de `snapshots` y el campo `result` de JSON y MCP describen cada punto del repositorio.
-`ok` indica que la VM y la ejecución están identificadas y el número de archivos coincide con el anunciado.
-`failed` indica que faltan archivos y `unknown` que los datos disponibles no permiten confirmarlo.
-`inspect` muestra el resultado del punto completo seleccionado. En `status`, `LATEST POINT` y `RESULT`
-(`latest_time` y `latest_result`) corresponden al punto más reciente registrado. `STATE`, la antigüedad y el
-ID siguen refiriéndose a la última copia completa. Un fallo sin snapshot no queda en el catálogo.
-Para comprobar el contenido de una copia, utiliza `verify -snapshot ID -restore`.
+The `RESULT` column of `snapshots` and the `result` field of JSON and MCP describe each point of the repository. `ok`
+means that the machine and the run are identified and the number of files matches the one announced. `failed` means that
+files are missing, and `unknown` that the available data cannot confirm it. `inspect` shows the result of the complete
+point that was selected. In `status`, `LATEST POINT` and `RESULT` (`latest_time` and `latest_result`) are those of the
+newest point recorded. `STATE`, the age and the ID still refer to the last complete backup. A failure without a
+snapshot is not in the catalog. To check the contents of a backup, use `verify -snapshot ID -restore`.
 
-Para recuperar, usa `-latest` (equivale a `-at latest`) o `-at` con una fecha u hora límite incluida.
-Se elige la última copia completa hasta ese momento, incluso si es de un día anterior. Una fecha sin hora
-abarca el día entero. Se usa la hora local del servidor, salvo que indiques una zona en formato RFC 3339.
-`yesterday` equivale al final de ayer, `12h` resta doce horas y `2d` o `1w` retroceden dos días o una semana
-a la misma hora local. Si no hay una copia completa que cumpla el límite, la operación falla.
+To recover, use `-latest` (the same as `-at latest`) or `-at` with a date or time, which is included. The last complete
+backup up to that moment is chosen, even if it is from an earlier day. A date without a time covers the whole day. The
+local time of the server is used, unless you give a zone in RFC 3339 format. `yesterday` means the end of yesterday,
+`12h` goes back twelve hours, and `2d` or `1w` go back two days or one week to the same local time. If no complete
+backup meets the limit, the operation fails.
 
-Si se descartan puntos más recientes de la VM dentro del plazo, se muestran sus ID, fechas y resultados
-junto al punto elegido. Con un ID explícito nunca se cambia de copia. Antes de montar o restaurar se
-comprueban el manifiesto, el listado de archivos y los tamaños de las regiones. Un error en esta
-comprobación detiene la operación, aunque el catálogo indique `ok`.
+If newer points of the machine within the limit are discarded, their IDs, dates and results are shown next to the
+chosen point. With an explicit ID the backup is never changed for another. Before mounting or restoring, the manifest,
+the list of files and the sizes of the regions are checked. An error in this check stops the operation, even if the
+catalog says `ok`.
 
-**Rescate de una copia incompleta**. Sustituye `deadbeef` por el ID de la copia que quieres examinar.
-Puede ser un prefijo único de al menos ocho caracteres. Usa un directorio de montaje vacío.
+**Rescue of an incomplete backup**. Replace `deadbeef` with the ID of the backup that you want to examine. It can be a
+unique prefix of at least eight characters. Use an empty directory for the mount.
 
 ```sh
 virtkeep snapshots -only-errors web
 virtkeep inspect -allow-incomplete deadbeef
-virtkeep mount -allow-incomplete -raw deadbeef /mnt/consulta
-virtkeep unmount /mnt/consulta
-virtkeep restore -allow-incomplete -disk vda deadbeef /srv/rescate.raw
+virtkeep mount -allow-incomplete -raw deadbeef /mnt/rescue
+virtkeep unmount /mnt/rescue
+virtkeep restore -allow-incomplete -disk vda deadbeef /srv/rescue.raw
 ```
 
-El diagnóstico indica cuántos archivos se esperaban, cuántos se guardaron y qué discos tienen regiones
-ausentes o de tamaño incorrecto. `RECOVERABLE=true` solo confirma la estructura del disco. Para leer
-archivos puedes omitir `-raw` o usar `browse`. El montaje es de solo lectura y puede fallar si el sistema
-de archivos necesita una región dañada. Las regiones perdidas devuelven un error de E/S.
+The diagnosis says how many files were expected, how many were stored and which disks have regions that are missing or
+have a wrong size. `RECOVERABLE=true` only confirms the structure of the disk. To read files you can leave `-raw` out or
+use `browse`. The mount is read-only and can fail if the file system needs a damaged region. The lost regions return an
+input/output error.
 
-`-allow-incomplete` exige un ID, sin `-at` ni `-latest`. Solo se restauran discos explícitos con todas sus
-regiones válidas. Si falla uno de los elegidos, se rechaza la selección. No permite restaurar ni definir una
-VM completa. El rescate requiere un manifiesto legible que corresponda a la VM y ejecución de la copia.
+`-allow-incomplete` demands an ID, without `-at` or `-latest`. Only explicit disks with all their regions valid are
+restored. If one of the chosen disks fails, the selection is refused. A whole machine cannot be restored or defined.
+The rescue needs a readable manifest that matches the machine and the run of the backup.
 
-Para reservar tiempo para el rescate antes de consolidar, por ejemplo, configura
-`retention: {last: 7, keep_incomplete: 24h}`. El plazo se cuenta desde la fecha de cada copia parcial y
-requiere alguna cantidad positiva de copias completas. Por defecto, la próxima consolidación puede retirar
-las parciales. Revisa antes `virtkeep consolidate -dry-run`.
+To keep some time for the rescue before consolidating, set for example `retention: {last: 7, keep_incomplete: 24h}`.
+The time counts from the date of each partial backup and needs some positive number of complete backups. By default, the
+next consolidation can remove the partial ones. Look first at `virtkeep consolidate -dry-run`.
 
-Para usar `consolidate` añade una política de retención. Para `replicate` configura los
-[repositorios secundarios](RESTIC_DESIGN.md#8-replicación). En el principal, `consolidate` conserva también las
-copias pendientes de envío a cualquiera de ellos. Si no puede consultar un secundario, falla antes de borrar.
-Para un disco rotatorio usado como réplica puedes indicar `protect_pending: false` en ese secundario.
-El principal dejará de consultarlo al consolidar y podrá borrar copias antes de que lleguen al disco.
-`replicate` sigue usándolo.
+To use `consolidate`, add a retention policy. For `replicate`, configure the
+[secondary repositories](RESTIC_DESIGN.md#8-replicación) (in Spanish). On the primary, `consolidate` also keeps the
+backups that are still to be sent to any of them. If it cannot query a secondary one, it fails before deleting. For a
+rotating drive used as a replica you can set `protect_pending: false` on that secondary repository. The primary will no
+longer query it when consolidating and may delete backups before they reach the drive. `replicate` still uses it.
 
-Para las VM activas, `doctor` intenta leer NVRAM y TPM y comprueba el paso hasta `backup.directory` con el
-UID y GID de QEMU. La comprobación de paso usa los bits de modo. No evalúa ACL ni grupos suplementarios.
+For the running machines, `doctor` tries to read the NVRAM and the TPM, and checks the way to `backup.directory` with
+the UID and GID of QEMU. That check uses the mode bits. It does not evaluate ACLs or supplementary groups.
 
-Con `machines` configurado, `doctor` y `status` avisan por stderr si falta alguna VM local, incluso apagada.
-Usa `exclude_machines: [laboratorio]` para silenciar ese aviso. La selección de copias se mantiene.
+With `machines` configured, `doctor` and `status` warn on stderr if a local machine is missing, even one that is off.
+Use `exclude_machines: [sandbox]` to silence that warning. The selection of backups stays the same.
 
-**Compatibilidad**. Actualiza también los equipos de restauración y verificación antes de generar copias con
-[manifiesto v2](docs/adr/0009-manifiesto-v2.md). Esta versión sigue leyendo las copias v1.
+**Compatibility**. Update the hosts that restore and verify too before making backups with
+[manifest v2](docs/adr/0009-manifiesto-v2.md) (in Spanish). This version still reads the v1 backups.
 
-`inspect` acepta un ID o un prefijo único de al menos ocho caracteres y admite `-secondary`. La consulta MCP
-`inspect_snapshot` devuelve el mismo detalle. Los tamaños JSON se expresan en bytes.
+`inspect` accepts an ID or a unique prefix of at least eight characters, and `-secondary`. The MCP query
+`inspect_snapshot` returns the same detail. The sizes in JSON are in bytes.
 
-`list`, `repositories`, `snapshots`, `inspect` y `status` admiten `-json`.
-Solo necesitan libvirt `doctor`, `backup`, `list`, `restore -define` y
-la consulta `list_machines` de MCP. Las VM de la configuración son las del propio hipervisor:
-en otra máquina se usa un fichero sin `machines`, y `consolidate`, `replicate`, `verify` y `status` se aplican a todas
-las del repositorio.
+`list`, `repositories`, `snapshots`, `inspect` and `status` accept `-json`. Only `doctor`, `backup`, `list`,
+`restore -define` and the MCP query `list_machines` need libvirt. The machines of the configuration are those of the
+hypervisor itself: on another host, use a file without `machines`, and `consolidate`, `replicate`, `verify` and
+`status` apply to all those of the repository.
 
-Si cambias el nombre de una VM, actualízalo también en `machines`. Estas cuatro órdenes consultan su UUID en
-libvirt y tienen en cuenta las copias anteriores, incluso si la VM está apagada. Sin acceso a libvirt, necesitan
-que el nombre ya aparezca en alguna copia de este hipervisor y que identifique un único UUID.
+If you change the name of a machine, update it in `machines` too. These four commands ask libvirt for its UUID and take
+the earlier backups into account, even if the machine is off. Without access to libvirt, they need that the name
+already appears in some backup of this hypervisor and that it identifies a single UUID.
 
-`snapshots` y la consulta MCP `list_snapshots` muestran todo el historial de los UUID que han usado el nombre
-solicitado. Para `browse -at` también sirve un nombre posterior a la fecha buscada. Si el nombre aparece con
-varios UUID, elige uno por UUID. La navegación requiere las etiquetas `vm` y `run` del snapshot.
+`snapshots` and the MCP query `list_snapshots` show the whole history of the UUIDs that have used the requested name.
+For `browse -at`, a name given after the date that you look for also works. If the name appears with several UUIDs,
+choose one by UUID. Browsing needs the `vm` and `run` tags of the snapshot.
 
-### Avisos
+### Notifications
 
-- `healthchecks`, en cada VM: la dirección de un check que recibe el resultado de cada copia. `consolidate`,
-  `verify` y `replicate` tienen el suyo.
-- `notifiers`: correo, Slack, Telegram o un webhook. Reciben las copias que fallan. `virtkeep status -notify` avisa
-  además de las atrasadas; se puede lanzar una vez al día.
+- `healthchecks`, on each machine: the address of a check that receives the result of each backup. `consolidate`,
+  `verify` and `replicate` have their own.
+- `notifiers`: email, Slack, Telegram or a webhook. They receive the backups that fail. `virtkeep status -notify` also
+  warns about the late ones, and can be run once a day.
 
-`virtkeep doctor -notify` envía un mensaje de prueba por todos los canales.
+`virtkeep doctor -notify` sends a test message through every channel.
 
-### Asistentes de IA
+### AI assistants
 
-`virtkeep mcp` atiende consultas de solo lectura por defecto. Puedes conectarlo a Claude Code con esta orden.
+`virtkeep mcp` serves read-only queries by default. You can connect it to Claude Code with this command.
 
 ```sh
-claude mcp add virtkeep -- ssh root@hipervisor virtkeep mcp
+claude mcp add virtkeep -- ssh root@hypervisor virtkeep mcp
 ```
 
-Usa `list_repositories` para conocer los nombres de los secundarios sin mostrar direcciones ni credenciales.
-En `list_snapshots`, `inspect_snapshot` y `get_status` puedes pasar `{"secondary":"usb"}` junto a los demás
-argumentos, como en `virtkeep snapshots -secondary usb`. Omite `secondary` para consultar el principal.
-En `list_snapshots`, `{"machines":["web"],"from":"1w","to":"yesterday","latest":true}` aplica los filtros
-del histórico antes de contar los resultados y limitar la respuesta. Añade `"only_valid":true` o
-`"only_errors":true` para filtrar por resultado. Para diagnosticar una copia parcial usa
-`inspect_snapshot` con `{"snapshot":"deadbeef","allow_incomplete":true}`.
+Use `list_repositories` to learn the names of the secondary repositories without showing addresses or credentials. In
+`list_snapshots`, `inspect_snapshot` and `get_status` you can pass `{"secondary":"usb"}` with the other arguments, as in
+`virtkeep snapshots -secondary usb`. Leave `secondary` out to query the primary. In `list_snapshots`,
+`{"machines":["web"],"from":"1w","to":"yesterday","latest":true}` applies the filters of the history before counting the
+results and limiting the answer. Add `"only_valid":true` or `"only_errors":true` to filter by result. To diagnose a
+partial backup, use `inspect_snapshot` with `{"snapshot":"deadbeef","allow_incomplete":true}`.
 
-`preview_backup` y `preview_consolidation` ejecutan las vistas previas de `backup` y `consolidate` con
-`-dry-run`. Aceptan una lista `machines`. La primera admite las políticas de copia, por ejemplo
-`{"machines":["web"],"staging":"never","region_size":"2MiB"}`. La segunda admite `secondary`.
-`doctor` comprueba el entorno sin enviar avisos. `get_version` y `get_completion` devuelven la versión y
-el guion de Bash.
+`preview_backup` and `preview_consolidation` run the previews of `backup` and `consolidate` with `-dry-run`. They accept
+a list of `machines`. The first one accepts the backup policies, for example
+`{"machines":["web"],"staging":"never","region_size":"2MiB"}`. The second one accepts `secondary`. `doctor` checks the
+environment without sending notifications. `get_version` and `get_completion` return the version and the Bash script.
 
-#### Operaciones con escritura
+#### Operations that write
 
-Para permitir acciones a un cliente de confianza, inicia el servidor con `virtkeep mcp -allow-write`.
-El cliente actúa con los permisos del servidor. Puede crear y borrar copias. Conserva la configuración,
-el programa de Restic y la conexión a libvirt bajo control del administrador.
+To allow actions to a trusted client, start the server with `virtkeep mcp -allow-write`. The client acts with the
+permissions of the server. It can create and delete backups. Keep the configuration, the Restic program and the
+connection to libvirt under the control of the administrator.
 
-| Acción MCP | Orden equivalente |
+| MCP action | Equivalent command |
 | --- | --- |
-| `backup` | `backup` con las opciones de la vista previa |
-| `replicate` | `replicate` a los secundarios configurados |
-| `verify` | `verify` con `snapshot`, `all`, `read` y `restore` opcionales |
-| `consolidate` | `consolidate`, con `prune` activado por defecto |
-| `mount` | `mount` en segundo plano, responde cuando el montaje está listo |
-| `browse` | `browse` hasta cancelar la petición, desmontar o alcanzar el límite |
-| `unmount` | `unmount` para cerrar una sesión por su directorio |
-| `restore` | `restore` de la VM o los discos, con `format`, `name` y `define` opcionales |
+| `backup` | `backup` with the options of the preview |
+| `replicate` | `replicate` to the configured secondary repositories |
+| `verify` | `verify` with optional `snapshot`, `all`, `read` and `restore` |
+| `consolidate` | `consolidate`, with `prune` on by default |
+| `mount` | `mount` in the background, answers when the mount is ready |
+| `browse` | `browse` until the request is cancelled, it is unmounted or the limit is reached |
+| `unmount` | `unmount` to close a session by its directory |
+| `restore` | `restore` of the machine or the disks, with optional `format`, `name` and `define` |
 | `notify_status` | `status -notify` |
 | `test_notifications` | `doctor -notify` |
 
-Consulta antes `preview_consolidation` con la selección deseada. Para borrar, llama a `consolidate`
-con la misma selección y `"confirm": true`. La política se evalúa de nuevo en el momento de la operación.
-Por ejemplo, `{"machines":["web"],"confirm":true,"prune":false}` aplica la retención de `web` y deja
-la liberación de espacio para más adelante. Al omitir `machines` se usa la selección predeterminada de la CLI.
+Query `preview_consolidation` first with the selection that you want. To delete, call `consolidate` with the same
+selection and `"confirm": true`. The policy is evaluated again at the moment of the operation. For example,
+`{"machines":["web"],"confirm":true,"prune":false}` applies the retention of `web` and leaves the release of space for
+later. Without `machines`, the default selection of the command line is used.
 
-#### Recuperación por MCP
+#### Recovery through MCP
 
-Elige un directorio existente del usuario del servidor, sin permiso de escritura para el grupo ni para otros.
-Por defecto se usa `recovery` dentro de `backup.directory`. Para elegir otro al arrancar el servidor, usa
-`-recovery-root`. Por ejemplo, para un servidor local iniciado como root puedes preparar el destino así.
+Choose an existing directory of the user of the server, without write permission for the group or others. By default
+`recovery` inside `backup.directory` is used. To choose another one when the server starts, use `-recovery-root`. For
+example, for a local server started as root you can prepare the destination like this.
 
 ```sh
-install -d -m 700 /srv/recuperacion
-virtkeep mcp -allow-write -recovery-root /srv/recuperacion
+install -d -m 700 /srv/recovery
+virtkeep mcp -allow-write -recovery-root /srv/recovery
 ```
 
-| Herramienta | Argumentos de ejemplo |
+| Tool | Example arguments |
 | --- | --- |
-| `mount` | `{"machine":"web","directory":"consulta","limit":"1h","file_systems":["/dev/sda2"]}` |
+| `mount` | `{"machine":"web","directory":"files","limit":"1h","file_systems":["/dev/sda2"]}` |
 | `list_mounts` | `{}` |
-| `unmount` | `{"directory":"consulta"}` |
-| `restore` | `{"snapshot":"1a2b3c4d","disks":["vda"],"destination":"disco.raw"}` |
-| `restore` | `{"machine":"web","latest":true,"destination":"ultima"}` |
-| `restore` | `{"machine":"web","at":"yesterday","destination":"ayer"}` |
-| `mount` | `{"machine":"deadbeef","directory":"consulta","allow_incomplete":true,"raw":true}` |
-| `restore` | `{"snapshot":"deadbeef","destination":"rescate.raw","allow_incomplete":true,"disks":["vda"]}` |
+| `unmount` | `{"directory":"files"}` |
+| `restore` | `{"snapshot":"1a2b3c4d","disks":["vda"],"destination":"disk.raw"}` |
+| `restore` | `{"machine":"web","latest":true,"destination":"latest"}` |
+| `restore` | `{"machine":"web","at":"yesterday","destination":"yesterday"}` |
+| `mount` | `{"machine":"deadbeef","directory":"files","allow_incomplete":true,"raw":true}` |
+| `restore` | `{"snapshot":"deadbeef","destination":"rescue.raw","allow_incomplete":true,"disks":["vda"]}` |
 
-Las respuestas de recuperación incluyen `selected`, `skipped` y `warnings` junto a `output`. Para el rescate,
-`allow_incomplete` aplica las mismas restricciones que en la CLI.
+The answers of the recovery include `selected`, `skipped` and `warnings` next to `output`. For the rescue,
+`allow_incomplete` applies the same restrictions as on the command line.
 
-En `restore` elige `snapshot` o bien `machine` con `at` o `latest: true`. Para `mount` y `browse` puedes omitir
-ambos selectores. `at` admite los mismos valores que en la CLI.
+In `restore`, choose `snapshot`, or `machine` with `at` or `latest: true`. For `mount` and `browse` you can leave both
+selectors out. `at` accepts the same values as on the command line.
 
-`mount` y `browse` aceptan también el ID del snapshot en `machine` sin selectores y `raw: true` para ver
-las imágenes. La sesión de `mount` continúa al terminar la petición. Usa `unmount` para liberar el repositorio.
-La consulta `list_mounts` incluye las sesiones locales del usuario. MCP solo puede montar, desmontar o
-restaurar directamente bajo el directorio elegido. Los nombres de destino deben tener un único componente.
-Los montajes se abren en solo lectura y las restauraciones nunca sobrescriben archivos.
+`mount` and `browse` also accept the ID of the snapshot in `machine` without selectors, and `raw: true` to see the
+images. The session of `mount` goes on when the request ends. Use `unmount` to release the repository. The query
+`list_mounts` includes the local sessions of the user. MCP can only mount, unmount or restore directly under the chosen
+directory. The names of the destinations must have a single component. The mounts are opened read-only and the restores
+never overwrite files.
 
-### Repositorio
+### Repository
 
-El repositorio tiene que existir (`restic init`). El fichero puede contener credenciales y elige órdenes que se ejecutan
-como root, así que virtkeep lo rechaza si otros usuarios pueden leerlo o su grupo escribirlo.
+The repository has to exist (`restic init`). The file can hold credentials and chooses commands that run as root, so
+virtkeep refuses it if other users can read it or its group can write it.
 
-### Límites
+### Limits
 
-- Al actualizar desde una versión sin [huellas de imagen](docs/adr/0006-continuidad-de-imagenes.md), la primera
-  copia será un FULL. Si Linux no identifica los ficheros de toda la cadena, cada copia de esa VM será un FULL.
+- When you update from a version without [image fingerprints](docs/adr/0006-continuidad-de-imagenes.md) (in Spanish),
+  the first backup will be a full one. If Linux does not identify the files of the whole chain, every backup of that
+  machine will be a full one.
 
-- Solo los discos qcow2 (`compat=1.1`) tienen incrementales. Los raw, LVM y qcow2 antiguos se leen enteros en cada copia,
-  aunque solo se guarda lo nuevo. `virtkeep list` dice cuáles son.
-- La copia de una VM falla si tiene un disco `lun`, `vhostuser` o `shareable`, salvo que se excluya: otro programa puede
-  escribir en él durante la copia.
-- No se copia lo que la VM guarda fuera de sus discos, como un dispositivo SCSI o un directorio del anfitrión. Cada copia
-  lo dice en el log y en su manifiesto.
-- La NVRAM de UEFI y el TPM se leen justo después del instante de los discos. Si el firmware está escribiendo su NVRAM,
-  durante el arranque, la copia puede mezclar dos estados.
+- Only qcow2 disks (`compat=1.1`) have incremental backups. The raw, LVM and old qcow2 ones are read whole in every
+  backup, although only what is new is stored. `virtkeep list` says which ones they are.
+- The backup of a machine fails if it has a `lun`, `vhostuser` or `shareable` disk, unless it is excluded: another
+  program can write to it during the backup.
+- What the machine keeps outside of its disks is not backed up, such as a SCSI device or a directory of the host. Every
+  backup says so in the log and in its manifest.
+- The UEFI NVRAM and the TPM are read just after the instant of the disks. If the firmware is writing its NVRAM, during
+  boot, the backup can mix two states.
 
-## Dependencias
+## Dependencies
 
-| En ejecución | Uso |
+| At run time | Use |
 | --- | --- |
-| libvirt y QEMU | Ya presentes en el hipervisor |
-| `restic` | Almacenamiento; se invoca como proceso externo |
-| `fusermount3` | Montar el árbol que lee Restic; suele estar en el paquete `fuse3` |
-| `qemu-img` | Restaurar en qcow2; viene con QEMU |
-| `fusermount` (opcional) | Navegar por una copia: es el que usa `restic mount`, y suele estar en el paquete `fuse` |
-| `guestmount` (opcional) | Navegar por los archivos de una copia de forma aislada |
+| libvirt and QEMU | Already present on the hypervisor |
+| `restic` | Storage; it is run as an external process |
+| `fusermount3` | Mount the tree that Restic reads; it is usually in the `fuse3` package |
+| `qemu-img` | Restore to qcow2; it comes with QEMU |
+| `fusermount` (optional) | Browse a backup: it is the one that `restic mount` uses, usually in the `fuse` package |
+| `guestmount` (optional) | Browse the files of a backup in isolation |
 
-El binario se compila con `CGO_ENABLED=0`. No necesita Python, `libvirt.so` ni `libnbd.so`.
+The program is built with `CGO_ENABLED=0`. It does not need Python, `libvirt.so` or `libnbd.so`.
 
-| Librería Go | Uso |
+| Go library | Use |
 | --- | --- |
-| [`digitalocean/go-libvirt`](https://github.com/digitalocean/go-libvirt) | API de libvirt, sin CGO |
-| [`digitalocean/go-nbd`](https://github.com/digitalocean/go-nbd) | Cliente NBD con dirty bitmaps, sin CGO |
-| [`hanwen/go-fuse`](https://github.com/hanwen/go-fuse) | Árbol de regiones que lee Restic |
-| [`yaml/go-yaml`](https://github.com/yaml/go-yaml) | Fichero de configuración |
-| [`wneessen/go-mail`](https://github.com/wneessen/go-mail) | Avisos por correo |
-| [`beevik/etree`](https://github.com/beevik/etree) | Definición de la VM restaurada |
-| [`modelcontextprotocol/go-sdk`](https://github.com/modelcontextprotocol/go-sdk) | Consultas por MCP |
+| [`digitalocean/go-libvirt`](https://github.com/digitalocean/go-libvirt) | libvirt API, without CGO |
+| [`digitalocean/go-nbd`](https://github.com/digitalocean/go-nbd) | NBD client with dirty bitmaps, without CGO |
+| [`hanwen/go-fuse`](https://github.com/hanwen/go-fuse) | Tree of regions that Restic reads |
+| [`yaml/go-yaml`](https://github.com/yaml/go-yaml) | Configuration file |
+| [`wneessen/go-mail`](https://github.com/wneessen/go-mail) | Email notifications |
+| [`beevik/etree`](https://github.com/beevik/etree) | Definition of the restored machine |
+| [`modelcontextprotocol/go-sdk`](https://github.com/modelcontextprotocol/go-sdk) | MCP queries |
 
-## Por qué no virtnbdbackup
+## Why not virtnbdbackup
 
-[virtnbdbackup](https://github.com/abbbi/virtnbdbackup) usa la misma API de libvirt y es un proyecto maduro. virtkeep
-existe porque busca otra cosa:
+[virtnbdbackup](https://github.com/abbbi/virtnbdbackup) uses the same libvirt API and is a mature project. virtkeep
+exists because it looks for something else:
 
-- **Un solo binario**, sin intérprete de Python ni sus módulos en el hipervisor.
-- **Restic como almacén**: cifrado, deduplicación entre VM, destinos remotos y retención sin formato propio.
-- **Sin volver a hacer un FULL**: cada copia incremental es completa, y se pueden borrar las antiguas sin reescribir
-  nada.
+- **A single program**, without a Python interpreter or its modules on the hypervisor.
+- **Restic as the storage**: encryption, deduplication between machines, remote destinations and retention without a
+  format of its own.
+- **No more full backups**: every incremental backup is complete, and the old ones can be deleted without rewriting
+  anything.
 
-No es más rápido. En un repositorio local tarda más y gasta más CPU, casi toda de Restic:
-[`docs/PERFORMANCE.md`](docs/PERFORMANCE.md) tiene las medidas y cómo repetirlas.
+It is not faster. With a local repository it takes longer and uses more CPU, nearly all of it in Restic:
+[`docs/PERFORMANCE.md`](docs/PERFORMANCE.md) (in Spanish) has the measurements and how to repeat them.
 
-## Documentación
+## Documentation
 
-- [`SPEC.md`](SPEC.md): requisitos y criterios de aceptación.
-- [`ARCHITECTURE.md`](ARCHITECTURE.md): componentes, flujo y estructura del código.
-- [`BACKUP_DESIGN.md`](BACKUP_DESIGN.md): copias continuas, checkpoints y fallos.
-- [`RESTIC_DESIGN.md`](RESTIC_DESIGN.md): modelo de regiones, repositorios y consolidación.
-- [`RECOVERY_DESIGN.md`](RECOVERY_DESIGN.md): restauración y navegación por archivos.
-- [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md): comparación con virtnbdbackup y sus consecuencias.
-- [`ROADMAP.md`](ROADMAP.md): fases y criterios de salida.
+These documents are in Spanish.
 
-## Desarrollo
+- [`SPEC.md`](SPEC.md): requirements and acceptance criteria.
+- [`ARCHITECTURE.md`](ARCHITECTURE.md): components, flow and structure of the code.
+- [`BACKUP_DESIGN.md`](BACKUP_DESIGN.md): continuous backups, checkpoints and failures.
+- [`RESTIC_DESIGN.md`](RESTIC_DESIGN.md): model of regions, repositories and consolidation.
+- [`RECOVERY_DESIGN.md`](RECOVERY_DESIGN.md): restoring and browsing files.
+- [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md): comparison with virtnbdbackup and its consequences.
+- [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md): tested versions and what is left to test.
+- [`ROADMAP.md`](ROADMAP.md): phases and exit criteria.
+
+## Development
+
+[`AGENTS.md`](AGENTS.md), in Spanish, has the rules for changing the code.
 
 ```sh
-make tools   # instala en bin/ las versiones fijadas en tools/versions.mk
-make check   # análisis estático, seguridad, documentos, compilación y pruebas
-make fmt     # corrige el formato; «go fix -tags=integration ./...» aplica lo que propone fix-check
+make tools   # install in bin/ the versions pinned in tools/versions.mk
+make check   # static analysis, security, documents, build and tests
+make fmt     # fix the format; "go fix -tags=integration ./..." applies what fix-check proposes
 
-make tools-integration   # instala rest-server en bin/
-make test-integration    # copias reales con un libvirt propio; unos tres minutos y 3 GB de memoria
-make test-system         # las mismas como root, con QEMU en otro usuario; AS_ROOT=... si no se usa sudo
+make tools-integration   # install rest-server in bin/
+make test-integration    # real backups with a libvirt of its own; about three minutes and 3 GB of memory
+make test-system         # the same ones as root, with QEMU as another user; AS_ROOT=... if sudo is not used
 ```
 
-Con `VIRTKEEP_GUEST_IMAGE=<imagen qcow2>` se prueban la restauración y el arranque de un invitado real, la
-congelación con un agente de prueba y, si está instalado `guestmount`, la navegación por sus archivos.
-El hipervisor necesita `mkisofs`. Usa una imagen de Alpine Linux con UEFI, cloud-init, Python 3 y herramientas
-de ext4.
+With `VIRTKEEP_GUEST_IMAGE=<qcow2 image>` they also test the restore and the start of a real guest, the freeze with a
+test agent and, if `guestmount` is installed, the browsing of its files. The hypervisor needs `mkisofs`. Use an Alpine
+Linux image with UEFI, cloud-init, Python 3 and the ext4 tools.
 
-`make tools` necesita Go, Python 3 y npm. `make check` revisa también las unidades de systemd si encuentra
-`systemd-analyze`. Las mismas comprobaciones se ejecutan en GitHub Actions, junto con CodeQL
-cuando el repositorio es público. Las pruebas de integración no se ejecutan allí: necesitan KVM, QEMU, libvirt, FUSE y
-Restic. `make test-system` no toca el libvirt del equipo: usa uno propio, con ficheros y dispositivos privados. Las
-versiones probadas están en [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md).
+`make tools` needs Go, Python 3 and npm. `make check` also checks the systemd units if it finds `systemd-analyze`. The
+same checks run in GitHub Actions, together with CodeQL when the repository is public. The integration tests do not run
+there: they need KVM, QEMU, libvirt, FUSE and Restic. `make test-system` does not touch the libvirt of the host: it uses
+one of its own, with private files and devices. The tested versions are in
+[`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md).
 
-## Licencia
+## License
 
 [Apache License 2.0](LICENSE).

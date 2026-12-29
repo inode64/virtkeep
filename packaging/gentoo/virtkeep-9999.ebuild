@@ -57,7 +57,7 @@ src_install() {
 	systemd_dounit packaging/systemd/*
 	newbashcomp cmd/virtkeep/virtkeep.bash virtkeep
 
-	local DOCS=( README.md docs/COMPATIBILITY.md examples )
+	local DOCS=( README.md README.es.md CHANGELOG.md SECURITY.md docs/COMPATIBILITY.md examples )
 	einstalldocs
 	docompress -x /usr/share/doc/${PF}/examples
 }

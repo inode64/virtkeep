@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 859 382" width="859" height="382" role="img" aria-label="virtkeep on Debian 13">
+<style>
+text { font: 14px ui-monospace, SFMono-Regular, Menlo, Consolas, "DejaVu Sans Mono", monospace; fill: #d5dbe3; white-space: pre }
+.l { animation: show .01s both }
+@keyframes show { from { opacity: 0 } to { opacity: 1 } }
+@media (prefers-reduced-motion: reduce) { .l { animation: none } }
+</style>
+<rect width="859" height="382" rx="10" fill="#161b22"/>
+<circle cx="22" cy="20" r="5.5" fill="#ff6159"/><circle cx="41" cy="20" r="5.5" fill="#ffbd2e"/><circle cx="60" cy="20" r="5.5" fill="#28c941"/>
+<text x="430" y="25" text-anchor="middle" fill="#9aa5b4" style="font-size:12px">virtkeep on Debian 13</text>
+<text class="l" y="58" style="animation-delay:0.40s"><tspan x="18.0" textLength="8.4" fill="#7ee2a0" font-weight="600">#</tspan><tspan x="34.8" textLength="268.8" fill="#ffffff" font-weight="600">time virtkeep backup 2&gt;/dev/null</tspan></text>
+<text class="l" y="78" style="animation-delay:0.99s"><tspan x="18.0" textLength="772.8">web da08e49c4ea17fe2a12a4fab2bee44e10ece50b3d2fb8b411574b7e96ec4b326 full read=334 files=334</tspan></text>
+<text class="l" y="98" style="animation-delay:1.08s"><tspan x="18.0" textLength="100.8">11.0 seconds</tspan></text>
+<text class="l" y="118" style="animation-delay:1.98s"><tspan x="18.0" textLength="8.4" fill="#7ee2a0" font-weight="600">#</tspan><tspan x="34.8" textLength="504.0" fill="#ffffff" font-weight="600">ssh web &#x27;echo 2026-12-04,dave,23.00 &gt;&gt; /srv/shop/orders.csv&#x27;</tspan></text>
+<text class="l" y="138" style="animation-delay:3.38s"><tspan x="18.0" textLength="8.4" fill="#7ee2a0" font-weight="600">#</tspan><tspan x="34.8" textLength="268.8" fill="#ffffff" font-weight="600">time virtkeep backup 2&gt;/dev/null</tspan></text>
+<text class="l" y="158" style="animation-delay:3.97s"><tspan x="18.0" textLength="814.8">web 71870d7f92eb7b58c38f49c4e9fd4ad610e626484f58fd851795fdb1f7f5b717 incremental read=6 files=334</tspan></text>
+<text class="l" y="178" style="animation-delay:4.06s"><tspan x="18.0" textLength="92.4">2.7 seconds</tspan></text>
+<text class="l" y="198" style="animation-delay:4.96s"><tspan x="18.0" textLength="8.4" fill="#7ee2a0" font-weight="600">#</tspan><tspan x="34.8" textLength="260.4" fill="#ffffff" font-weight="600">ssh web rm /srv/shop/orders.csv</tspan></text>
+<text class="l" y="218" style="animation-delay:6.36s"><tspan x="18.0" textLength="8.4" fill="#7ee2a0" font-weight="600">#</tspan><tspan x="34.8" textLength="226.8" fill="#ffffff" font-weight="600">virtkeep mount web /mnt/web</tspan></text>
+<text class="l" y="238" style="animation-delay:6.95s"><tspan x="18.0" textLength="823.2">71870d7f92eb7b58c38f49c4e9fd4ad610e626484f58fd851795fdb1f7f5b717 mounted on /mnt/web until 2026-12</tspan></text>
+<text class="l" y="258" style="animation-delay:7.04s"><tspan x="18.0" textLength="100.8">-29 23:55:29</tspan></text>
+<text class="l" y="278" style="animation-delay:7.94s"><tspan x="18.0" textLength="8.4" fill="#7ee2a0" font-weight="600">#</tspan><tspan x="34.8" textLength="420.0" fill="#ffffff" font-weight="600">scp -q /mnt/web/srv/shop/orders.csv web:/srv/shop/</tspan></text>
+<text class="l" y="298" style="animation-delay:9.34s"><tspan x="18.0" textLength="8.4" fill="#7ee2a0" font-weight="600">#</tspan><tspan x="34.8" textLength="210.0" fill="#ffffff" font-weight="600">virtkeep unmount /mnt/web</tspan></text>
+<text class="l" y="318" style="animation-delay:10.74s"><tspan x="18.0" textLength="8.4" fill="#7ee2a0" font-weight="600">#</tspan><tspan x="34.8" textLength="319.2" fill="#ffffff" font-weight="600">ssh web tail -n 2 /srv/shop/orders.csv</tspan></text>
+<text class="l" y="338" style="animation-delay:11.33s"><tspan x="18.0" textLength="184.8">2026-12-03,carol,87.00</tspan></text>
+<text class="l" y="358" style="animation-delay:11.42s"><tspan x="18.0" textLength="176.4">2026-12-04,dave,23.00</tspan></text>
+</svg>

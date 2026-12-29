@@ -134,10 +134,12 @@ build:
 # It does not build, because it usually runs as root, and it does not enable the timers.
 install:
 	install -D -m 755 -t "$(DESTDIR)$(PREFIX)/bin" "$(BUILD_DIR)/virtkeep"
-	install -D -m 644 -t "$(DESTDIR)$(PREFIX)/share/doc/virtkeep" LICENSE README.md examples/*
+	install -D -m 644 -t "$(DESTDIR)$(PREFIX)/share/doc/virtkeep" LICENSE README.md README.es.md \
+		CHANGELOG.md SECURITY.md examples/*
 	install -D -m 644 -t "$(DESTDIR)$(PREFIX)/lib/systemd/system" packaging/systemd/*
 	install -D -m 644 cmd/virtkeep/virtkeep.bash "$(DESTDIR)$(PREFIX)/share/bash-completion/completions/virtkeep"
 
+# The tar.gz and the .deb of a release, and their checksums. It needs dpkg-deb.
 release:
 	sh packaging/release.sh "$(VERSION)" "$(BUILD_DIR)/release"
 

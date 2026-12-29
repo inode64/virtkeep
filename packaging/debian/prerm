@@ -1,0 +1,9 @@
+#!/bin/sh
+set -e
+
+# Removal takes the units away, so an enabled timer would leave a dangling link behind.
+if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
+	systemctl disable --now virtkeep-backup.timer virtkeep-maintenance.timer >/dev/null 2>&1 || true
+fi
+
+exit 0

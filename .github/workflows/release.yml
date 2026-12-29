@@ -16,7 +16,7 @@ jobs:
     uses: ./.github/workflows/check.yml
 
   linux:
-    name: Linux archive
+    name: Linux archive and package
     needs: checks
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -33,7 +33,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache-dependency-path: go.sum
-      - name: Build the archive
+      - name: Build the archive and the package
         shell: bash
         run: |
           # The tag reaches the command line of make and of the linker.
@@ -42,15 +42,23 @@ jobs:
             exit 1
           fi
           make release VERSION="$RELEASE_TAG"
-      - name: Try the archive
+      - name: Try the archive and the package
         shell: bash
         run: |
           cd bin/release
           sha256sum --check SHA256SUMS
-          tar -xzf "virtkeep-$RELEASE_TAG-linux-amd64.tar.gz"
-          [[ "$("virtkeep-$RELEASE_TAG-linux-amd64/virtkeep" version)" == "virtkeep $RELEASE_TAG" ]]
-      - name: Attach the archive to the release
+          tar -xzf virtkeep-linux-amd64.tar.gz
+          dpkg-deb --info virtkeep_amd64.deb
+          dpkg-deb --contents virtkeep_amd64.deb
+          dpkg-deb --extract virtkeep_amd64.deb package
+          cmp virtkeep-linux-amd64/virtkeep package/usr/bin/virtkeep
+          [[ "$(virtkeep-linux-amd64/virtkeep version)" == "virtkeep $RELEASE_TAG" ]]
+      - name: Attach the assets to the release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: gh release upload "$RELEASE_TAG" bin/release/*.tar.gz bin/release/SHA256SUMS
+        run: |
+          gh release upload "$RELEASE_TAG" \
+            bin/release/virtkeep-linux-amd64.tar.gz \
+            bin/release/virtkeep_amd64.deb \
+            bin/release/SHA256SUMS

@@ -1,0 +1,23 @@
+Package: virtkeep
+Version: @VERSION@
+Architecture: amd64
+Maintainer: INODE64 <ffelix@inode64.com>
+Installed-Size: @SIZE@
+Depends: restic (>= 0.17.1), fuse3
+Recommends: libvirt-daemon-system (>= 7.6.0), qemu-system-x86 (>= 1:6.1), qemu-utils, ca-certificates
+Suggests: guestmount
+Section: admin
+Priority: optional
+Homepage: https://github.com/inode64/virtkeep
+Description: incremental backups of libvirt virtual machines in Restic
+ virtkeep backs up the QEMU/KVM virtual machines of a libvirt host while
+ they run. After the first backup it reads only the blocks that changed,
+ and every backup in the Restic repository is complete: any of them can be
+ deleted, restored, or browsed to recover a single file.
+ .
+ It needs /etc/virtkeep/virtkeep.yaml before the first use; there is a
+ commented example in /usr/share/doc/virtkeep. The systemd timers are
+ installed but neither enabled nor started.
+ .
+ A host that only keeps the repository or recovers files from it does not
+ need libvirt.
