@@ -106,7 +106,8 @@ func main() {
 		&fs.Options{
 			AttrTimeout:  new(time.Hour),
 			EntryTimeout: new(time.Hour),
-			MountOptions: fuse.MountOptions{FsName: "spike", Options: []string{"ro"}},
+			FsName:       "spike",
+			Options:      []string{"ro"},
 		},
 	)
 	if err != nil {
