@@ -70,20 +70,20 @@ func TestPoints(t *testing.T) {
 	want := []catalog.Point{
 		{
 			Time: at(1), Snapshot: "s1", Machine: "web", UUID: webID, Host: host, Run: "run-s1",
-			Full: true, Complete: true, Partial: false,
+			Full: true, Complete: true, Partial: false, Result: "ok",
 		},
 		{
 			// Without a name it shows the UUID.
 			Time: at(2), Snapshot: "s2", Machine: databaseID, UUID: databaseID, Host: host, Run: "run-s2",
-			Full: true, Complete: true, Partial: false,
+			Full: true, Complete: true, Partial: false, Result: "ok",
 		},
 		{
 			Time: at(3), Snapshot: "s3", Machine: renamed, UUID: webID, Host: host, Run: "run-s3",
-			Full: false, Complete: true, Partial: false,
+			Full: false, Complete: true, Partial: false, Result: "ok",
 		},
 		{
 			Time: at(4), Snapshot: "s4", Machine: renamed, UUID: webID, Host: host, Run: "run-s4",
-			Full: false, Complete: false, Partial: true,
+			Full: false, Complete: false, Partial: true, Result: "failed",
 		},
 	}
 	if !slices.Equal(points, want) {
@@ -248,7 +248,7 @@ func TestEverything(t *testing.T) {
 
 	want := catalog.Status{
 		Machine: renamed, UUID: webID, Host: host, Snapshot: "s3", Last: at(3), State: catalog.StateLate,
-		AgeSeconds: 7200, Complete: 2, Incomplete: 1,
+		AgeSeconds: 7200, Complete: 2, Incomplete: 1, LatestTime: at(4), LatestResult: "failed",
 	}
 	if got[1] != want {
 		t.Errorf("status = %+v\nwant %+v", got[1], want)
@@ -418,5 +418,23 @@ func TestHistory(t *testing.T) {
 
 	if got := catalog.History(web, at(5), time.Time{}, true); len(got) != 0 {
 		t.Errorf("unexpected fallback: %+v", got)
+	}
+}
+
+func TestUnknownResult(t *testing.T) {
+	t.Parallel()
+
+	points, err := catalog.Points(t.Context(), fakeRepository{err: nil, snapshots: []restic.Snapshot{
+		snapshot("s1", "web", webID, "", 1, 3),
+		snapshot("s2", "web", webID, "s1", 2, 0),
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	status := catalog.Check(points, catalog.Everything(points, 24*time.Hour), at(3))[0]
+	if points[1].Result != "unknown" || status.LatestResult != points[1].Result || status.Snapshot != "s1" ||
+		status.State != catalog.StateRecent {
+		t.Errorf("unknown count changed the last usable snapshot: %+v", status)
 	}
 }

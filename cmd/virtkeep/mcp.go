@@ -139,7 +139,8 @@ func (s *settings) addRepositoryQueries(server *mcp.Server) {
 		})
 
 	addQuery(server, toolSnapshots, "List the backups in the repository, the oldest first. Each one is independent of "+
-		"the others; \"full\" only tells how it was read. An incomplete one was interrupted and cannot be restored.",
+		"the others; \"full\" only tells how it was read. Result is ok for the expected file count, failed "+
+		"for missing files or unknown. Only complete points are eligible for recovery.",
 		func(ctx context.Context, input snapshotsInput) (any, error) {
 			query, err := s.querySettings(input.repositoryInput)
 			if err != nil {
@@ -168,7 +169,8 @@ func (s *settings) addRepositoryQueries(server *mcp.Server) {
 		})
 
 	addQuery(server, toolStatus, "Tell for each machine when its last complete backup was made. The state is \"ok\", "+
-		"\"late\" when it is older than the configured limit or its date is in the future, or \"never\".",
+		"\"late\" when it is older than the configured limit or its date is in the future, or \"never\". "+
+		"latest_result refers to the newest snapshot even if incomplete.",
 		s.queryStatus)
 }
 

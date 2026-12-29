@@ -124,7 +124,7 @@ func TestHistoryFilters(t *testing.T) {
 
 	text, failed := ask(t, session, toolSnapshots, map[string]any{"from": from, "to": end, latest: true, "limit": 1})
 	if failed || !strings.Contains(text, `"total":2`) || !strings.Contains(text, `"snapshot":"s3"`) ||
-		strings.Contains(text, `"snapshot":"s2"`) {
+		strings.Contains(text, `"snapshot":"s2"`) || !strings.Contains(text, `"result":"ok"`) {
 		t.Errorf("filtered snapshots: %s", text)
 	}
 

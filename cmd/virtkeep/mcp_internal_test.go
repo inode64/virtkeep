@@ -160,7 +160,8 @@ func TestAssistantQueries(t *testing.T) {
 	}
 
 	text, _ = ask(t, session, toolStatus, nil)
-	if !strings.Contains(text, `"machine":"db"`) || !strings.Contains(text, `"machine":"web"`) {
+	if !strings.Contains(text, `"machine":"db"`) || !strings.Contains(text, `"machine":"web"`) ||
+		!strings.Contains(text, `"latest_result":"ok"`) {
 		t.Errorf("the status is %s", text)
 	}
 }

@@ -37,6 +37,8 @@ type Point struct {
 	UUID     string    `json:"uuid"`
 	Host     string    `json:"host"`
 	Run      string    `json:"run"`
+	// Result describes the recorded file count. It does not certify the contents.
+	Result string `json:"result"`
 	// Full tells how the data was read. Every point is independent in both cases.
 	Full bool `json:"full"`
 	// Complete is false when the backup was interrupted. Such a point is useless.
@@ -80,7 +82,7 @@ func Points(ctx context.Context, repository Repository) ([]Point, error) {
 			name = identifier
 		}
 
-		points = append(points, Point{
+		point := Point{
 			Time:     snapshot.Time,
 			Snapshot: snapshot.ID,
 			Machine:  name,
@@ -90,7 +92,17 @@ func Points(ctx context.Context, repository Repository) ([]Point, error) {
 			Full:     isFull(snapshot),
 			Complete: snapshot.Complete(),
 			Partial:  snapshot.Partial(),
-		})
+			Result:   "unknown",
+		}
+
+		switch {
+		case point.Partial:
+			point.Result = "failed"
+		case point.identified() && point.Complete:
+			point.Result = "ok"
+		}
+
+		points = append(points, point)
 	}
 
 	slices.SortStableFunc(points, func(a, b Point) int { return a.Time.Compare(b.Time) })
@@ -275,6 +287,9 @@ type Expected struct {
 
 // Status summarizes the backups of a machine.
 type Status struct {
+	// The latest snapshot can be incomplete even when the last usable backup is recent.
+	LatestTime   time.Time `json:"latest_time,omitzero"`
+	LatestResult string    `json:"latest_result,omitzero"`
 	// Last is the time of the newest complete backup. It is zero when there is none.
 	Last     time.Time `json:"last,omitzero"`
 	Machine  string    `json:"machine"`
@@ -410,7 +425,7 @@ func Check(points []Point, expected []Expected, now time.Time) []Status {
 func summarize(points []Point, machine Expected, now time.Time) Status {
 	status := Status{
 		Machine: machine.Name, State: StateNever, Last: time.Time{}, UUID: "", Host: machine.Host, Snapshot: "",
-		AgeSeconds: 0, Complete: 0, Incomplete: 0,
+		AgeSeconds: 0, Complete: 0, Incomplete: 0, LatestTime: time.Time{}, LatestResult: "",
 	}
 
 	for _, point := range points {
@@ -420,6 +435,7 @@ func summarize(points []Point, machine Expected, now time.Time) Status {
 		}
 
 		status.UUID = point.UUID
+		status.LatestTime, status.LatestResult = point.Time, point.Result
 
 		if !point.Complete {
 			status.Incomplete++

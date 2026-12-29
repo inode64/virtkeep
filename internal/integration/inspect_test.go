@@ -138,7 +138,7 @@ func TestBackupStatus(t *testing.T) {
 	second := strings.Fields(machine.command(binary, "backup", "-config", path))
 
 	got := machine.requireStatus(binary, path, catalog.StateRecent)[0]
-	if got.Snapshot != second[1] || got.Complete != 2 || got.Incomplete != 0 {
+	if got.Snapshot != second[1] || got.Complete != 2 || got.Incomplete != 0 || got.LatestResult != "ok" {
 		t.Errorf("status = %+v, want the snapshot %s", got, second[1])
 	}
 
@@ -149,15 +149,22 @@ func TestBackupStatus(t *testing.T) {
 		t.Errorf("status = %+v", statuses)
 	}
 
-	points := machine.commandList[catalog.Point](binary, "snapshots", configFlag, path, "-json", machine.name)
+	machine.checkHistory(binary, path, first[1], second[1])
+}
 
-	if len(points) != 2 || points[0].Snapshot != first[1] || !points[0].Full || points[1].Full ||
-		points[0].Machine != machine.name {
+func (l *lab) checkHistory(binary, path, first, second string) {
+	t := l.t
+	t.Helper()
+
+	points := l.commandList[catalog.Point](binary, "snapshots", configFlag, path, "-json", l.name)
+
+	if len(points) != 2 || points[0].Snapshot != first || !points[0].Full || points[1].Full ||
+		points[0].Machine != l.name || points[1].Snapshot != second || points[1].Result != "ok" {
 		t.Errorf("snapshots = %+v", points)
 	}
 
-	table := machine.command(binary, "snapshots", "-config", path)
-	if strings.Count(table, " complete") != 2 {
+	table := l.command(binary, "snapshots", "-config", path)
+	if strings.Count(table, " complete") != 2 || strings.Count(table, " ok") != 2 {
 		t.Errorf("the table is:\n%s", table)
 	}
 }

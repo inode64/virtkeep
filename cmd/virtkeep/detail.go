@@ -13,6 +13,7 @@ import (
 )
 
 type snapshotDetail struct {
+	Result      string               `json:"result"`
 	LastFrozen  time.Time            `json:"last_frozen,omitzero"`
 	Created     time.Time            `json:"created"`
 	Snapshot    string               `json:"snapshot"`
@@ -50,8 +51,8 @@ func (s *settings) inspect(ctx context.Context, snapshot string) (snapshotDetail
 	}
 
 	detail := snapshotDetail{
-		LastFrozen: description.LastFrozen,
-		Created:    description.Created, Snapshot: point.Snapshot, Machine: description.Domain,
+		LastFrozen: description.LastFrozen, Result: point.Result,
+		Created: description.Created, Snapshot: point.Snapshot, Machine: description.Domain,
 		Consistency: description.Consistency, Omitted: description.Omitted,
 		Disks: make([]diskDetail, 0, len(description.Disks)),
 	}
@@ -86,11 +87,12 @@ func inspectCommand(ctx context.Context, arguments []string, stdout, stderr io.W
 
 	err = write(
 		stdout,
-		"%s  %q  %s  %s\n",
+		"%s  %q  %s  %s  result=%s\n",
 		detail.Snapshot,
 		detail.Machine,
 		formatTime(detail.Created),
 		detail.Consistency,
+		detail.Result,
 	)
 	if err != nil {
 		return err

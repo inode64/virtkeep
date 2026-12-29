@@ -200,6 +200,14 @@ En `snapshots`, `-from` y `-to` incluyen ambos límites. Una fecha sin hora empi
 dentro del intervalo, aunque esté incompleto. Así se puede detectar un fallo reciente aunque aún
 se pueda restaurar una copia anterior.
 
+La columna `RESULT` de `snapshots` y el campo `result` de JSON y MCP describen cada punto del repositorio.
+`ok` indica que la VM y la ejecución están identificadas y el número de archivos coincide con el anunciado.
+`failed` indica que faltan archivos y `unknown` que los datos disponibles no permiten confirmarlo.
+`inspect` muestra el resultado del punto completo seleccionado. En `status`, `LATEST POINT` y `RESULT`
+(`latest_time` y `latest_result`) corresponden al punto más reciente registrado. `STATE`, la antigüedad y el
+ID siguen refiriéndose a la última copia completa. Un fallo sin snapshot no queda en el catálogo.
+Para comprobar el contenido de una copia, utiliza `verify -snapshot ID -restore`.
+
 Para recuperar, usa `-latest` (equivale a `-at latest`) o `-at` con una fecha u hora límite incluida.
 Se elige la última copia completa hasta ese momento, incluso si es de un día anterior. Una fecha sin hora
 abarca el día entero. Se usa la hora local del servidor, salvo que indiques una zona en formato RFC 3339.

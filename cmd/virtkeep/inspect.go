@@ -171,7 +171,7 @@ func snapshotsCommand(ctx context.Context, arguments []string, stdout, stderr io
 		return writeJSON(stdout, points)
 	}
 
-	table := newTable(stdout, "SNAPSHOT", "TIME", "MACHINE", "HOST", "READ", "STATE")
+	table := newTable(stdout, "SNAPSHOT", "TIME", "MACHINE", "HOST", "READ", "STATE", "RESULT")
 
 	for _, point := range points {
 		table.row(
@@ -181,6 +181,7 @@ func snapshotsCommand(ctx context.Context, arguments []string, stdout, stderr io
 			point.Host,
 			readKind(point.Full),
 			stateName(point.Complete),
+			point.Result,
 		)
 	}
 
@@ -237,7 +238,8 @@ func requireRecent(statuses []catalog.Status) error {
 }
 
 func writeStatus(output io.Writer, statuses []catalog.Status) error {
-	table := newTable(output, "STATE", "MACHINE", "HOST", "LAST BACKUP", "AGE", "COMPLETE", "INCOMPLETE", "SNAPSHOT")
+	table := newTable(output, "STATE", "MACHINE", "HOST", "LAST BACKUP", "AGE", "COMPLETE", "INCOMPLETE",
+		"SNAPSHOT", "LATEST POINT", "RESULT")
 
 	for _, status := range statuses {
 		last, age := noValue, noValue
@@ -245,8 +247,23 @@ func writeStatus(output io.Writer, statuses []catalog.Status) error {
 			last, age = formatTime(status.Last), status.Age().String()
 		}
 
-		table.row(string(status.State), status.Machine, cmp.Or(status.Host, noValue), last, age,
-			status.Complete, status.Incomplete, cmp.Or(status.Snapshot, noValue))
+		recorded := noValue
+		if !status.LatestTime.IsZero() {
+			recorded = formatTime(status.LatestTime)
+		}
+
+		table.row(
+			string(status.State),
+			status.Machine,
+			cmp.Or(status.Host, noValue),
+			last,
+			age,
+			status.Complete,
+			status.Incomplete,
+			cmp.Or(status.Snapshot, noValue),
+			recorded,
+			cmp.Or(status.LatestResult, noValue),
+		)
 	}
 
 	return table.flush()
