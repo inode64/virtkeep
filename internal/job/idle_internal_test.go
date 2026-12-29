@@ -235,7 +235,7 @@ func runAll(t *testing.T, machines Hypervisor, directory string, slots *Slots, n
 				t.Errorf("machine %s: %v", name, err)
 			}
 		})
-		time.Sleep(time.Second)
+		synctest.Sleep(time.Second)
 	}
 
 	wait.Wait()

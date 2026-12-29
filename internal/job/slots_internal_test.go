@@ -45,8 +45,6 @@ func TestSlots(t *testing.T) {
 
 		for index := range hours {
 			wait.Go(func() {
-				time.Sleep(time.Duration(index) * time.Second)
-
 				ended, err := occupy(t.Context(), slots, index < fullOnes)
 				if err != nil {
 					t.Error(err)
@@ -54,6 +52,7 @@ func TestSlots(t *testing.T) {
 
 				hours[index] = int(ended.Sub(started).Hours())
 			})
+			synctest.Sleep(time.Second)
 		}
 
 		wait.Wait()
