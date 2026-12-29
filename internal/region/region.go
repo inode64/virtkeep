@@ -15,7 +15,6 @@ const (
 	Root string = "disks"
 
 	perDirectory uint64 = 1024
-	pathParts    int    = 4
 )
 
 // ErrPath reports a repository path that does not name a region.
@@ -83,20 +82,20 @@ func Path(disk string, index uint64) string {
 
 // ParsePath returns the disk and the index named by a path that Path produced.
 func ParsePath(name string) (string, uint64, error) {
-	parts := strings.Split(strings.TrimPrefix(name, "/"), "/")
-	if len(parts) != pathParts || parts[0] != Root {
-		return "", 0, fmt.Errorf("%w: %q", ErrPath, name)
-	}
+	relative := strings.TrimPrefix(name, "/")
+	root, rest, _ := strings.Cut(relative, "/")
+	disk, suffix, _ := strings.Cut(rest, "/")
 
-	index, err := strconv.ParseUint(parts[pathParts-1], 10, 64)
-	if err != nil {
+	_, number, found := strings.CutLast(suffix, "/")
+	if root != Root || !found {
 		return "", 0, fmt.Errorf("%w: %q", ErrPath, name)
 	}
 
 	// Only the canonical spelling is accepted, so two files can never describe the same region.
-	if Path(parts[1], index) != strings.Join(parts, "/") {
+	index, err := strconv.ParseUint(number, 10, 64)
+	if err != nil || Path(disk, index) != relative {
 		return "", 0, fmt.Errorf("%w: %q", ErrPath, name)
 	}
 
-	return parts[1], index, nil
+	return disk, index, nil
 }

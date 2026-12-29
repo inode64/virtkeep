@@ -48,9 +48,12 @@ func TestPathRoundTrip(t *testing.T) {
 	t.Parallel()
 
 	for _, index := range []uint64{0, 1023, 1024, 262143, 123456789} {
-		disk, got, err := region.ParsePath("/" + region.Path("vda", index))
-		if err != nil || disk != "vda" || got != index {
-			t.Errorf("ParsePath(Path(%d)) = %q, %d, %v", index, disk, got, err)
+		name := region.Path("vda", index)
+		for _, path := range []string{name, "/" + name} {
+			disk, got, err := region.ParsePath(path)
+			if err != nil || disk != "vda" || got != index {
+				t.Errorf("ParsePath(%q) = %q, %d, %v", path, disk, got, err)
+			}
 		}
 	}
 }
@@ -61,6 +64,9 @@ func TestParsePathRejectsForeignNames(t *testing.T) {
 	names := []string{
 		"",
 		"meta/manifest.json",
+		"disks/vda/00000000",
+		"disks/vda/extra/00000/00000000",
+		"//disks/vda/00000/00000000",
 		"disks/vda/00000/1",
 		"disks/vda/00001/00000000",
 		"disks/../00000/00000000/00000000",
