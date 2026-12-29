@@ -198,7 +198,10 @@ de la VM. El destino debe ser nuevo. En `mount` y `browse` basta el nombre para 
 En `snapshots`, `-from` y `-to` incluyen ambos límites. Una fecha sin hora empieza a medianoche para
 `-from` y termina al final del día para `-to`. Con `-latest` se muestra el último punto de cada VM
 dentro del intervalo, aunque esté incompleto. Así se puede detectar un fallo reciente aunque aún
-se pueda restaurar una copia anterior.
+se pueda restaurar una copia anterior. Para ver solo las copias con resultado `ok` usa `-only-valid`.
+Para ver los fallos y los resultados desconocidos usa `-only-errors`. Son excluyentes y se aplican antes
+de `-latest`. Por ejemplo, `virtkeep snapshots -only-valid -latest web` muestra el último punto
+completo de esa VM según el catálogo.
 
 La columna `RESULT` de `snapshots` y el campo `result` de JSON y MCP describen cada punto del repositorio.
 `ok` indica que la VM y la ejecución están identificadas y el número de archivos coincide con el anunciado.
@@ -213,6 +216,36 @@ Se elige la última copia completa hasta ese momento, incluso si es de un día a
 abarca el día entero. Se usa la hora local del servidor, salvo que indiques una zona en formato RFC 3339.
 `yesterday` equivale al final de ayer, `12h` resta doce horas y `2d` o `1w` retroceden dos días o una semana
 a la misma hora local. Si no hay una copia completa que cumpla el límite, la operación falla.
+
+Si se descartan puntos más recientes de la VM dentro del plazo, se muestran sus ID, fechas y resultados
+junto al punto elegido. Con un ID explícito nunca se cambia de copia. Antes de montar o restaurar se
+comprueban el manifiesto, el listado de archivos y los tamaños de las regiones. Un error en esta
+comprobación detiene la operación, aunque el catálogo indique `ok`.
+
+**Rescate de una copia incompleta**. Sustituye `deadbeef` por el ID de la copia que quieres examinar.
+Puede ser un prefijo único de al menos ocho caracteres. Usa un directorio de montaje vacío.
+
+```sh
+virtkeep snapshots -only-errors web
+virtkeep inspect -allow-incomplete deadbeef
+virtkeep mount -allow-incomplete -raw deadbeef /mnt/consulta
+virtkeep unmount /mnt/consulta
+virtkeep restore -allow-incomplete -disk vda deadbeef /srv/rescate.raw
+```
+
+El diagnóstico indica cuántos archivos se esperaban, cuántos se guardaron y qué discos tienen regiones
+ausentes o de tamaño incorrecto. `RECOVERABLE=true` solo confirma la estructura del disco. Para leer
+archivos puedes omitir `-raw` o usar `browse`. El montaje es de solo lectura y puede fallar si el sistema
+de archivos necesita una región dañada. Las regiones perdidas devuelven un error de E/S.
+
+`-allow-incomplete` exige un ID, sin `-at` ni `-latest`. Solo se restauran discos explícitos con todas sus
+regiones válidas. Si falla uno de los elegidos, se rechaza la selección. No permite restaurar ni definir una
+VM completa. El rescate requiere un manifiesto legible que corresponda a la VM y ejecución de la copia.
+
+Para reservar tiempo para el rescate antes de consolidar, por ejemplo, configura
+`retention: {last: 7, keep_incomplete: 24h}`. El plazo se cuenta desde la fecha de cada copia parcial y
+requiere alguna cantidad positiva de copias completas. Por defecto, la próxima consolidación puede retirar
+las parciales. Revisa antes `virtkeep consolidate -dry-run`.
 
 Para usar `consolidate` añade una política de retención. Para `replicate` configura los
 [repositorios secundarios](RESTIC_DESIGN.md#8-replicación). En el principal, `consolidate` conserva también las
@@ -267,7 +300,9 @@ Usa `list_repositories` para conocer los nombres de los secundarios sin mostrar 
 En `list_snapshots`, `inspect_snapshot` y `get_status` puedes pasar `{"secondary":"usb"}` junto a los demás
 argumentos, como en `virtkeep snapshots -secondary usb`. Omite `secondary` para consultar el principal.
 En `list_snapshots`, `{"machines":["web"],"from":"1w","to":"yesterday","latest":true}` aplica los filtros
-del histórico antes de contar los resultados y limitar la respuesta.
+del histórico antes de contar los resultados y limitar la respuesta. Añade `"only_valid":true` o
+`"only_errors":true` para filtrar por resultado. Para diagnosticar una copia parcial usa
+`inspect_snapshot` con `{"snapshot":"deadbeef","allow_incomplete":true}`.
 
 `preview_backup` y `preview_consolidation` ejecutan las vistas previas de `backup` y `consolidate` con
 `-dry-run`. Aceptan una lista `machines`. La primera admite las políticas de copia, por ejemplo
@@ -318,6 +353,11 @@ virtkeep mcp -allow-write -recovery-root /srv/recuperacion
 | `restore` | `{"snapshot":"1a2b3c4d","disks":["vda"],"destination":"disco.raw"}` |
 | `restore` | `{"machine":"web","latest":true,"destination":"ultima"}` |
 | `restore` | `{"machine":"web","at":"yesterday","destination":"ayer"}` |
+| `mount` | `{"machine":"deadbeef","directory":"consulta","allow_incomplete":true,"raw":true}` |
+| `restore` | `{"snapshot":"deadbeef","destination":"rescate.raw","allow_incomplete":true,"disks":["vda"]}` |
+
+Las respuestas de recuperación incluyen `selected`, `skipped` y `warnings` junto a `output`. Para el rescate,
+`allow_incomplete` aplica las mismas restricciones que en la CLI.
 
 En `restore` elige `snapshot` o bien `machine` con `at` o `latest: true`. Para `mount` y `browse` puedes omitir
 ambos selectores. `at` admite los mismos valores que en la CLI.

@@ -8,6 +8,15 @@
 - El repositorio basta para restaurar o navegar: no se necesita el hipervisor original ni ningún estado local.
 - Nunca se modifica la VM original salvo petición explícita.
 
+### Selección y rescate
+
+El catálogo permite elegir entre puntos completos y avisar de los incompletos omitidos hasta la fecha
+indicada. La CLI y MCP comprueban después la identidad del manifiesto, la definición, el recuento y las
+rutas y tamaños de las regiones mediante el listado de Restic. Si falla el punto elegido se detienen.
+El [ADR 16](docs/adr/0016-rescate.md) limita el rescate a un ID explícito y a discos concretos en
+`restore`. En el montaje se devuelve `EIO` si falta o tiene tamaño incorrecto una región anunciada.
+Solo las regiones declaradas de ceros en el manifiesto se leen como ceros.
+
 ## 2. Restaurar un disco
 
 1. Localizar el snapshot y leer su manifiesto. Rechazar versiones desconocidas, listas de discos vacías y nombres

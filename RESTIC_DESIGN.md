@@ -126,10 +126,11 @@ Se elige con `region_size`, y cambiarlo obliga a un FULL. Las medidas están en 
 Después, cualquier máquina puede comprobar el recuento sin estado local. La etiqueta `files` debe coincidir con
 `summary.total_files_processed` de `restic snapshots --json`. El mínimo son dos ficheros, el manifiesto y la definición
 del dominio, incluso si todos los discos están vacíos. Antes de usarlo como padre, se comprueba además
-`restic ls --json` contra su manifiesto; es la misma lectura que da las fechas de las regiones. Al restaurar, se
-comprueba mientras se escribe.
+`restic ls --json` contra su manifiesto; es la misma lectura que da las fechas de las regiones. Antes de montar o
+restaurar se comprueba la estructura y al restaurar se vuelven a comprobar las regiones mientras se escriben.
 
-Un snapshot incompleto no se usa nunca como padre ni se ofrece para restaurar.
+Un snapshot incompleto queda fuera de la selección automática y nunca sirve de padre. Solo se admite
+para diagnóstico y rescate explícito por ID según el [ADR 16](docs/adr/0016-rescate.md).
 
 **Repositorio dañado.** `restic repair snapshots` quita de los snapshots lo que se ha perdido, pero les deja las etiquetas
 y el resumen: `status` los sigue contando como completos, y es `virtkeep verify` quien dice que les faltan datos. La
@@ -264,6 +265,10 @@ Reglas:
   siguiente será un FULL.
 - Solo se borra como incompleto el snapshot al que con seguridad le faltan ficheros. Si otro programa cambió sus
   etiquetas y no se puede saber, se conserva.
+- `keep_incomplete` reserva un plazo de rescate desde la fecha de la copia parcial. Por defecto vale `0s`.
+  Un plazo positivo requiere al menos una regla de cantidad positiva. Si falta la fecha se conserva la
+  parcial durante una política con plazo. Las parciales nunca consumen cupo de copias completas y las
+  caducadas van al principio de la lista de borrado.
 - Con VM en la configuración, solo se tocan esas, y solo si su última copia la hizo este hipervisor. Si no hay ninguna,
   por ejemplo porque el nombre del equipo es otro, es un fallo. Sin VM en la configuración, por ejemplo en una máquina de
   mantenimiento, se aplica a todas.
