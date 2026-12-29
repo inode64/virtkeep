@@ -71,13 +71,21 @@ func (choice selection) cutoff() (time.Time, error) {
 		return time.Time{}, fmt.Errorf("%w: -latest and -at cannot be combined", errUsage)
 	}
 
-	if choice.At == "" || choice.At == latest {
+	if choice.At == latest {
 		return time.Time{}, nil
 	}
 
-	moment, err := parseMoment(choice.At, time.Now(), true)
+	return timeOption("-at", choice.At, time.Now(), true)
+}
+
+func timeOption(option, text string, now time.Time, end bool) (time.Time, error) {
+	if text == "" {
+		return time.Time{}, nil
+	}
+
+	moment, err := parseMoment(text, now, end)
 	if err != nil {
-		return time.Time{}, fmt.Errorf("%w: -at: %w", errUsage, err)
+		return time.Time{}, fmt.Errorf("%w: %s: %w", errUsage, option, err)
 	}
 
 	return moment, nil

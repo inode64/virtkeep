@@ -111,33 +111,24 @@ func (s *settings) machines(ctx context.Context) ([]listedMachine, error) {
 }
 
 func (s *settings) snapshots(ctx context.Context, input snapshotsInput) ([]catalog.Point, error) {
-	var (
-		start, end time.Time
-		err        error
-	)
-
 	if input.OnlyValid && input.OnlyErrors {
 		return nil, fmt.Errorf("%w: -only-valid and -only-errors cannot be combined", errUsage)
 	}
 
 	now := time.Now()
 
-	if input.From != "" {
-		start, err = parseMoment(input.From, now, false)
-		if err != nil {
-			return nil, fmt.Errorf("%w: -from: %w", errUsage, err)
-		}
+	start, err := timeOption("-from", input.From, now, false)
+	if err != nil {
+		return nil, err
 	}
 
-	if input.To != "" {
-		end, err = parseMoment(input.To, now, true)
-		if err != nil {
-			return nil, fmt.Errorf("%w: -to: %w", errUsage, err)
-		}
+	end, err := timeOption("-to", input.To, now, true)
+	if err != nil {
+		return nil, err
+	}
 
-		if start.After(end) {
-			return nil, fmt.Errorf("%w: -from must not be later than -to", errUsage)
-		}
+	if input.To != "" && start.After(end) {
+		return nil, fmt.Errorf("%w: -from must not be later than -to", errUsage)
 	}
 
 	defer s.release()
