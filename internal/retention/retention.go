@@ -57,6 +57,16 @@ type rule struct {
 	count  int
 }
 
+func newRule(count int, period func(time.Time) string) rule {
+	var seen map[string]struct{}
+
+	if count != 0 {
+		seen = make(map[string]struct{})
+	}
+
+	return rule{period: period, seen: seen, count: count}
+}
+
 func (r *rule) keeps(moment time.Time) bool {
 	if r.count == 0 {
 		return false
@@ -97,10 +107,11 @@ func (p Policy) Excess(points []catalog.Point, now time.Time) []catalog.Point {
 		// Different snapshots can have the same timestamp.
 		complete++
 		keep := complete <= max(1, p.Last)
+		local := point.Time.In(now.Location())
 
 		for index := range rules {
 			// Every rule has to see it, also when another one already keeps it.
-			if rules[index].keeps(point.Time.In(now.Location())) {
+			if rules[index].keeps(local) {
 				keep = true
 			}
 		}
@@ -117,10 +128,10 @@ func (p Policy) rules() []rule {
 	}
 
 	return []rule{
-		{period: format("2006-01-02 15 -0700"), seen: make(map[string]struct{}), count: p.Hourly},
-		{period: format(time.DateOnly), seen: make(map[string]struct{}), count: p.Daily},
-		{period: week, seen: make(map[string]struct{}), count: p.Weekly},
-		{period: format("2006-01"), seen: make(map[string]struct{}), count: p.Monthly},
-		{period: format("2006"), seen: make(map[string]struct{}), count: p.Yearly},
+		newRule(p.Hourly, format("2006-01-02 15 -0700")),
+		newRule(p.Daily, format(time.DateOnly)),
+		newRule(p.Weekly, week),
+		newRule(p.Monthly, format("2006-01")),
+		newRule(p.Yearly, format("2006")),
 	}
 }
