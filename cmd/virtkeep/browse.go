@@ -63,7 +63,7 @@ func openMount(
 
 	point, err := values.recoveryPoint(ctx, before, selection.explicit())
 	if err != nil {
-		return fmt.Errorf("find the backup: %w", err)
+		return err
 	}
 
 	until := time.Now().Add(*limit)

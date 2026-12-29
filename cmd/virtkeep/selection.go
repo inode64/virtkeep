@@ -16,6 +16,8 @@ const (
 	yesterday = "yesterday"
 )
 
+var errReferenceID = errors.New("invalid snapshot ID in catalog")
+
 var errMoment = errors.New("expected a date such as 2026-01-31, 2026-01-31 18:30, yesterday, 12h, 2d or 1w")
 
 type selection struct {
@@ -118,40 +120,45 @@ func relativeMoment(text string, now time.Time) (time.Time, error) {
 	}
 }
 
+// Resolve every reference once, including explicit prefixes. Never pass a moving
+// Restic reference to the separate reads that make up a restoration.
 func (s *settings) recoveryPoint(ctx context.Context, before time.Time, machineOnly bool) (catalog.Point, error) {
+	reference := s.flags.Arg(0)
+
+	byID := s.flags.Name() == restoreCommandName && !machineOnly
+	if byID && !snapshotID(reference) {
+		return catalog.Point{}, fmt.Errorf("%w: %q is not the identifier of a snapshot", errUsage, reference)
+	}
+
 	points, err := s.points(ctx)
 	if err != nil {
 		return catalog.Point{}, err
 	}
 
-	if machineOnly {
-		return catalog.FindMachine(points, s.flags.Arg(0), before)
+	var point catalog.Point
+
+	switch {
+	case byID:
+		point, err = catalog.FindSnapshot(points, reference)
+	case machineOnly:
+		point, err = catalog.FindMachine(points, reference, before)
+	default:
+		point, err = catalog.Find(points, reference, before)
 	}
 
-	return catalog.Find(points, s.flags.Arg(0), before)
+	if err != nil {
+		return catalog.Point{}, fmt.Errorf("find the backup: %w", err)
+	}
+
+	if !snapshotID(point.Snapshot) {
+		return catalog.Point{}, errReferenceID
+	}
+
+	return point, nil
 }
 
-// Resolve once. Passing a moving Restic reference to each read could mix snapshots or machines.
-func (s *settings) restoreSnapshot(ctx context.Context, choice *selection) (string, error) {
-	snapshot := s.flags.Arg(0)
+func snapshotID(id string) bool {
+	const maxID = 64
 
-	if choice.explicit() {
-		before, err := choice.cutoff()
-		if err != nil {
-			return "", err
-		}
-
-		point, err := s.recoveryPoint(ctx, before, true)
-		if err != nil {
-			return "", fmt.Errorf("find the backup: %w", err)
-		}
-
-		snapshot = point.Snapshot
-	}
-
-	if snapshot == "" || strings.Trim(snapshot, "0123456789abcdef") != "" {
-		return "", fmt.Errorf("%w: %q is not the identifier of a snapshot", errUsage, snapshot)
-	}
-
-	return snapshot, nil
+	return len(id) >= catalog.MinIdentifier && len(id) <= maxID && strings.Trim(id, "0123456789abcdef") == ""
 }

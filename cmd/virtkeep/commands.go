@@ -277,11 +277,17 @@ func restoreCommand(ctx context.Context, arguments []string, stdout, stderr io.W
 		return fmt.Errorf("%w: -name and -define are for a whole machine", errUsage)
 	}
 
-	snapshot, err := values.restoreSnapshot(ctx, selection)
+	before, err := selection.cutoff()
 	if err != nil {
 		return err
 	}
 
+	point, err := values.recoveryPoint(ctx, before, selection.explicit())
+	if err != nil {
+		return err
+	}
+
+	snapshot := point.Snapshot
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
 
 	if len(*disks) != 0 {

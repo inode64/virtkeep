@@ -49,11 +49,12 @@ func TestRestoreSelection(t *testing.T) {
 	const (
 		latestFlag = "-latest"
 		atFlag     = "-at"
-		oldID      = "aaaaaaaa"
+		oldID      = "aaaaaaaa11111111"
 		nextID     = "bbbbbbbb"
 	)
 
-	list := strings.NewReplacer("s1", oldID, "s2", nextID).Replace(snapshotList)
+	list := strings.NewReplacer("s1", oldID, "s2", nextID, "s3", "cccccccc").Replace(snapshotList)
+	list = strings.Replace(list, "run=r3\",\"files=2", "run=r3\",\"files=3", 1)
 	file := configure(t, "{}")
 	program := fakeProgram(t, "echo '"+list+"'")
 
@@ -69,6 +70,8 @@ func TestRestoreSelection(t *testing.T) {
 		{oldID, "", []string{latestFlag}},
 		{webName, "", []string{atFlag, "2w", latestFlag}},
 		{oldID, oldID, nil},
+		{"cccccccc", "", nil},
+		{oldID[:8], oldID, nil},
 	} {
 		values := newSettings(restoreName, io.Discard)
 		choice := values.addSelection()
@@ -80,7 +83,14 @@ func TestRestoreSelection(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		got, err := values.restoreSnapshot(t.Context(), choice)
+		before, err := choice.cutoff()
+		got := ""
+
+		if err == nil {
+			point, pointErr := values.recoveryPoint(t.Context(), before, choice.explicit())
+			got, err = point.Snapshot, pointErr
+		}
+
 		if got != test.want || (err != nil) != (test.want == "") {
 			t.Errorf("%s %q = %q, %v", test.machine, test.flags, got, err)
 		}
