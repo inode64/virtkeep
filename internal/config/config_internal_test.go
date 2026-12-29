@@ -105,6 +105,24 @@ func TestDiskTargetNames(t *testing.T) {
 	}
 }
 
+func TestNullMachineSelection(t *testing.T) {
+	t.Parallel()
+
+	for _, data := range []string{
+		"machines: null",
+		"machines:\n  # - name: db\n",
+		"machines: [null]",
+		"machines: [{name: db}, null]",
+	} {
+		var got Config
+
+		err := got.decode([]byte(data))
+		if !errors.Is(err, errInvalid) {
+			t.Errorf("decoded %q with error %v, want errInvalid", data, err)
+		}
+	}
+}
+
 func TestDecodeRejects(t *testing.T) {
 	t.Parallel()
 

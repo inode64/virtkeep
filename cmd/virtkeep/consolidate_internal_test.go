@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"os"
 	"strings"
@@ -81,6 +82,30 @@ func testMaintenance(t *testing.T, cases map[string]maintenanceCase) {
 	}
 }
 
+func TestConsolidateRejectsNullSelectionBeforeRestic(t *testing.T) {
+	t.Parallel()
+
+	file := configure(t, keepOne+"\nmachines:\n  # - name: db\n")
+	program := fakeProgram(t, `: > "$0.called"`)
+
+	var stderr bytes.Buffer
+
+	code := run(
+		t.Context(),
+		[]string{config.Consolidate, configOption, file, resticOption, program},
+		io.Discard,
+		&stderr,
+	)
+	if code == 0 || !strings.Contains(stderr.String(), "machines") {
+		t.Errorf("code %d, error %s", code, &stderr)
+	}
+
+	_, err := os.Stat(program + ".called")
+	if !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("expected no calls to Restic, stat returned %v", err)
+	}
+}
+
 func TestConsolidate(t *testing.T) {
 	t.Parallel()
 
@@ -92,6 +117,10 @@ func TestConsolidate(t *testing.T) {
 		"already replicated": {
 			configuration: keepOne + "\nsecondaries: {daily: {repository: /copy}}", arguments: nil, code: 0,
 			calls: "unlock\n" + list + list + "forget s3 s1 s4\nprune\n", output: "pending=0",
+		},
+		"explicitly empty machine list": {
+			configuration: keepOne + "\nmachines: []", arguments: nil, code: 0,
+			calls: "unlock\n" + list + "forget s3 s1 s4\nprune\n", output: "s3",
 		},
 		"every machine": {
 			configuration: keepOne, arguments: nil, code: 0,

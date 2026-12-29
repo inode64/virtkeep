@@ -261,6 +261,9 @@ func requireMachineValues(data []byte) error {
 		Machines []map[string]any `yaml:"machines"`
 	}
 
+	// An omitted list intentionally selects all machines for maintenance. A null value must not.
+	written.Machines = []map[string]any{}
+
 	err := yaml.Load(data, &written)
 	if err != nil {
 		return fmt.Errorf("%w: %w", errInvalid, err)
@@ -270,7 +273,18 @@ func requireMachineValues(data []byte) error {
 		return fmt.Errorf("%w: rotation needs a mount and authorized repository IDs", errInvalid)
 	}
 
+	if written.Machines == nil {
+		return fmt.Errorf(
+			"%w: machines has no value: omit the key or write [] for all machines during maintenance",
+			errInvalid,
+		)
+	}
+
 	for _, machine := range written.Machines {
+		if machine == nil {
+			return fmt.Errorf("%w: machines contains a null entry", errInvalid)
+		}
+
 		if value, found := machine["staging"]; found && value == nil {
 			return fmt.Errorf("%w: machine %v: staging needs a value", errInvalid, machine["name"])
 		}
