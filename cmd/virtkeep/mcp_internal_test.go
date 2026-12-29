@@ -50,6 +50,7 @@ func connectAssistant(t *testing.T, configuration, script string, write bool) *m
 	tools := values.mcpServer()
 	if write {
 		values.addActions(tools)
+		values.addRecovery(tools, t.TempDir())
 	}
 
 	server, err := tools.Connect(t.Context(), far, nil)
@@ -316,7 +317,18 @@ func checkActionHints(t *testing.T, session *mcp.ClientSession) {
 
 	if !slices.Equal(
 		actions,
-		[]string{backupName, config.Consolidate, toolNotifyStatus, "replicate", toolTestNotifications, "verify"},
+		[]string{
+			backupName,
+			browseName,
+			config.Consolidate,
+			mountName,
+			toolNotifyStatus,
+			config.Replicate,
+			restoreCommandName,
+			toolTestNotifications,
+			unmountName,
+			config.Verify,
+		},
 	) {
 		t.Errorf("actions = %v", actions)
 	}

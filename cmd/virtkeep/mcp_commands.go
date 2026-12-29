@@ -98,7 +98,7 @@ func (s *settings) callCLI(ctx context.Context, name string, options []string, a
 		switch option.Name {
 		case resticProgram:
 		case "connect", "socket", "tpm-directory":
-			if name != backupName && name != doctorName && name != "restore" {
+			if name != backupName && name != doctorName && name != restoreCommandName {
 				return
 			}
 		default:

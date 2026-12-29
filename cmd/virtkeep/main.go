@@ -19,8 +19,11 @@ const (
 	exitFailure = 1
 	exitUsage   = 2
 
-	backupName = "backup"
-	doctorName = "doctor"
+	browseName         = "browse"
+	unmountName        = "unmount"
+	restoreCommandName = "restore"
+	backupName         = "backup"
+	doctorName         = "doctor"
 
 	usage = `Usage: virtkeep COMMAND [OPTIONS]
 
@@ -109,18 +112,18 @@ func dispatch(ctx context.Context, arguments []string, stdout, stderr io.Writer)
 
 	command, found := map[string]func(context.Context, []string, io.Writer, io.Writer) error{
 		backupName:         backupCommand,
-		"browse":           browseCommand,
+		browseName:         browseCommand,
 		mountName:          mountCommand,
 		mountWorker:        serveMount,
 		"mounts":           mountsCommand,
-		"unmount":          unmountCommand,
+		unmountName:        unmountCommand,
 		completionName:     completionCommand,
 		doctorName:         doctorCommand,
 		"list":             listCommand,
 		repositoriesName:   repositoriesCommand,
 		"inspect":          inspectCommand,
 		"mcp":              mcpCommand,
-		"restore":          restoreCommand,
+		restoreCommandName: restoreCommand,
 		"snapshots":        snapshotsCommand,
 		"status":           statusCommand,
 		config.Consolidate: consolidateCommand,

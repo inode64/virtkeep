@@ -231,7 +231,7 @@ varios UUID, elige uno por UUID. La navegación requiere las etiquetas `vm` y `r
 
 ### Asistentes de IA
 
-`virtkeep mcp` atiende consultas de solo lectura por defecto. Ejemplo para Claude Code
+`virtkeep mcp` atiende consultas de solo lectura por defecto. Puedes conectarlo a Claude Code con esta orden.
 
 ```sh
 claude mcp add virtkeep -- ssh root@hipervisor virtkeep mcp
@@ -259,6 +259,10 @@ el programa de Restic y la conexión a libvirt bajo control del administrador.
 | `replicate` | `replicate` a los secundarios configurados |
 | `verify` | `verify` con `snapshot`, `all`, `read` y `restore` opcionales |
 | `consolidate` | `consolidate`, con `prune` activado por defecto |
+| `mount` | `mount` en segundo plano, responde cuando el montaje está listo |
+| `browse` | `browse` hasta cancelar la petición, desmontar o alcanzar el límite |
+| `unmount` | `unmount` para cerrar una sesión por su directorio |
+| `restore` | `restore` de la VM o los discos, con `format`, `name` y `define` opcionales |
 | `notify_status` | `status -notify` |
 | `test_notifications` | `doctor -notify` |
 
@@ -266,6 +270,30 @@ Consulta antes `preview_consolidation` con la selección deseada. Para borrar, l
 con la misma selección y `"confirm": true`. La política se evalúa de nuevo en el momento de la operación.
 Por ejemplo, `{"machines":["web"],"confirm":true,"prune":false}` aplica la retención de `web` y deja
 la liberación de espacio para más adelante. Al omitir `machines` se usa la selección predeterminada de la CLI.
+
+#### Recuperación por MCP
+
+Elige un directorio existente del usuario del servidor, sin permiso de escritura para el grupo ni para otros.
+Por defecto se usa `recovery` dentro de `backup.directory`. Para elegir otro al arrancar el servidor, usa
+`-recovery-root`. Por ejemplo, para un servidor local iniciado como root puedes preparar el destino así.
+
+```sh
+install -d -m 700 /srv/recuperacion
+virtkeep mcp -allow-write -recovery-root /srv/recuperacion
+```
+
+| Herramienta | Argumentos de ejemplo |
+| --- | --- |
+| `mount` | `{"machine":"web","directory":"consulta","limit":"1h","file_systems":["/dev/sda2"]}` |
+| `list_mounts` | `{}` |
+| `unmount` | `{"directory":"consulta"}` |
+| `restore` | `{"snapshot":"1a2b3c4d","disks":["vda"],"destination":"disco.raw"}` |
+
+`mount` y `browse` aceptan también el ID del snapshot en `machine`, una fecha en `at` y `raw: true` para ver
+las imágenes. La sesión de `mount` continúa al terminar la petición. Usa `unmount` para liberar el repositorio.
+La consulta `list_mounts` incluye las sesiones locales del usuario. MCP solo puede montar, desmontar o
+restaurar directamente bajo el directorio elegido. Los nombres de destino deben tener un único componente.
+Los montajes se abren en solo lectura y las restauraciones nunca sobrescriben archivos.
 
 ### Repositorio
 

@@ -47,7 +47,7 @@ func mountsCommand(ctx context.Context, arguments []string, stdout, stderr io.Wr
 }
 
 func unmountCommand(ctx context.Context, arguments []string, _, stderr io.Writer) error {
-	flags := flag.NewFlagSet("unmount", flag.ContinueOnError)
+	flags := flag.NewFlagSet(unmountName, flag.ContinueOnError)
 	flags.SetOutput(stderr)
 
 	err := flags.Parse(arguments)

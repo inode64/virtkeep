@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"io"
+	"path/filepath"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -32,14 +33,31 @@ func mcpCommand(ctx context.Context, arguments []string, _, stderr io.Writer) er
 	values.addLibvirt()
 	allowWrite := values.flags.Bool("allow-write", false, "allow backups, maintenance, recovery and notifications")
 
+	var root string
+
+	values.flags.Func(
+		"recovery-root",
+		"trusted `directory` for MCP mounts and restores (default backup.directory/recovery)",
+		nonEmpty(&root),
+	)
+
 	err := values.parseExactly(0, arguments)
 	if err != nil {
 		return err
 	}
 
+	if root == "" {
+		root = filepath.Join(values.Backup.Directory, "recovery")
+	}
+
+	if !filepath.IsAbs(root) {
+		return fmt.Errorf("%w: -recovery-root must be absolute", errUsage)
+	}
+
 	server := values.mcpServer()
 	if *allowWrite {
 		values.addActions(server)
+		values.addRecovery(server, filepath.Clean(root))
 	}
 
 	err = server.Run(ctx, &mcp.StdioTransport{})

@@ -20,7 +20,7 @@ const browseArguments = 2
 var errMoment = errors.New("the date must be like 2026-01-31, 2026-01-31 18:30 or 2026-01-31 18:30:05")
 
 func browseCommand(ctx context.Context, arguments []string, stdout, stderr io.Writer) error {
-	return openMount(ctx, "browse", arguments, stdout, stderr, nil)
+	return openMount(ctx, browseName, arguments, stdout, stderr, nil)
 }
 
 func openMount(

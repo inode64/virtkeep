@@ -252,7 +252,7 @@ func (s *settings) connect() (*hypervisor.Client, error) {
 }
 
 func restoreCommand(ctx context.Context, arguments []string, stdout, stderr io.Writer) error {
-	values := newSettings("restore", stderr)
+	values := newSettings(restoreCommandName, stderr)
 	values.addSecondary()
 	values.addLibvirt()
 	format := values.flags.String("format", "",
