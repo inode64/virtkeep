@@ -11,6 +11,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -225,6 +226,16 @@ func (l *lab) command(name string, arguments ...string) string {
 	}
 
 	return string(output)
+}
+
+func (l *lab) commandList[Item any](name string, arguments ...string) []Item {
+	l.t.Helper()
+
+	var result []Item
+
+	check(l.t, json.Unmarshal([]byte(l.command(name, arguments...)), &result))
+
+	return result
 }
 
 // write fills blocks of a disk as the guest would, and updates the expected content.

@@ -79,9 +79,7 @@ func TestMachineList(t *testing.T) {
 	machine.define(diskless, "")
 	path := machine.listMachines(machine.name)
 
-	var listed []listedMachine
-
-	check(t, json.Unmarshal([]byte(machine.command(binary, "list", "-config", path, "-json")), &listed))
+	listed := machine.commandList[listedMachine](binary, "list", configFlag, path, "-json")
 
 	// As root the daemon has the machines of the other tests too.
 	listed = slices.DeleteFunc(listed, func(entry listedMachine) bool {
@@ -151,11 +149,7 @@ func TestBackupStatus(t *testing.T) {
 		t.Errorf("status = %+v", statuses)
 	}
 
-	var points []catalog.Point
-
-	check(t, json.Unmarshal([]byte(
-		machine.command(binary, "snapshots", "-config", path, "-json", machine.name),
-	), &points))
+	points := machine.commandList[catalog.Point](binary, "snapshots", configFlag, path, "-json", machine.name)
 
 	if len(points) != 2 || points[0].Snapshot != first[1] || !points[0].Full || points[1].Full ||
 		points[0].Machine != machine.name {

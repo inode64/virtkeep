@@ -93,14 +93,7 @@ func (h *observingHypervisor) BeginBackup(
 func TestRealGuest(t *testing.T) {
 	t.Parallel()
 
-	image := os.Getenv("VIRTKEEP_GUEST_IMAGE")
-	if image == "" {
-		t.Skip("VIRTKEEP_GUEST_IMAGE is not set")
-	}
-
-	machine := newLabWith(t, guest(image, writerScript, ""))
-
-	machine.waitConsole(`guest: stored 5\b`)
+	machine := startGuest(t, writerScript, "")
 
 	backup := machine.backup()
 	observer := &observingHypervisor{Hypervisor: machine.client, stored: machine.stored, before: 0, after: 0}
@@ -147,12 +140,24 @@ func TestRealGuest(t *testing.T) {
 	}
 }
 
-// guest describes a machine with a Linux system that runs the script.
-func guest(image, script, devices string) parts {
-	return parts{
+// startGuest waits for the first writes before a test takes a backup.
+func startGuest(t *testing.T, script, devices string, programs ...string) *lab {
+	t.Helper()
+
+	image := os.Getenv("VIRTKEEP_GUEST_IMAGE")
+	if image == "" {
+		t.Skip("VIRTKEEP_GUEST_IMAGE is not set")
+	}
+
+	requirePrograms(t, programs...)
+
+	machine := newLabWith(t, parts{
 		attributes: " firmware='efi'", image: image, script: script, memory: 512, devices: guestDevices + devices,
 		system: "<firmware><feature enabled='no' name='secure-boot'/></firmware>",
-	}
+	})
+	machine.waitConsole(`guest: stored 5\b`)
+
+	return machine
 }
 
 // seed prepares the disk where cloud-init finds the script. Each call describes a new instance, so that the script runs

@@ -5,7 +5,6 @@ package integration_test
 import (
 	"bytes"
 	"encoding/binary"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -69,14 +68,7 @@ END
 func TestFrozenGuest(t *testing.T) {
 	t.Parallel()
 
-	image := os.Getenv("VIRTKEEP_GUEST_IMAGE")
-	if image == "" {
-		t.Skip("VIRTKEEP_GUEST_IMAGE is not set")
-	}
-
-	machine := newLabWith(t, guest(image, agentScript+writerScript, agentDevice))
-
-	machine.waitConsole(`guest: stored 5\b`)
+	machine := startGuest(t, agentScript+writerScript, agentDevice)
 
 	backup, request := machine.backup(), machine.request()
 	request.Freeze = job.FreezeRequire

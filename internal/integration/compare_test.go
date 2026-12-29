@@ -4,7 +4,6 @@ package integration_test
 
 import (
 	"bytes"
-	"encoding/json/v2"
 	"errors"
 	"os"
 	"strconv"
@@ -103,13 +102,13 @@ func TestComparisonOfEmptyRegion(t *testing.T) {
 func (l *lab) overwrite(disk string, offset int64, data []byte) {
 	l.t.Helper()
 
-	var extents []struct {
+	type mapping struct {
 		Offset *int64 `json:"offset"`
 		Start  int64  `json:"start"`
 		Length int64  `json:"length"`
 	}
 
-	check(l.t, json.Unmarshal([]byte(l.command("qemu-img", "map", "--output=json", l.image(disk))), &extents))
+	extents := l.commandList[mapping]("qemu-img", "map", "--output=json", l.image(disk))
 
 	for _, extent := range extents {
 		if extent.Offset == nil || offset < extent.Start || offset >= extent.Start+extent.Length {

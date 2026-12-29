@@ -261,15 +261,7 @@ func TestBrowseOnLink(t *testing.T) {
 func TestBrowseGuest(t *testing.T) {
 	t.Parallel()
 
-	image := os.Getenv("VIRTKEEP_GUEST_IMAGE")
-	if image == "" {
-		t.Skip("VIRTKEEP_GUEST_IMAGE is not set")
-	}
-
-	requirePrograms(t, "guestmount")
-
-	machine := newLabWith(t, guest(image, writerScript, ""))
-	machine.waitConsole(`guest: stored 5\b`)
+	machine := startGuest(t, writerScript, "", "guestmount")
 	machine.run(machine.backup())
 
 	opened := machine.browse(machine.name)
