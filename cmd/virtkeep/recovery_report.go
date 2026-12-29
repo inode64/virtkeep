@@ -16,9 +16,9 @@ type recoveryOutput struct {
 }
 
 type recoveryReport struct {
-	Selected catalog.Point   `json:"selected"`
 	Skipped  []catalog.Point `json:"skipped"`
 	Warnings []string        `json:"warnings"`
+	Selected catalog.Point   `json:"selected"`
 }
 
 func (report recoveryReport) send(output io.Writer) error {

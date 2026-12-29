@@ -19,9 +19,9 @@ const (
 )
 
 type mountResult struct {
-	Report  recoveryReport `json:"report"`
 	Failure string         `json:"failure,omitempty"`
 	Session browse.Session `json:"session"`
+	Report  recoveryReport `json:"report"`
 }
 
 var errMount = errors.New("mount failed")

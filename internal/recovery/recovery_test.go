@@ -429,3 +429,29 @@ func TestExplicitTPMSource(t *testing.T) {
 		}
 	}
 }
+
+func TestDiagnose(t *testing.T) {
+	t.Parallel()
+	source := repository(t, nil)
+	source.files = []restic.File{
+		{Path: "/" + manifest.DomainPath, Size: 1, ModTime: time.Time{}},
+		{Path: "/" + region.Path("vda", 0), Size: 3, ModTime: time.Time{}},
+	}
+
+	report, err := recovery.Diagnose(t.Context(), source, "snapshot")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	disk := report.Disks["vda"]
+	if report.Problem == nil || disk.Missing != 1 || disk.Invalid != 1 || disk.Recoverable {
+		t.Errorf("wrong diagnosis: %+v, %v", disk, report.Problem)
+	}
+
+	source.files = append(source.files, source.files[1])
+
+	_, err = recovery.Diagnose(t.Context(), source, "snapshot")
+	if err == nil {
+		t.Error("accepted a duplicate region")
+	}
+}

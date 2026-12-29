@@ -96,6 +96,7 @@ type inspectInput struct {
 
 type snapshotsInput struct {
 	repositoryInput
+
 	From       string   `json:"from,omitempty"        jsonschema:"inclusive start, date or time, yesterday, 12h, 2d or 1w"`
 	To         string   `json:"to,omitempty"          jsonschema:"inclusive end, date or time, yesterday, 12h, 2d or 1w"`
 	Machines   []string `json:"machines,omitempty"    jsonschema:"names of the machines; all of them when it is empty"`
@@ -166,7 +167,7 @@ func (s *settings) addRepositoryQueries(server *mcp.Server) {
 				return nil, err
 			}
 
-			return query.inspect(ctx, input.Snapshot)
+			return query.inspect(ctx, input.Snapshot, false)
 		})
 
 	addQuery(server, toolStatus, "Tell for each machine when its last complete backup was made. The state is \"ok\", "+

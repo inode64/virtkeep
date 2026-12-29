@@ -70,20 +70,20 @@ func TestPoints(t *testing.T) {
 	want := []catalog.Point{
 		{
 			Time: at(1), Snapshot: "s1", Machine: "web", UUID: webID, Host: host, Run: "run-s1",
-			Full: true, Complete: true, Partial: false, Result: "ok",
+			Full: true, Complete: true, ExpectedFiles: 3, Partial: false, Result: "ok",
 		},
 		{
 			// Without a name it shows the UUID.
 			Time: at(2), Snapshot: "s2", Machine: databaseID, UUID: databaseID, Host: host, Run: "run-s2",
-			Full: true, Complete: true, Partial: false, Result: "ok",
+			Full: true, Complete: true, ExpectedFiles: 3, Partial: false, Result: "ok",
 		},
 		{
 			Time: at(3), Snapshot: "s3", Machine: renamed, UUID: webID, Host: host, Run: "run-s3",
-			Full: false, Complete: true, Partial: false, Result: "ok",
+			Full: false, Complete: true, ExpectedFiles: 3, Partial: false, Result: "ok",
 		},
 		{
 			Time: at(4), Snapshot: "s4", Machine: renamed, UUID: webID, Host: host, Run: "run-s4",
-			Full: false, Complete: false, Partial: true, Result: "failed",
+			Full: false, Complete: false, ExpectedFiles: 3, Partial: true, Result: "failed",
 		},
 	}
 	if !slices.Equal(points, want) {

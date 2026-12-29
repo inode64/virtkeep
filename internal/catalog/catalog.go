@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -44,7 +45,8 @@ type Point struct {
 	// Complete is false when the backup was interrupted. Such a point is useless.
 	Complete bool `json:"complete"`
 	// Partial is true when it is certain that files are missing, so the point can be deleted.
-	Partial bool `json:"-"`
+	Partial       bool `json:"-"`
+	ExpectedFiles int  `json:"-"`
 }
 
 const (
@@ -82,17 +84,23 @@ func Points(ctx context.Context, repository Repository) ([]Point, error) {
 			name = identifier
 		}
 
+		expected, err := strconv.Atoi(snapshot.Tag(restic.FilesTag))
+		if err != nil || expected < 0 {
+			expected = 0
+		}
+
 		point := Point{
-			Time:     snapshot.Time,
-			Snapshot: snapshot.ID,
-			Machine:  name,
-			UUID:     identifier,
-			Host:     snapshot.Host,
-			Run:      snapshot.Tag(RunTag),
-			Full:     isFull(snapshot),
-			Complete: snapshot.Complete(),
-			Partial:  snapshot.Partial(),
-			Result:   "unknown",
+			ExpectedFiles: expected,
+			Time:          snapshot.Time,
+			Snapshot:      snapshot.ID,
+			Machine:       name,
+			UUID:          identifier,
+			Host:          snapshot.Host,
+			Run:           snapshot.Tag(RunTag),
+			Full:          isFull(snapshot),
+			Complete:      snapshot.Complete(),
+			Partial:       snapshot.Partial(),
+			Result:        "unknown",
 		}
 
 		switch {
@@ -262,6 +270,16 @@ func findReference(points []Point, reference string, before time.Time, allowSnap
 
 // FindSnapshot requires a unique snapshot prefix, even if a machine has the same name.
 func FindSnapshot(points []Point, start string) (Point, error) {
+	point, err := LookupSnapshot(points, start)
+	if err == nil && !point.Complete {
+		return Point{}, fmt.Errorf("%w: %s", errIncomplete, start)
+	}
+
+	return point, err
+}
+
+// LookupSnapshot also resolves incomplete snapshots for explicit diagnostics and salvage.
+func LookupSnapshot(points []Point, start string) (Point, error) {
 	if len(start) < MinIdentifier {
 		return Point{}, fmt.Errorf("%w: %s", errNotFound, start)
 	}
@@ -280,14 +298,11 @@ func FindSnapshot(points []Point, start string) (Point, error) {
 		match = point
 	}
 
-	switch {
-	case !match.identified():
+	if !match.identified() {
 		return Point{}, fmt.Errorf("%w: %s", errNotFound, start)
-	case !match.Complete:
-		return Point{}, fmt.Errorf("%w: %s", errIncomplete, start)
-	default:
-		return match, nil
 	}
+
+	return match, nil
 }
 
 // State tells whether a machine has a recent backup.

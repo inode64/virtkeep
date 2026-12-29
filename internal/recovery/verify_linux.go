@@ -33,6 +33,32 @@ type Listing interface {
 func Inspect(
 	ctx context.Context, repository Listing, snapshotID string,
 ) ([]restic.File, manifest.Manifest, error) {
+	report, err := Diagnose(ctx, repository, snapshotID)
+	if err != nil || report.Problem != nil {
+		return nil, manifest.Manifest{}, errors.Join(err, report.Problem)
+	}
+
+	return report.Files, report.Manifest, nil
+}
+
+// Assessment separates damage that allows individual files to be salvaged from
+// invalid paths or an unreadable manifest, which must stop every recovery.
+type Assessment struct {
+	Problem  error
+	Disks    map[string]DiskHealth
+	Files    []restic.File
+	Manifest manifest.Manifest
+}
+
+// DiskHealth counts expected regions missing from the tree or stored at the wrong size.
+type DiskHealth struct {
+	Missing     uint64 `json:"missing_regions"`
+	Invalid     uint64 `json:"invalid_regions"`
+	Recoverable bool   `json:"recoverable"`
+}
+
+// Diagnose reads only the manifest and the file listing. An error is fatal even in salvage mode.
+func Diagnose(ctx context.Context, repository Listing, snapshotID string) (Assessment, error) {
 	var (
 		wait     sync.WaitGroup
 		files    []restic.File
@@ -49,23 +75,25 @@ func Inspect(
 		err = errors.Join(fmt.Errorf("list the files: %w", filesErr), err)
 	}
 
-	if err == nil {
-		err = check(description, files)
-	}
-
 	if err != nil {
-		return nil, manifest.Manifest{}, err
+		return Assessment{}, err
 	}
 
-	return files, description, nil
+	report := Assessment{Files: files, Manifest: description, Disks: make(map[string]DiskHealth), Problem: nil}
+
+	err = report.check()
+	if err != nil {
+		return Assessment{}, err
+	}
+
+	return report, nil
 }
 
-// check compares the files of a snapshot with its manifest, which says which regions it has and their sizes.
-func check(description manifest.Manifest, files []restic.File) error {
+func (report *Assessment) check() error {
 	stored := make(map[string][]restic.File)
 	definition := false
 
-	for _, file := range files {
+	for _, file := range report.Files {
 		path := strings.TrimPrefix(file.Path, "/")
 		if path == manifest.DomainPath && file.Size > 0 {
 			definition = true
@@ -83,8 +111,8 @@ func check(description manifest.Manifest, files []restic.File) error {
 		stored[name] = append(stored[name], file)
 	}
 
-	for _, disk := range description.Disks {
-		err := inspectDisk(disk, stored[disk.Name])
+	for _, disk := range report.Manifest.Disks {
+		err := report.inspectDisk(disk, stored[disk.Name])
 		if err != nil {
 			return err
 		}
@@ -97,25 +125,47 @@ func check(description manifest.Manifest, files []restic.File) error {
 	}
 
 	if !definition {
-		return fmt.Errorf("%w: missing or empty %s", errContent, manifest.DomainPath)
+		report.Problem = errors.Join(
+			report.Problem,
+			fmt.Errorf("%w: missing or empty %s", errContent, manifest.DomainPath),
+		)
 	}
 
 	return nil
 }
 
-func inspectDisk(disk manifest.Disk, files []restic.File) error {
+func (report *Assessment) inspectDisk(disk manifest.Disk, files []restic.File) error {
 	found := make(region.Set, len(files))
 
+	var health DiskHealth
+
 	for _, file := range files {
-		index, err := place(file.Path, file.Size, disk, found)
+		index, err := position(file.Path, disk, found)
 		if err != nil {
 			return err
+		}
+
+		if file.Size != disk.Layout().Length(index) {
+			if health.Invalid == 0 {
+				report.Problem = errors.Join(report.Problem, wrongSize(file.Path, file.Size))
+			}
+
+			health.Invalid++
 		}
 
 		found[index] = struct{}{}
 	}
 
-	return requireAll(disk, found)
+	err := requireAll(disk, found)
+	if err != nil {
+		report.Problem = errors.Join(report.Problem, err)
+		health.Missing = disk.Present() - uint64(len(found))
+	}
+
+	health.Recoverable = health.Missing == 0 && health.Invalid == 0
+	report.Disks[disk.Name] = health
+
+	return nil
 }
 
 // Trial restores a machine to a directory that only exists meanwhile, and returns how many bytes of disks it wrote. The

@@ -500,6 +500,23 @@ func requireAll(disk manifest.Disk, found region.Set) error {
 
 // place validates a file of the snapshot, because its name decides where it is written.
 func place(file string, size uint64, disk manifest.Disk, known region.Set) (uint64, error) {
+	index, err := position(file, disk, known)
+	if err != nil {
+		return 0, err
+	}
+
+	if size != disk.Layout().Length(index) {
+		return 0, wrongSize(file, size)
+	}
+
+	return index, nil
+}
+
+func wrongSize(file string, size uint64) error {
+	return fmt.Errorf("%w: %s has %d bytes", errContent, file, size)
+}
+
+func position(file string, disk manifest.Disk, known region.Set) (uint64, error) {
 	name, index, err := region.ParsePath(file)
 	if err != nil {
 		return 0, fmt.Errorf("%w: %w", errContent, err)
@@ -508,10 +525,6 @@ func place(file string, size uint64, disk manifest.Disk, known region.Set) (uint
 	layout := disk.Layout()
 	if name != disk.Name || index >= layout.Count() || disk.IsAbsent(index) || known.Has(index) {
 		return 0, fmt.Errorf("%w: unexpected file %s", errContent, file)
-	}
-
-	if size != layout.Length(index) {
-		return 0, fmt.Errorf("%w: %s has %d bytes", errContent, file, size)
 	}
 
 	return index, nil
