@@ -15,7 +15,7 @@ func TestCompletionOffersWhatTheHelpNames(t *testing.T) {
 		"secondaries: {usb: {repository: /usb}, offsite: {repository: /offsite}}\n")
 
 	for _, test := range []struct{ line, want string }{
-		{"re", "replicate restore"},
+		{"re", "replicate repositories restore"},
 		{"nothing ", ""},
 		{"version ", ""},
 		{"completion ", "bash"},

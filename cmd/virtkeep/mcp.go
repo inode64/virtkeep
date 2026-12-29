@@ -13,10 +13,11 @@ import (
 )
 
 const (
-	toolMachines  = "list_machines"
-	toolInspect   = "inspect_snapshot"
-	toolSnapshots = "list_snapshots"
-	toolStatus    = "get_status"
+	toolMachines     = "list_machines"
+	toolRepositories = "list_repositories"
+	toolInspect      = "inspect_snapshot"
+	toolSnapshots    = "list_snapshots"
+	toolStatus       = "get_status"
 
 	// A year of backups of a few machines does not fit in the context of an assistant.
 	defaultPoints = 50
@@ -42,11 +43,34 @@ func mcpCommand(ctx context.Context, arguments []string, _, stderr io.Writer) er
 
 type noInput struct{}
 
+type repositoryInput struct {
+	Secondary *string `json:"secondary,omitempty" jsonschema:"name from list_repositories; omit for the primary"`
+}
+
+// Each concurrent call must keep its own choice of repository.
+func (s *settings) querySettings(input repositoryInput) (*settings, error) {
+	query, configuration := *s, *s.Config
+	query.Config = &configuration
+
+	if input.Secondary != nil {
+		err := query.useSecondary(*input.Secondary)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	return &query, nil
+}
+
 type inspectInput struct {
+	repositoryInput
+
 	Snapshot string `json:"snapshot" jsonschema:"ID or unique prefix of a complete snapshot (at least eight characters)"`
 }
 
 type snapshotsInput struct {
+	repositoryInput
+
 	Machines []string `json:"machines,omitempty" jsonschema:"names of the machines; all of them when it is empty"`
 	Limit    int      `json:"limit,omitempty"    jsonschema:"how many of the newest backups to return (default 50)"`
 }
@@ -66,10 +90,26 @@ func (s *settings) mcpServer() *mcp.Server {
 			return map[string]any{"machines": machines}, err
 		})
 
+	s.addRepositoryQueries(server)
+
+	return server
+}
+
+func (s *settings) addRepositoryQueries(server *mcp.Server) {
+	addQuery(server, toolRepositories, "List the configured repositories and whether pending copies prevent deletion.",
+		func(_ context.Context, _ noInput) (any, error) {
+			return map[string]any{"repositories": s.repositories()}, nil
+		})
+
 	addQuery(server, toolSnapshots, "List the backups in the repository, the oldest first. Each one is independent of "+
 		"the others; \"full\" only tells how it was read. An incomplete one was interrupted and cannot be restored.",
 		func(ctx context.Context, input snapshotsInput) (any, error) {
-			points, err := s.points(ctx)
+			query, err := s.querySettings(input.repositoryInput)
+			if err != nil {
+				return nil, err
+			}
+
+			points, err := query.points(ctx)
 			points = catalog.Select(points, input.Machines...)
 			total := len(points)
 
@@ -83,18 +123,26 @@ func (s *settings) mcpServer() *mcp.Server {
 
 	addQuery(server, toolInspect, "Read the consistency, disks and omissions recorded in a complete snapshot.",
 		func(ctx context.Context, input inspectInput) (any, error) {
-			return s.inspect(ctx, input.Snapshot)
+			query, err := s.querySettings(input.repositoryInput)
+			if err != nil {
+				return nil, err
+			}
+
+			return query.inspect(ctx, input.Snapshot)
 		})
 
 	addQuery(server, toolStatus, "Tell for each machine when its last complete backup was made. The state is \"ok\", "+
 		"\"late\" when it is older than the configured limit or its date is in the future, or \"never\".",
-		func(ctx context.Context, _ noInput) (any, error) {
-			statuses, err := s.status(ctx, nil)
+		func(ctx context.Context, input repositoryInput) (any, error) {
+			query, err := s.querySettings(input)
+			if err != nil {
+				return nil, err
+			}
+
+			statuses, err := query.status(ctx, nil)
 
 			return map[string]any{"machines": statuses}, err
 		})
-
-	return server
 }
 
 // addQuery adds a tool that only reads. Its errors reach the assistant, as the ones of the commands reach the terminal.

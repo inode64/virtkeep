@@ -32,6 +32,7 @@ Commands:
   browse MACHINE DIRECTORY         show the files of the last backup of a machine, or of another one, until Ctrl+C
   restore SNAPSHOT DESTINATION     write a machine or some of its disks as new files
   list                             show the machines of this host and which disks can be backed up
+  repositories                     list the primary and secondary repositories without their addresses
   inspect SNAPSHOT                 show the consistency, disks and omissions of a backup
   snapshots [MACHINE...]           show the backups in the repository
   status                           show the last backup of each machine, and fail if one is late
@@ -109,6 +110,7 @@ func dispatch(ctx context.Context, arguments []string, stdout, stderr io.Writer)
 		completionName:     completionCommand,
 		doctorName:         doctorCommand,
 		"list":             listCommand,
+		repositoriesName:   repositoriesCommand,
 		"inspect":          inspectCommand,
 		"mcp":              mcpCommand,
 		"restore":          restoreCommand,

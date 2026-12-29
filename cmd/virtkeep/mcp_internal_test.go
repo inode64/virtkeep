@@ -22,9 +22,15 @@ const snapshotList = `[
 func assistant(t *testing.T, script string) *mcp.ClientSession {
 	t.Helper()
 
+	return configuredAssistant(t, "{}", script)
+}
+
+func configuredAssistant(t *testing.T, configuration, script string) *mcp.ClientSession {
+	t.Helper()
+
 	values := newSettings("mcp", io.Discard)
 
-	err := values.parse([]string{configOption, configure(t, "{}"), resticOption, fakeProgram(t, script)})
+	err := values.parse([]string{configOption, configure(t, configuration), resticOption, fakeProgram(t, script)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +110,7 @@ func TestAssistantQueries(t *testing.T) {
 		}
 	}
 
-	if !slices.Equal(names, []string{toolStatus, toolInspect, toolMachines, toolSnapshots}) {
+	if !slices.Equal(names, []string{toolStatus, toolInspect, toolMachines, toolRepositories, toolSnapshots}) {
 		t.Errorf("tools = %q", names)
 	}
 
@@ -144,4 +150,74 @@ func TestAssistantReceivesEmptyLists(t *testing.T) {
 	if failed || text != `{"snapshots":[],"total":0}` {
 		t.Errorf("answer = %s, error = %v", text, failed)
 	}
+}
+
+const repositoryConfiguration = `restic: {repository: /private/main}
+secondaries:
+  usb: {repository: /private/usb, protect_pending: false}
+  archive: {repository: /private/archive}
+`
+
+func TestRepositoryQueries(t *testing.T) {
+	t.Parallel()
+
+	session := configuredAssistant(t, repositoryConfiguration, `case "$RESTIC_REPOSITORY" in
+/private/usb) cat <<'END'
+`+snapshotList+`
+END
+;;
+/private/main) echo '[]' ;;
+*) exit 12 ;;
+esac`)
+
+	text, failed := ask(t, session, toolRepositories, nil)
+
+	const expected = `{"repositories":[{"role":"primary"},` +
+		`{"protect_pending":true,"name":"archive","role":"secondary"},` +
+		`{"protect_pending":false,"name":"usb","role":"secondary"}]}`
+
+	if failed || text != expected {
+		t.Errorf("repositories = %s", text)
+	}
+
+	for _, tool := range []string{toolStatus, toolSnapshots} {
+		text, failed = ask(t, session, tool, map[string]string{"secondary": "usb"})
+		if failed || !strings.Contains(text, webName) {
+			t.Errorf("%s on usb = %s", tool, text)
+		}
+
+		text, failed = ask(t, session, tool, nil)
+		if failed || strings.Contains(text, webName) {
+			t.Errorf("%s on primary = %s", tool, text)
+		}
+	}
+
+	for _, name := range []string{"", "missing"} {
+		text, failed = ask(t, session, toolInspect, map[string]string{"secondary": name, "snapshot": "12345678"})
+		if !failed || !strings.Contains(text, "no secondary") {
+			t.Errorf("inspect on %q = %s", name, text)
+		}
+	}
+}
+
+func TestRepositoriesCommand(t *testing.T) {
+	t.Parallel()
+
+	file := configure(t, repositoryConfiguration)
+	testRuns(t, []runCase{
+		{
+			name:      "names",
+			arguments: []string{repositoriesName, configOption, file},
+			stdout:    "archive",
+			stderr:    "",
+			code:      0,
+		},
+		{
+			name:      "json",
+			arguments: []string{repositoriesName, configOption, file, "-json"},
+			stdout:    `"protect_pending": false`,
+			stderr:    "",
+			code:      0,
+		},
+	})
 }

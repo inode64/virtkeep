@@ -38,6 +38,7 @@ virtkeep decide por VM si se puede continuar con un incremental o hace falta un 
 | `backup` | FULL o incremental, según corresponda |
 | `consolidate` | Aplicar la retención y liberar espacio, solo sobre el repositorio |
 | `list` | Ver las VM del hipervisor y qué discos se pueden copiar |
+| `repositories` | Identificar los repositorios y la protección de copias pendientes |
 | `snapshots`, `status` | Listar puntos y comprobar la antigüedad de las copias |
 | `inspect` | Consultar la consistencia obtenida, los discos, las regiones leídas y las omisiones de un punto |
 | `mcp` | Responder a las consultas de un asistente de IA |
@@ -107,7 +108,9 @@ nombres guardados en el repositorio ([ADR 8](docs/adr/0008-identidad-de-vm.md)).
 
 Servidor MCP de solo lectura por la entrada y salida estándar, con el SDK oficial. Las consultas `list_machines`,
 `list_snapshots`, `inspect_snapshot` y `get_status` corresponden a `list`, `snapshots`, `inspect` y `status`.
-Para consultar otro equipo se ejecuta por SSH. El servidor no abre puertos de red.
+`list_repositories` muestra los nombres de los secundarios que admiten las tres consultas sobre copias.
+Cada petición elige su repositorio sin cambiar el de las demás. Para consultar otro equipo se ejecuta por SSH.
+El servidor no abre puertos de red.
 
 ### Recuperación (`internal/recovery`)
 

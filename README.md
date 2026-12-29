@@ -144,6 +144,7 @@ virtkeep backup -dry-run  # anticipa FULL o incremental y explica el motivo para
 virtkeep backup         # copia todas las VM de la lista
 virtkeep backup web     # copia solo esa
 virtkeep list           # VM del hipervisor y qué discos se pueden copiar
+virtkeep repositories   # nombres de los secundarios y protección de copias pendientes
 virtkeep snapshots web  # copias que hay en el repositorio
 virtkeep inspect 1a2b3c4d  # consistencia obtenida, discos y omisiones de una copia
 virtkeep status         # última copia de cada VM; falla si alguna es más antigua que max_age
@@ -193,7 +194,7 @@ Usa `exclude_machines: [laboratorio]` para silenciar ese aviso. La selección de
 `inspect` acepta un ID o un prefijo único de al menos ocho caracteres y admite `-secondary`. La consulta MCP
 `inspect_snapshot` devuelve el mismo detalle. Los tamaños JSON se expresan en bytes.
 
-`list`, `snapshots`, `inspect` y `status` admiten `-json`.
+`list`, `repositories`, `snapshots`, `inspect` y `status` admiten `-json`.
 Solo necesitan libvirt `doctor`, `backup`, `list`, `restore -define` y
 la consulta `list_machines` de MCP. Las VM de la configuración son las del propio hipervisor:
 en otra máquina se usa un fichero sin `machines`, y `consolidate`, `replicate`, `verify` y `status` se aplican a todas
@@ -224,6 +225,10 @@ Claude Code:
 ```sh
 claude mcp add virtkeep -- ssh root@hipervisor virtkeep mcp
 ```
+
+Usa `list_repositories` para conocer los nombres de los secundarios sin mostrar direcciones ni credenciales.
+En `list_snapshots`, `inspect_snapshot` y `get_status` puedes pasar `{"secondary":"usb"}` junto a los demás
+argumentos, como en `virtkeep snapshots -secondary usb`. Omite `secondary` para consultar el principal.
 
 ### Repositorio
 

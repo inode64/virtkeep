@@ -227,11 +227,16 @@ func (s *settings) applyOverrides() error {
 		return nil
 	}
 
-	secondary, found := s.Secondary(s.secondary)
+	return s.useSecondary(s.secondary)
+}
+
+func (s *settings) useSecondary(name string) error {
+	secondary, found := s.Secondary(name)
 	if !found {
-		return fmt.Errorf("%w: the configuration has no secondary repository called %q", errUsage, s.secondary)
+		return fmt.Errorf("%w: the configuration has no secondary repository called %q", errUsage, name)
 	}
 
+	s.secondary = name
 	s.Restic = secondary
 
 	return nil
