@@ -156,8 +156,8 @@ func testBackup(checkpoints []string, repository Repository) (*Backup, *fakeHype
 	machine := &fakeHypervisor{Hypervisor: nil, checkpoints: checkpoints, capacity: testSize, mergeErr: nil}
 
 	return &Backup{
-		RepositoryID: "",
-		FreezeEvery:  0, CompareEvery: 0,
+		Retire: nil, RepositoryID: "",
+		FreezeEvery: 0, CompareEvery: 0,
 		Hypervisor: machine, Repository: repository, Logger: slog.New(slog.DiscardHandler),
 		Directory: "", Host: "", RegionSize: testRegion, ScratchReserve: 0,
 		Staging: StagingNever, StagingLimit: 0, Timeout: time.Hour, Slots: NewSlots(1, 1),

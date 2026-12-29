@@ -75,8 +75,10 @@ type Backup struct {
 	Slots   *Slots
 	Staging Staging
 	// Directory holds the lock, the socket, the scratch files and the mount point of each domain.
-	Directory  string
-	Host       string
+	Directory string
+	Host      string
+	// Retire lists disconnected repositories whose checkpoints can be merged after verification.
+	Retire     []string
 	RegionSize uint64
 	// StagingLimit is the largest amount of changes that are copied to the working directory with StagingAuto.
 	StagingLimit uint64
@@ -416,7 +418,7 @@ func (b *Backup) confirm(ctx context.Context, domain hypervisor.Domain, prior hi
 		remove = b.Hypervisor.DeleteCheckpoint
 	}
 
-	for _, checkpoint := range slices.Backward(prior.checkpoints) {
+	for _, checkpoint := range slices.Backward(slices.Concat(prior.retired, prior.checkpoints)) {
 		err := remove(ctx, domain, checkpoint)
 		if err != nil {
 			b.Logger.WarnContext(
@@ -431,6 +433,8 @@ func (b *Backup) confirm(ctx context.Context, domain hypervisor.Domain, prior hi
 			if prior.shared {
 				return
 			}
+		} else if slices.Contains(prior.retired, checkpoint) {
+			b.Logger.InfoContext(ctx, "retired a rotating repository checkpoint", "checkpoint", checkpoint)
 		}
 	}
 }

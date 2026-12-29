@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 
 	"github.com/inode64/virtkeep/internal/restic"
 )
@@ -12,6 +13,7 @@ type Rotation struct {
 	Medium restic.Medium `yaml:"-"`
 	Mount  string        `yaml:"mount"`
 	IDs    []string      `yaml:"ids"`
+	Retire []string      `yaml:"retire"`
 }
 
 func (r Restic) validateRotation() error {
@@ -36,7 +38,7 @@ func (r Restic) validateRotation() error {
 	}
 
 	seen := make(map[string]bool)
-	for _, id := range r.Rotation.IDs {
+	for _, id := range slices.Concat(r.Rotation.IDs, r.Rotation.Retire) {
 		if !restic.ValidID(id) || seen[id] {
 			return fmt.Errorf("%w: rotation requires distinct full lowercase repository IDs", errInvalid)
 		}

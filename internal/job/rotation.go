@@ -1,6 +1,7 @@
 package job
 
 import (
+	"slices"
 	"strings"
 	"uuid"
 
@@ -19,29 +20,35 @@ func (b *Backup) checkpointPrefix() string {
 
 // A missing snapshot in the mounted repository says nothing about a disconnected one.
 // Reserve the entire rotation prefix even when reverting to a configuration without rotation.
-func (b *Backup) candidates(all []string) []string {
-	prefix := b.checkpointPrefix()
+func (b *Backup) candidates(all []string) ([]string, []string) {
 	selected := make([]string, 0, len(all))
 
-	for _, name := range all {
-		run, found := strings.CutPrefix(name, prefix)
-		if !found {
-			continue
-		}
+	var retired []string
 
-		if b.RepositoryID == "" {
-			if !strings.HasPrefix(name, rotationPrefix) {
+	for _, name := range all {
+		suffix, rotating := strings.CutPrefix(name, rotationPrefix)
+		if !rotating {
+			if b.RepositoryID == "" && strings.HasPrefix(name, hypervisor.CheckpointPrefix) {
 				selected = append(selected, name)
 			}
 
 			continue
 		}
 
-		id, err := uuid.Parse(run)
-		if err == nil && id.String() == run {
+		owner, run, found := strings.Cut(suffix, "-")
+
+		identifier, err := uuid.Parse(run)
+		if !found || owner == "" || err != nil || identifier.String() != run {
+			continue
+		}
+
+		switch {
+		case owner == b.RepositoryID:
 			selected = append(selected, name)
+		case b.RepositoryID != "" && slices.Contains(b.Retire, owner):
+			retired = append(retired, name)
 		}
 	}
 
-	return selected
+	return selected, retired
 }

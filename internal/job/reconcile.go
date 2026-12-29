@@ -37,6 +37,7 @@ type history struct {
 	latest      time.Time
 	base        *parent
 	checkpoints []string
+	retired     []string
 	shared      bool
 }
 
@@ -112,7 +113,7 @@ func (b *Backup) findParent(ctx context.Context, domain hypervisor.Domain) (hist
 	}
 
 	// Check ancestry across all repositories before choosing the local candidates.
-	prior.checkpoints = b.candidates(all)
+	prior.checkpoints, prior.retired = b.candidates(all)
 	prior.shared = b.RepositoryID != "" || len(prior.checkpoints) != len(all)
 
 	now := time.Now()

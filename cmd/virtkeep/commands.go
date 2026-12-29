@@ -244,7 +244,13 @@ func (s *settings) newBackup(
 		staging = job.StagingNever
 	}
 
+	var retire []string
+	if rotation := s.Restic.Rotation; rotation != nil {
+		retire = rotation.Retire
+	}
+
 	return &job.Backup{
+		Retire:         retire,
 		RepositoryID:   s.repositoryID(),
 		Hypervisor:     client,
 		Repository:     repository,

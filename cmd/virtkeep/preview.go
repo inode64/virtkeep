@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"strings"
 
 	"github.com/inode64/virtkeep/internal/config"
 	"github.com/inode64/virtkeep/internal/job"
@@ -50,6 +51,10 @@ func (s *settings) previewMachine(ctx context.Context, machine config.Machine) (
 
 		if backup.RepositoryID != "" {
 			forecast.Reason += ", repository=" + backup.RepositoryID
+		}
+
+		if len(backup.Retire) != 0 {
+			forecast.Reason += ", retire if present after verification=" + strings.Join(backup.Retire, ",")
 		}
 
 		if off {

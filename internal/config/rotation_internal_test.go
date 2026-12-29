@@ -23,6 +23,8 @@ func TestRotation(t *testing.T) {
 		"restic: {rotation: null}",
 		"restic: {rotation: {}}",
 		strings.Replace(valid, identifier, "", 1),
+		strings.Replace(valid, "ids:", "retire: ["+identifier+"], ids:", 1),
+		strings.Replace(valid, "ids:", "retire: [short], ids:", 1),
 		strings.Replace(valid, identifier, "short", 1),
 		strings.Replace(valid, identifier, identifier+","+identifier, 1),
 		strings.Replace(valid, identifier, strings.ToUpper(identifier), 1),

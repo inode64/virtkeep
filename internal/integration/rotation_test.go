@@ -58,16 +58,16 @@ func newRotationLab(t *testing.T, media string) *rotationLab {
 	return rotation
 }
 
-func (l *rotationLab) configureRotation() {
+func (l *rotationLab) configureRotation(retire ...string) {
 	l.t.Helper()
 	data := fmt.Appendf(nil, `
 restic:
   repository: %s
-  rotation: {mount: /dev/shm, ids: [%s]}
+  rotation: {mount: /dev/shm, ids: [%s], retire: [%s]}
 backup: {directory: %s, region_size: 1MiB, scratch_reserve: 1MiB, freeze: never}
 machines: [{name: %s}]
 retention: {last: 1}
-`, l.slot, strings.Join(l.ids, ", "), filepath.Join(l.directory, "work"), l.name)
+`, l.slot, strings.Join(l.ids, ", "), strings.Join(retire, ", "), filepath.Join(l.directory, "work"), l.name)
 	check(l.t, os.WriteFile(l.file, data, 0o600))
 }
 
@@ -188,5 +188,50 @@ func TestUnavailableMedium(t *testing.T) {
 	machine.write("vda", block, block, 2)
 	machine.capture(kindIncremental)
 	machine.invoke(config.Verify)
+	machine.restoreLatest()
+}
+
+// B is between A and C. Removing it must preserve the changes that only A still needs.
+func TestRetireMedium(t *testing.T) {
+	t.Parallel()
+	machine := newRotationLab(t, "ABC")
+
+	for index, name := range []string{"A", "B", "C"} {
+		machine.connectMedium(name)
+		machine.write("vda", index*regionSize, block, byte(1+index))
+		machine.capture(kindFull)
+		machine.disconnect(name)
+	}
+
+	before := machine.checkpoints()
+	previous := machine.ids
+	machine.ids = []string{previous[0], previous[2]}
+	machine.configureRotation(previous[1])
+	machine.connectMedium("C")
+	checkPreview(t, machine.invoke(backupCommand, "-dry-run"), kindIncremental, previous[1])
+
+	if !slices.Equal(machine.checkpoints(), before) {
+		t.Fatal("preview retired a checkpoint")
+	}
+
+	machine.write("vdb", 0, block, 9)
+	machine.capture(kindIncremental)
+	machine.disconnect("C")
+
+	if remaining := machine.checkpoints(); len(remaining) != 2 ||
+		strings.Contains(strings.Join(remaining, " "), previous[1]) {
+		t.Fatalf("unexpected checkpoints after retirement: %v", remaining)
+	}
+
+	machine.connectMedium("A")
+	machine.capture(kindIncremental)
+	machine.restoreLatest()
+	machine.disconnect("A")
+
+	machine.ids = previous
+	machine.configureRotation()
+	machine.connectMedium("B")
+	checkPreview(t, machine.invoke(backupCommand, "-dry-run"), kindFull)
+	machine.capture(kindFull)
 	machine.restoreLatest()
 }
