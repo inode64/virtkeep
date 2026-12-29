@@ -246,7 +246,7 @@ func (c *Config) decode(data []byte) error {
 		return fmt.Errorf("%w: %w", errInvalid, err)
 	}
 
-	err = requireMachineValues(data)
+	err = requireValues(data)
 	if err != nil {
 		return err
 	}
@@ -264,10 +264,11 @@ func (c *Config) decode(data []byte) error {
 }
 
 // A key followed only by comments decodes like an absent key. That could delete wanted backups or copy extra disks.
-func requireMachineValues(data []byte) error {
+func requireValues(data []byte) error {
 	var written struct {
-		Restic   map[string]any   `yaml:"restic"`
-		Machines []map[string]any `yaml:"machines"`
+		Restic    map[string]any   `yaml:"restic"`
+		Retention map[string]any   `yaml:"retention"`
+		Machines  []map[string]any `yaml:"machines"`
 	}
 
 	// An omitted list intentionally selects all machines for maintenance. A null value must not.
@@ -282,6 +283,11 @@ func requireMachineValues(data []byte) error {
 		return fmt.Errorf("%w: rotation needs a mount and authorized repository IDs", errInvalid)
 	}
 
+	err = requireRetentionValues(written.Retention)
+	if err != nil {
+		return err
+	}
+
 	if written.Machines == nil {
 		return fmt.Errorf(
 			"%w: machines has no value: omit the key or write [] for all machines during maintenance",
@@ -290,22 +296,53 @@ func requireMachineValues(data []byte) error {
 	}
 
 	for _, machine := range written.Machines {
-		if machine == nil {
-			return fmt.Errorf("%w: machines contains a null entry", errInvalid)
-		}
-
-		if value, found := machine["staging"]; found && value == nil {
-			return fmt.Errorf("%w: machine %v: staging needs a value", errInvalid, machine["name"])
-		}
-
-		err = checkDiskLists(machine)
+		err = requireMachineValues(machine)
 		if err != nil {
 			return err
 		}
+	}
 
-		if value, found := machine["retention"]; found && value == nil {
-			return fmt.Errorf("%w: the retention of the machine %v has no value: write {} to keep every backup, or "+
-				"delete it to use the general one", errInvalid, machine["name"])
+	return nil
+}
+
+func requireMachineValues(machine map[string]any) error {
+	if machine == nil {
+		return fmt.Errorf("%w: machines contains a null entry", errInvalid)
+	}
+
+	if value, found := machine["staging"]; found && value == nil {
+		return fmt.Errorf("%w: machine %v: staging needs a value", errInvalid, machine["name"])
+	}
+
+	err := checkDiskLists(machine)
+	if err != nil {
+		return err
+	}
+
+	value, found := machine["retention"]
+	if !found {
+		return nil
+	}
+
+	policy, ok := value.(map[string]any)
+	if !ok {
+		return fmt.Errorf("%w: the retention of the machine %v has no value: write {} to keep every backup, or "+
+			"delete it to use the general one", errInvalid, machine["name"])
+	}
+
+	err = requireRetentionValues(policy)
+	if err != nil {
+		return fmt.Errorf("machine %v: %w", machine["name"], err)
+	}
+
+	return nil
+}
+
+// A null count or salvage window decodes as zero and could silently disable protection.
+func requireRetentionValues(policy map[string]any) error {
+	for key, value := range policy {
+		if value == nil {
+			return fmt.Errorf("%w: retention.%s needs a value", errInvalid, key)
 		}
 	}
 

@@ -85,7 +85,23 @@ func testMaintenance(t *testing.T, cases map[string]maintenanceCase) {
 func TestConsolidateRejectsNullSelectionBeforeRestic(t *testing.T) {
 	t.Parallel()
 
-	file := configure(t, keepOne+"\nmachines:\n  # - name: db\n")
+	for key, data := range map[string]string{
+		"machines":        keepOne + "\nmachines:\n  # - name: db\n",
+		"daily":           "retention: {last: 1, daily: null}",
+		"keep_incomplete": "machines: [{name: web, retention: {last: 1, keep_incomplete: null}}]",
+	} {
+		t.Run(key, func(t *testing.T) {
+			t.Parallel()
+
+			checkRejectedBeforeRestic(t, data, key)
+		})
+	}
+}
+
+func checkRejectedBeforeRestic(t *testing.T, data, key string) {
+	t.Helper()
+
+	file := configure(t, data)
 	program := fakeProgram(t, `: > "$0.called"`)
 
 	var stderr bytes.Buffer
@@ -96,7 +112,7 @@ func TestConsolidateRejectsNullSelectionBeforeRestic(t *testing.T) {
 		io.Discard,
 		&stderr,
 	)
-	if code == 0 || !strings.Contains(stderr.String(), "machines") {
+	if code == 0 || !strings.Contains(stderr.String(), key) {
 		t.Errorf("code %d, error %s", code, &stderr)
 	}
 

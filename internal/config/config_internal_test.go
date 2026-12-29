@@ -123,6 +123,26 @@ func TestNullMachineSelection(t *testing.T) {
 	}
 }
 
+func TestRetentionValues(t *testing.T) {
+	t.Parallel()
+
+	for data, want := range map[string]error{
+		"retention: {last: 1, daily: null}":                                     errInvalid,
+		"retention:\n  last: 1\n  keep_incomplete: # 24h\n":                     errInvalid,
+		"machines: [{name: web, retention: {daily: 2, weekly: ~}}]":             errInvalid,
+		"machines: [{name: web, retention: {daily: 2, keep_incomplete: null}}]": errInvalid,
+		"retention: {last: 1, daily: 0, keep_incomplete: 0s}":                   nil,
+		"machines: [{name: web, retention: {}}]":                                nil,
+	} {
+		var got Config
+
+		err := got.decode([]byte(data))
+		if !errors.Is(err, want) {
+			t.Errorf("decoded %q with error %v, want %v", data, err, want)
+		}
+	}
+}
+
 func TestDecodeRejects(t *testing.T) {
 	t.Parallel()
 
