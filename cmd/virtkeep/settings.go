@@ -39,8 +39,11 @@ const lockLimit = 30 * time.Minute
 // resticProgram is also the name of the option that replaces it.
 const resticProgram = "restic"
 
-// regionSizeOption also replaces the size that a machine has of its own.
-const regionSizeOption = "region-size"
+// These options also replace the policies of individual machines.
+const (
+	regionSizeOption = "region-size"
+	stagingOption    = "staging"
+)
 
 var errEmptyOption = errors.New("the value cannot be empty")
 
@@ -156,7 +159,7 @@ func (s *settings) addBackup() {
 		"freeze the guest at the instant of the backup: never, `try` or require, if the machine does not say it")
 	s.flags.TextVar(&s.Backup.PoweredOff, "powered-off", s.Backup.PoweredOff,
 		"what to do with a machine that is off: `fail`, or start it in pause during its backup")
-	s.flags.TextVar(&s.Backup.Staging, "staging", s.Backup.Staging,
+	s.flags.TextVar(&s.Backup.Staging, stagingOption, s.Backup.Staging,
 		"copy the changes to the working directory before storing them: never, `auto` or always")
 	s.flags.TextVar(&s.Backup.StagingLimit, "staging-limit", s.Backup.StagingLimit,
 		"with auto, do not copy more than this `size`")
@@ -203,20 +206,20 @@ func (s *settings) parse(arguments []string) error {
 
 func (s *settings) applyOverrides() error {
 	s.flags.Visit(func(option *flag.Flag) {
-		if option.Name == regionSizeOption {
+		switch option.Name {
+		case regionSizeOption:
 			for index := range s.Machines {
 				s.Machines[index].RegionSize = nil
 			}
-		}
-
-		if option.Name != resticProgram {
-			return
-		}
-
-		// The command line wins over the commands that the file sets for each one.
-		for name, secondary := range s.Secondaries {
-			secondary.Command = ""
-			s.Secondaries[name] = secondary
+		case stagingOption:
+			for index := range s.Machines {
+				s.Machines[index].Staging = ""
+			}
+		case resticProgram:
+			for name, secondary := range s.Secondaries {
+				secondary.Command = ""
+				s.Secondaries[name] = secondary
+			}
 		}
 	})
 

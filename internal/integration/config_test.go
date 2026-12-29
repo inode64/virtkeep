@@ -14,7 +14,10 @@ import (
 	"github.com/inode64/virtkeep/internal/restic"
 )
 
-const configFlag = "-config"
+const (
+	configFlag    = "-config"
+	backupCommand = "backup"
+)
 
 // configuredLab runs the program with a file that selects another repository than the environment.
 type configuredLab struct {
@@ -59,7 +62,7 @@ machines:
 func (l *configuredLab) backUp(kind string) string {
 	l.t.Helper()
 
-	output, err := l.process(l.binary, "backup", configFlag, l.file).Output()
+	output, err := l.process(l.binary, backupCommand, configFlag, l.file).Output()
 	if err == nil {
 		l.t.Error("a machine that does not exist was not reported")
 	}
@@ -117,6 +120,36 @@ func TestConfigurationFile(t *testing.T) {
 
 	if len(stray) != 0 {
 		t.Errorf("the repository of the environment received %d snapshots", len(stray))
+	}
+}
+
+func TestMachineStaging(t *testing.T) {
+	t.Parallel()
+
+	machine := newConfiguredLab(t)
+	machine.configure()
+	data := strings.Replace(string(readFile(t, machine.file)), "exclude:", "staging: always, exclude:", 1)
+	check(t, os.WriteFile(machine.file, []byte(data), 0o600))
+
+	for _, step := range []struct {
+		want   string
+		option []string
+		staged bool
+	}{
+		{kindFull, nil, true},
+		{kindIncremental, []string{"-staging", "never"}, false},
+		{kindIncremental, nil, true},
+	} {
+		machine.write("vda", 0, block, 9)
+
+		args := slices.Concat([]string{backupCommand, configFlag, machine.file}, step.option, []string{machine.name})
+		output, err := machine.process(machine.binary, args...).CombinedOutput()
+		check(t, err)
+
+		if !strings.Contains(string(output), " "+step.want+" ") ||
+			strings.Contains(string(output), "the changes are copied") != step.staged {
+			t.Errorf("want %s with staging=%t:\n%s", step.want, step.staged, output)
+		}
 	}
 }
 
@@ -205,7 +238,7 @@ func TestDiskSelection(t *testing.T) {
 
 	path = machine.listMachines(machine.name + ", include: [vda]")
 
-	preview := machine.command(binary, "backup", configFlag, path, "-dry-run")
+	preview := machine.command(binary, backupCommand, configFlag, path, "-dry-run")
 	if !strings.Contains(preview, kindFull) {
 		t.Errorf("different selection: %s", preview)
 	}

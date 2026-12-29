@@ -21,7 +21,7 @@ func TestBackupDryRun(t *testing.T) {
 	preview := func(arguments ...string) string {
 		t.Helper()
 
-		options := []string{"backup", configFlag, machine.file, "-dry-run"}
+		options := []string{backupCommand, configFlag, machine.file, "-dry-run"}
 
 		return machine.command(machine.binary, slices.Concat(options, arguments, []string{machine.name})...)
 	}

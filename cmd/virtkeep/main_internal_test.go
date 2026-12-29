@@ -17,6 +17,7 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/inode64/virtkeep/internal/job"
 	"github.com/inode64/virtkeep/internal/notify"
 )
 
@@ -228,6 +229,49 @@ func TestPrecedence(t *testing.T) {
 
 	if values.file != path || values.flags.NArg() != 1 {
 		t.Errorf("file = %q, arguments = %q", values.file, values.flags.Args())
+	}
+}
+
+func TestMachineStaging(t *testing.T) {
+	t.Parallel()
+
+	path := configure(t, `
+restic: {repository: rest:https://backup.example.org/}
+backup: {staging: always}
+machines:
+  - {name: inherited}
+  - {name: direct, staging: never}
+  - {name: conditional, staging: auto, region_size: 2MiB}
+`)
+
+	for _, override := range []job.Staging{"", job.StagingNever, job.StagingAuto, job.StagingAlways} {
+		values := newSettings(backupName, io.Discard)
+		values.addBackup()
+
+		args := []string{configOption, path}
+		if override != "" {
+			args = append(args, "-staging", string(override))
+		}
+
+		err := values.parse(args)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for name, policy := range map[string]job.Staging{
+			"inherited": job.StagingAlways, "direct": job.StagingNever, "conditional": job.StagingAuto,
+			"unlisted": job.StagingAlways,
+		} {
+			backup := values.newBackup(nil, "", values.Machine(name), nil, slog.New(slog.DiscardHandler))
+
+			if override != "" {
+				policy = override
+			}
+
+			if backup.Staging != policy {
+				t.Errorf("%s with override %q: staging = %s, want %s", name, override, backup.Staging, policy)
+			}
+		}
 	}
 }
 

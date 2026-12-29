@@ -103,6 +103,34 @@ falta un disco requerido tras aplicar ambas listas, si no se puede copiar o si n
 Comprueba la selección con `virtkeep doctor`.
 Cambiar los discos que se copian obliga a hacer un FULL. Al restaurar la VM solo se conectan los discos copiados.
 
+### Tamaño de región y copia temporal
+
+`region_size` y `staging` se pueden elegir en `backup` o para cada VM en `machines`. La VM hereda lo que no
+define. Las opciones `-region-size` y `-staging` prevalecen para todas las VM de esa ejecución.
+
+- `region_size` admite de 64 KiB a 32 MiB (por defecto 4 MiB). Una región más pequeña permite leer menos ante
+  escrituras dispersas, pero genera más ficheros. Cambiar el tamaño de una VM obliga a un FULL de esa VM.
+- `staging: auto` copia los cambios a un fichero temporal en `backup.directory` para liberar antes a QEMU
+  cuando el destino es remoto y caben en el espacio libre y en `backup.staging_limit` (16 GiB por defecto).
+  En los demás casos lee directamente. `never` lee directamente y `always` exige espacio para la copia
+  temporal aunque supere el límite de `auto`. Todos los modos respetan la reserva de scratch.
+
+Cambiar solo el staging permite seguir con incrementales. El fichero temporal desaparece al cerrar la copia.
+Para una copia local que sobreviva a un corte de red, usa un repositorio local y `virtkeep replicate`.
+
+```yaml
+backup:
+  region_size: 4MiB
+  staging: auto
+machines:
+  - name: web
+  - name: database
+    region_size: 2MiB
+    staging: never
+```
+
+### Órdenes
+
 En los ejemplos, sustituye `1a2b3c4d` por el identificador de una copia completa que muestre `snapshots`.
 
 ```sh

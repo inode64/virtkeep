@@ -198,7 +198,7 @@ func (s *settings) newBackup(
 ) *job.Backup {
 	repository := openShared(s.Restic)
 
-	staging := s.Backup.Staging
+	staging := cmp.Or(machine.Staging, s.Backup.Staging)
 	if staging == job.StagingAuto && repository.Local() {
 		// The repository does not hold the machine, and both copies would compete for the disks.
 		staging = job.StagingNever

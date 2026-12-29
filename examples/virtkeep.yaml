@@ -90,6 +90,8 @@ machines:
     exclude: [vdb]
     # Override the region size just for this machine. A size change requires one full backup.
     # region_size: 1MiB
+    # Override backup.staging for this machine. Only auto uses the shared setting backup.staging_limit.
+    # staging: never
     # Replace the general ones. "retention: {}" keeps every backup.
     max_age: 2h
     freeze: require

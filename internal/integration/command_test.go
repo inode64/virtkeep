@@ -152,6 +152,6 @@ func (l *lab) localConfig() string {
 
 func (l *lab) backupArguments() []string {
 	return []string{
-		"backup", configFlag, l.localConfig(), "-region-size", strconv.Itoa(regionSize), l.name,
+		backupCommand, configFlag, l.localConfig(), "-region-size", strconv.Itoa(regionSize), l.name,
 	}
 }

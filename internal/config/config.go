@@ -123,9 +123,10 @@ type Machine struct {
 	Name string `yaml:"name"`
 	// Healthchecks is the ping address of the check that receives the result of every backup.
 	Healthchecks string `yaml:"healthchecks"`
-	// Freeze and PoweredOff replace the general ones.
+	// Empty policies inherit the backup settings.
 	Freeze     job.Freeze               `yaml:"freeze"`
 	PoweredOff job.PoweredOff           `yaml:"powered_off"`
+	Staging    job.Staging              `yaml:"staging"`
 	Disks      hypervisor.DiskSelection `yaml:",inline"`
 	// MaxAge replaces the general one.
 	MaxAge time.Duration `yaml:"max_age"`
@@ -168,6 +169,7 @@ func (c *Config) Machine(name string) Machine {
 		Healthchecks: "",
 		Freeze:       "",
 		PoweredOff:   "",
+		Staging:      "",
 		Retention:    nil,
 		RegionSize:   nil,
 		FreezeEvery:  nil,
@@ -262,21 +264,34 @@ func requireMachineValues(data []byte) error {
 	}
 
 	for _, machine := range written.Machines {
-		for _, option := range []string{"include", "exclude"} {
-			value, found := machine[option]
-			if !found {
-				continue
-			}
+		if value, found := machine["staging"]; found && value == nil {
+			return fmt.Errorf("%w: machine %v: staging needs a value", errInvalid, machine["name"])
+		}
 
-			err = validateTargets(option, value)
-			if err != nil {
-				return fmt.Errorf("%w: machine %v: %s: %w", errInvalid, machine["name"], option, err)
-			}
+		err = checkDiskLists(machine)
+		if err != nil {
+			return err
 		}
 
 		if value, found := machine["retention"]; found && value == nil {
 			return fmt.Errorf("%w: the retention of the machine %v has no value: write {} to keep every backup, or "+
 				"delete it to use the general one", errInvalid, machine["name"])
+		}
+	}
+
+	return nil
+}
+
+func checkDiskLists(machine map[string]any) error {
+	for _, option := range []string{"include", "exclude"} {
+		value, found := machine[option]
+		if !found {
+			continue
+		}
+
+		err := validateTargets(option, value)
+		if err != nil {
+			return fmt.Errorf("%w: machine %v: %s: %w", errInvalid, machine["name"], option, err)
 		}
 	}
 
