@@ -114,6 +114,7 @@ func TestAssistantRejectsMixedSelectors(t *testing.T) {
 
 	for _, args := range []map[string]any{
 		{machineField: webName},
+		{machineField: webName, latest: true, "allow_incomplete": true},
 		{snapshotField: "aabbccdd", latest: true},
 		{machineField: webName, snapshotField: "aabbccdd", "at": yesterday},
 		{machineField: webName, latest: true, "at": "1d"},

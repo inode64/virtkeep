@@ -55,6 +55,10 @@ func (choice selection) appendOptions(options []string) []string {
 		options = append(options, "-latest")
 	}
 
+	if choice.AllowIncomplete {
+		options = append(options, "-"+allowIncompleteOption)
+	}
+
 	return options
 }
 

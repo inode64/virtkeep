@@ -91,7 +91,8 @@ func (s *settings) querySettings(input repositoryInput) (*settings, error) {
 type inspectInput struct {
 	repositoryInput
 
-	Snapshot string `json:"snapshot" jsonschema:"ID or unique prefix of a complete snapshot (at least eight characters)"`
+	Snapshot        string `json:"snapshot"                   jsonschema:"ID or unique prefix (minimum 8 characters)"`
+	AllowIncomplete bool   `json:"allow_incomplete,omitempty" jsonschema:"diagnose even incomplete snapshots"`
 }
 
 type snapshotsInput struct {
@@ -160,14 +161,14 @@ func (s *settings) addRepositoryQueries(server *mcp.Server) {
 			return map[string]any{"total": total, "snapshots": points[max(0, total-limit):]}, err
 		})
 
-	addQuery(server, toolInspect, "Read the consistency, disks and omissions recorded in a complete snapshot.",
+	addQuery(server, toolInspect, "Read consistency, disks and omissions. Optionally diagnose damaged regions.",
 		func(ctx context.Context, input inspectInput) (any, error) {
 			query, err := s.querySettings(input.repositoryInput)
 			if err != nil {
 				return nil, err
 			}
 
-			return query.inspect(ctx, input.Snapshot, false)
+			return query.inspect(ctx, input.Snapshot, input.AllowIncomplete)
 		})
 
 	addQuery(server, toolStatus, "Tell for each machine when its last complete backup was made. The state is \"ok\", "+

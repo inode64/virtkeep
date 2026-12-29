@@ -53,7 +53,7 @@ func (input restoreInput) reference() (string, error) {
 		return input.Snapshot, nil
 	}
 
-	if input.Snapshot == "" && input.Machine != "" && input.Latest != (input.At != "") {
+	if !input.AllowIncomplete && input.Snapshot == "" && input.Machine != "" && input.Latest != (input.At != "") {
 		return input.Machine, nil
 	}
 
@@ -120,6 +120,10 @@ func (s *settings) mountBackup(ctx context.Context, root, command string, input 
 	_, err := input.cutoff()
 	if err != nil {
 		return nil, err
+	}
+
+	if input.AllowIncomplete && !snapshotID(input.Machine) {
+		return nil, fmt.Errorf("%w: allow_incomplete requires a snapshot ID", errReference)
 	}
 
 	directory, err := recoveryPath(root, input.Directory)

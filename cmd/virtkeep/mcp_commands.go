@@ -114,13 +114,22 @@ func (s *settings) callCLI(ctx context.Context, name string, options []string, a
 
 	var output strings.Builder
 
-	err := dispatch(ctx, line, &output, io.Discard)
+	diagnostics := &recoveryOutput{Writer: io.Discard, report: recoveryReport{}}
+
+	err := dispatch(ctx, line, &output, diagnostics)
 	if err != nil {
 		if output.Len() != 0 {
 			return nil, fmt.Errorf("%w\n%s", err, output.String())
 		}
 
 		return nil, err
+	}
+
+	if report := diagnostics.report; report.Selected.Snapshot != "" {
+		return map[string]any{
+			"output": output.String(), "selected": report.Selected,
+			"skipped": report.Skipped, "warnings": report.Warnings,
+		}, nil
 	}
 
 	return map[string]string{"output": output.String()}, nil
