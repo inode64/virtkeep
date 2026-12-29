@@ -42,6 +42,8 @@ const resticProgram = "restic"
 // regionSizeOption also replaces the size that a machine has of its own.
 const regionSizeOption = "region-size"
 
+var errEmptyOption = errors.New("the value cannot be empty")
+
 // settings joins the default values, the configuration file and the options of a command.
 type settings struct {
 	*config.Config
@@ -60,8 +62,7 @@ func newSettings(command string, stderr io.Writer) *settings {
 	flags.SetOutput(stderr)
 
 	values := &settings{flags: flags, file: "", Config: defaults(), compare: false, secondary: ""}
-	flags.StringVar(&values.file, "config", "",
-		"configuration `file` (default "+defaultFile()+", if it exists)")
+	flags.Func("config", "configuration `file` (default "+defaultFile()+", if it exists)", nonEmpty(&values.file))
 	flags.StringVar(&values.Restic.Command, resticProgram, values.Restic.Command, "restic `command`")
 
 	return values
@@ -129,7 +130,20 @@ func (s *settings) addLibvirt() {
 }
 
 func (s *settings) addSecondary() {
-	s.flags.StringVar(&s.secondary, "secondary", "", "use the secondary repository with this `name`")
+	s.flags.Func("secondary", "use the secondary repository with this `name`", nonEmpty(&s.secondary))
+}
+
+// An empty shell expansion must not redirect maintenance to the default repository.
+func nonEmpty(destination *string) func(string) error {
+	return func(value string) error {
+		if value == "" {
+			return errEmptyOption
+		}
+
+		*destination = value
+
+		return nil
+	}
 }
 
 func (s *settings) addBackup() {

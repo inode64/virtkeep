@@ -192,6 +192,21 @@ func testRuns(t *testing.T, cases []runCase) {
 	}
 }
 
+func TestEmptyRepositoryOptions(t *testing.T) {
+	t.Parallel()
+
+	for _, arguments := range [][]string{{configOption, ""}, {"-secondary="}} {
+		values := newSettings("consolidate", io.Discard)
+		values.addSecondary()
+
+		// Reject an empty shell expansion before loading the default file or opening the primary.
+		err := values.parseOptions(arguments)
+		if !errors.Is(err, errUsage) {
+			t.Errorf("%q: error = %v, want errUsage", arguments, err)
+		}
+	}
+}
+
 // TestPrecedence checks that the options win over the file, and the file over the default values.
 func TestPrecedence(t *testing.T) {
 	t.Parallel()

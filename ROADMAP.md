@@ -79,5 +79,6 @@ binario.
 | Metadatos de captura | [ADR 9](docs/adr/0009-manifiesto-v2.md) |
 | Volúmenes de libvirt | [ADR 10](docs/adr/0010-volumenes-locales.md) |
 | Selección de discos por VM | [ADR 11](docs/adr/0011-seleccion-de-discos.md) |
+| Selección explícita del fichero, el repositorio y los discos | [ADR 12](docs/adr/0012-seleccion-explicita.md) |
 | `restic mount` como fuente para navegar | Funciona en local; medir en remoto |
 | Montaje de los sistemas de ficheros del invitado | `guestmount`, o el disco como fichero |

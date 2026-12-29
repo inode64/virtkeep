@@ -83,6 +83,7 @@ func TestInvalidDiskSelection(t *testing.T) {
 		"include: []", "include: null", "include: [' ']", "include: [vda, vda]",
 		"exclude: [/dev/vdb]", "exclude: ['vd*']", "exclude: [vda, vda]",
 		"include: [vda, null]", "exclude: [null]", "exclude: null",
+		"exclude: ['vda,vdb']", `exclude: ["vdb\0"]`, "include: [vda;vdb]",
 	} {
 		var got Config
 
@@ -90,6 +91,17 @@ func TestInvalidDiskSelection(t *testing.T) {
 		if !errors.Is(err, errInvalid) {
 			t.Errorf("%s: error = %v, want errInvalid", option, err)
 		}
+	}
+}
+
+func TestDiskTargetNames(t *testing.T) {
+	t.Parallel()
+
+	var got Config
+
+	err := got.decode([]byte("machines: [{name: db, include: [ioemu:hda, xvda_1, nvme0n1p2], exclude: [vds]}]"))
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 

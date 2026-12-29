@@ -10,6 +10,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -282,6 +283,9 @@ func requireMachineValues(data []byte) error {
 	return nil
 }
 
+// Check the characters of libvirt disk targets without tying the configuration to a list of buses.
+var diskTarget = regexp.MustCompile(`^(ioemu:)?[a-zA-Z0-9_]+$`)
+
 // YAML drops null entries when decoding into []string. Check the original list so no target disappears silently.
 func validateTargets(option string, value any) error {
 	targets, ok := value.([]any)
@@ -296,7 +300,7 @@ func validateTargets(option string, value any) error {
 	seen := make(map[string]bool, len(targets))
 	for _, target := range targets {
 		name, ok := target.(string)
-		if !ok || !fs.ValidPath(name) || name == "." || strings.ContainsAny(name, "/ \t\n\r*?[]") || seen[name] {
+		if !ok || !diskTarget.MatchString(name) || seen[name] {
 			return fmt.Errorf("%w: %q", errDiskTarget, name)
 		}
 
