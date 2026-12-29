@@ -19,6 +19,7 @@ const (
 )
 
 type mountResult struct {
+	Report  recoveryReport `json:"report"`
 	Failure string         `json:"failure,omitempty"`
 	Session browse.Session `json:"session"`
 }
@@ -32,8 +33,9 @@ func mountCommand(ctx context.Context, arguments []string, stdout, stderr io.Wri
 // serveMount owns all layers. If the caller goes away before the handshake, Show unwinds them.
 func serveMount(ctx context.Context, arguments []string, stdout, _ io.Writer) error {
 	encoder := jsontext.NewEncoder(stdout)
+	diagnostics := &recoveryOutput{Writer: io.Discard, report: recoveryReport{}}
 	ready := func(session browse.Session) error {
-		err := json.MarshalEncode(encoder, mountResult{Session: session, Failure: ""})
+		err := json.MarshalEncode(encoder, mountResult{Report: diagnostics.report, Session: session, Failure: ""})
 		if err != nil {
 			return fmt.Errorf("report the mount: %w", err)
 		}
@@ -41,11 +43,14 @@ func serveMount(ctx context.Context, arguments []string, stdout, _ io.Writer) er
 		return nil
 	}
 
-	err := openMount(ctx, mountName, arguments, io.Discard, io.Discard, ready)
+	err := openMount(ctx, mountName, arguments, io.Discard, diagnostics, ready)
 	if err != nil {
 		return errors.Join(
 			err,
-			json.MarshalEncode(encoder, mountResult{Session: browse.Session{}, Failure: err.Error()}),
+			json.MarshalEncode(
+				encoder,
+				mountResult{Report: diagnostics.report, Session: browse.Session{}, Failure: err.Error()},
+			),
 		)
 	}
 
@@ -54,7 +59,7 @@ func serveMount(ctx context.Context, arguments []string, stdout, _ io.Writer) er
 
 // Start another instance of this binary so that the session outlives the terminal or MCP request.
 // Its standard streams must not keep an SSH or MCP connection open.
-func startMount(ctx context.Context, arguments []string, output io.Writer) error {
+func startMount(ctx context.Context, arguments []string, output, warnings io.Writer) error {
 	//nolint:gosec // The executable is this process, and the arguments have passed the mount parser.
 	command := exec.CommandContext(
 		context.WithoutCancel(ctx),
@@ -88,7 +93,8 @@ func startMount(ctx context.Context, arguments []string, output io.Writer) error
 
 	err = json.UnmarshalDecode(jsontext.NewDecoder(pipe), &result)
 	if !stop() || err != nil || result.Failure != "" {
-		return errors.Join(ctx.Err(), err, fmt.Errorf("%w: %s", errMount, result.Failure), command.Wait())
+		return errors.Join(ctx.Err(), err, fmt.Errorf("%w: %s", errMount, result.Failure),
+			command.Wait(), result.Report.send(warnings))
 	}
 
 	go func() {
@@ -97,6 +103,11 @@ func startMount(ctx context.Context, arguments []string, output io.Writer) error
 			return
 		}
 	}()
+
+	err = result.Report.send(warnings)
+	if err != nil {
+		return err
+	}
 
 	return write(output, "%s mounted on %s until %s\n", result.Session.Snapshot,
 		result.Session.Directory, formatTime(result.Session.Until))

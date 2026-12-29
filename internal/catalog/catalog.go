@@ -131,6 +131,31 @@ func (p Point) Matches(name string) bool {
 	return name == p.Machine || name == p.UUID
 }
 
+// Skipped reports only newer points in the same machine's history within the requested cutoff.
+// An explicit snapshot ID never falls back to another point.
+func (p Point) Skipped(points []Point, reference string, before time.Time) []Point {
+	if !slices.ContainsFunc(points, func(other Point) bool {
+		return other.identified() && other.UUID == p.UUID && other.Matches(reference)
+	}) {
+		return nil
+	}
+
+	var skipped []Point
+
+	for _, point := range slices.Backward(points) {
+		if point.Snapshot == p.Snapshot {
+			break
+		}
+
+		if point.identified() && point.UUID == p.UUID && !point.Complete &&
+			(before.IsZero() || !point.Time.After(before)) {
+			skipped = append(skipped, point)
+		}
+	}
+
+	return skipped
+}
+
 func (p Point) identified() bool { return p.UUID != "" && p.Run != "" }
 
 // Select includes the whole history of every UUID that used one of the names. Without filters it lists all points.

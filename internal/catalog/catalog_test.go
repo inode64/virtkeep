@@ -438,3 +438,17 @@ func TestUnknownResult(t *testing.T) {
 		t.Errorf("unknown count changed the last usable snapshot: %+v", status)
 	}
 }
+
+func TestSkipped(t *testing.T) {
+	t.Parallel()
+	points := samplePoints(t)
+
+	last := points[2]
+	if got := last.Skipped(points, "web", time.Time{}); !slices.Equal(got, points[3:]) {
+		t.Errorf("skipped after rename: %+v", got)
+	}
+
+	if len(last.Skipped(points, webID, at(3))) != 0 || len(last.Skipped(points, last.Snapshot, time.Time{})) != 0 {
+		t.Error("an explicit ID or earlier cutoff reported a later interruption")
+	}
+}

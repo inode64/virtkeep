@@ -1,0 +1,63 @@
+package main
+
+import (
+	"fmt"
+	"io"
+	"time"
+
+	"github.com/inode64/virtkeep/internal/catalog"
+)
+
+// Only the recovery report crosses the worker or MCP boundary, never diagnostics from external tools.
+type recoveryOutput struct {
+	io.Writer
+
+	report recoveryReport
+}
+
+type recoveryReport struct {
+	Selected catalog.Point   `json:"selected"`
+	Skipped  []catalog.Point `json:"skipped"`
+	Warnings []string        `json:"warnings"`
+}
+
+func (report recoveryReport) send(output io.Writer) error {
+	if sink, ok := output.(*recoveryOutput); ok {
+		sink.report = report
+
+		return nil
+	}
+
+	for _, warning := range report.Warnings {
+		err := write(output, "WARNING: %s\n", warning)
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func selectionReport(
+	points []catalog.Point,
+	selected catalog.Point,
+	reference string,
+	before time.Time,
+) recoveryReport {
+	report := recoveryReport{Selected: selected, Skipped: nil, Warnings: nil}
+
+	report.Skipped = selected.Skipped(points, reference, before)
+	for _, point := range report.Skipped {
+		report.Warnings = append(report.Warnings, fmt.Sprintf(
+			"skipped %q snapshot %q (%s, %s); using %s (%s)",
+			point.Machine,
+			point.Snapshot,
+			formatTime(point.Time),
+			point.Result,
+			selected.Snapshot,
+			formatTime(selected.Time),
+		))
+	}
+
+	return report
+}

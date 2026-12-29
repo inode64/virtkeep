@@ -154,7 +154,13 @@ func (s *settings) recoveryPoint(ctx context.Context, before time.Time, machineO
 		return catalog.Point{}, errReferenceID
 	}
 
-	return point, nil
+	if byID {
+		points = nil
+	}
+
+	report := selectionReport(points, point, reference, before)
+
+	return point, report.send(s.flags.Output())
 }
 
 func snapshotID(id string) bool {

@@ -58,7 +58,7 @@ func openMount(
 	}
 
 	if name == mountName && ready == nil {
-		return startMount(ctx, arguments, stdout)
+		return startMount(ctx, arguments, stdout, stderr)
 	}
 
 	point, err := values.recoveryPoint(ctx, before, selection.explicit())
