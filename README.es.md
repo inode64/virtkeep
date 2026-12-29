@@ -393,6 +393,11 @@ Para reservar tiempo para el rescate antes de consolidar, por ejemplo, configura
 requiere alguna cantidad positiva de copias completas. Por defecto, la próxima consolidación puede retirar
 las parciales. Revisa antes `virtkeep consolidate -dry-run`.
 
+Asigna un valor a cada regla de retención, tanto en la política general como en la de cada VM. Para desactivar
+una regla, omítela o indica cero, por ejemplo `daily: 0` o `keep_incomplete: 0s`. Si dejas solo un comentario
+tras la clave, YAML le asigna un valor nulo y virtkeep rechaza el fichero antes de abrir el repositorio.
+En una VM, `retention: {}` conserva todas sus copias.
+
 Para usar `consolidate` añade una política de retención. Para `replicate` configura los
 [repositorios secundarios](RESTIC_DESIGN.md#8-replicación). En el principal, `consolidate` conserva también las
 copias pendientes de envío a cualquiera de ellos. Si no puede consultar un secundario, falla antes de borrar.

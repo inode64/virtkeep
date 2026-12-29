@@ -389,6 +389,11 @@ To keep some time for the rescue before consolidating, set for example `retentio
 The time counts from the date of each partial backup and needs some positive number of complete backups. By default, the
 next consolidation can remove the partial ones. Look first at `virtkeep consolidate -dry-run`.
 
+Give each retention rule a value, both in the general policy and on individual machines. To disable a rule,
+omit it or set it to zero, for example `daily: 0` or `keep_incomplete: 0s`. A key followed only by a comment
+can silently lose its value in YAML, so virtkeep rejects it before opening the repository.
+On an individual machine, `retention: {}` keeps all its backups.
+
 To use `consolidate`, add a retention policy. For `replicate`, configure the
 [secondary repositories](RESTIC_DESIGN.md#8-replicación) (in Spanish). On the primary, `consolidate` also keeps the
 backups that are still to be sent to any of them. If it cannot query a secondary one, it fails before deleting. For a

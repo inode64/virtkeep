@@ -114,6 +114,7 @@ machines:
 # backup in each of the last hours, days, weeks, months or years with one. Any rule can keep a backup.
 # The newest complete backup is always kept. Without a general policy (the default), each selected machine needs
 # its own policy or "virtkeep consolidate" fails before deleting anything.
+# A rule with a missing value is an error. To disable it, comment out the entire line or set the value to zero.
 retention:
   last: 3
   # Optional salvage window for partial backups, measured from their timestamp. Default: 0s.

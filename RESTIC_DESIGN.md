@@ -292,6 +292,8 @@ Reglas:
 - Con nombres en la orden, se aplica a esas VM sean de quien sean. Si dos tienen el mismo nombre hay que usar su UUID.
   La política propia solo se aplica al UUID configurado en este hipervisor. Los demás usan la retención general.
 - Con `retention: {}` en una VM no se borra nada de ella. Sin ningún valor es un error, no la retención general.
+- Cada regla declarada necesita un valor en la política general y en las de cada VM. Una cantidad o un plazo
+  nulo detiene la orden antes de abrir el repositorio ([ADR 20](docs/adr/0020-valores-de-retencion.md)).
 - Una copia con fecha futura, de cuando el reloj estaba mal, cuenta como la más antigua: así no oculta a las siguientes
   en `status`, `restore` o `replicate`, ni las desplaza de la retención.
 - No hay que cuidar las copias en curso: `forget` y `prune` necesitan el repositorio en exclusiva. Copias y
