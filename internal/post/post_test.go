@@ -158,17 +158,36 @@ func TestSafeFailureDetails(t *testing.T) {
 func TestErrorsDoNotShowTheAddress(t *testing.T) {
 	t.Parallel()
 
-	sender := post.Sender{Transport: brokenTransport{cause: io.ErrUnexpectedEOF}}
-	ctx, cancel := context.WithTimeout(t.Context(), time.Nanosecond)
+	synctest.Test(t, func(t *testing.T) {
+		sender := post.Sender{Transport: brokenTransport{cause: io.ErrUnexpectedEOF}}
 
-	defer cancel()
-
-	for _, address := range []string{target, "http://a-secret-path\x7f", "://a-secret-path"} {
-		err := sender.Send(ctx, address, plain, nil)
-		if err == nil || strings.Contains(err.Error(), "secret") {
-			t.Errorf("error = %v", err)
+		for _, address := range []string{target, "http://a-secret-path\x7f", "://a-secret-path"} {
+			err := sender.Send(t.Context(), address, plain, nil)
+			if err == nil || strings.Contains(err.Error(), "secret") {
+				t.Errorf("error = %v", err)
+			}
 		}
-	}
+	})
+}
+
+func TestCancelBeforeRetry(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		sender, received := answering(t, http.StatusServiceUnavailable, http.StatusOK)
+		ctx, cancel := context.WithCancel(t.Context())
+
+		done := make(chan error, 1)
+		go func() { done <- sender.Send(ctx, target, plain, []byte(message)) }()
+
+		synctest.Sleep(time.Second)
+		cancel()
+
+		err := <-done
+		if !errors.Is(err, context.Canceled) || *received != 1 {
+			t.Errorf("got %d attempts and %v, want cancellation after one attempt", *received, err)
+		}
+	})
 }
 
 func TestValidate(t *testing.T) {
