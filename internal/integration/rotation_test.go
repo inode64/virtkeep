@@ -9,19 +9,22 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/inode64/virtkeep/internal/config"
 )
 
-// Only the repository at slot is reachable through the configuration. Swapping directories
-// exercises a single fixed path without requiring permission to mount block devices.
+// Only the repository at slot is reachable through the configuration. The system tests
+// mount each repository in turn. Unprivileged tests swap directories on the same mount.
 type rotationLab struct {
 	*lab
 
-	slot string
-	file string
-	ids  []string
+	mount   string
+	slot    string
+	file    string
+	ids     []string
+	mounted bool
 }
 
 func newRotationLab(t *testing.T, media string) *rotationLab {
@@ -33,24 +36,36 @@ func newRotationLab(t *testing.T, media string) *rotationLab {
 	t.Cleanup(func() { check(t, os.RemoveAll(directory)) })
 	machine := newLab(t)
 	rotation := &rotationLab{
-		lab:  machine,
-		slot: filepath.Join(directory, "connected"),
-		file: filepath.Join(machine.directory, "rotation.yaml"),
-		ids:  nil,
+		lab:     machine,
+		mount:   "/dev/shm",
+		slot:    filepath.Join(directory, "connected"),
+		file:    filepath.Join(machine.directory, "rotation.yaml"),
+		ids:     nil,
+		mounted: false,
+	}
+
+	if isSystem() {
+		rotation.mount = rotation.slot
+		check(t, os.Mkdir(rotation.slot, 0o700))
+		t.Cleanup(func() {
+			if rotation.mounted {
+				check(t, syscall.Unmount(rotation.slot, 0))
+			}
+		})
 	}
 
 	for name := range strings.SplitSeq(media, "") {
-		machine.command("restic", "init", "-q", "--repo", rotation.slot)
+		path := rotation.slot + name
+		machine.command("restic", "init", "-q", "--repo", path)
 
 		var repository struct {
 			ID string `json:"id"`
 		}
 		check(
 			t,
-			json.Unmarshal([]byte(machine.command("restic", "--repo", rotation.slot, "cat", "config")), &repository),
+			json.Unmarshal([]byte(machine.command("restic", "--repo", path, "cat", "config")), &repository),
 		)
 		rotation.ids = append(rotation.ids, repository.ID)
-		rotation.disconnect(name)
 	}
 
 	rotation.configureRotation()
@@ -63,21 +78,37 @@ func (l *rotationLab) configureRotation(retire ...string) {
 	data := fmt.Appendf(nil, `
 restic:
   repository: %s
-  rotation: {mount: /dev/shm, ids: [%s], retire: [%s]}
+  rotation: {mount: %s, ids: [%s], retire: [%s]}
 backup: {directory: %s, region_size: 1MiB, scratch_reserve: 1MiB, freeze: never}
 machines: [{name: %s}]
 retention: {last: 1}
-`, l.slot, strings.Join(l.ids, ", "), strings.Join(retire, ", "), filepath.Join(l.directory, "work"), l.name)
+`, l.slot, l.mount, strings.Join(l.ids, ", "), strings.Join(retire, ", "), filepath.Join(l.directory, "work"), l.name)
 	check(l.t, os.WriteFile(l.file, data, 0o600))
 }
 
 func (l *rotationLab) connectMedium(name string) {
 	l.t.Helper()
+
+	if isSystem() {
+		check(l.t, syscall.Mount(l.slot+name, l.slot, "", syscall.MS_BIND, ""))
+		l.mounted = true
+
+		return
+	}
+
 	check(l.t, os.Rename(l.slot+name, l.slot))
 }
 
 func (l *rotationLab) disconnect(name string) {
 	l.t.Helper()
+
+	if isSystem() {
+		check(l.t, syscall.Unmount(l.slot, 0))
+		l.mounted = false
+
+		return
+	}
+
 	check(l.t, os.Rename(l.slot, l.slot+name))
 }
 
@@ -161,9 +192,9 @@ func TestUnavailableMedium(t *testing.T) {
 	before := machine.checkpoints()
 	machine.disconnect("A")
 
-	err := machine.process(program(), backupCommand, configFlag, machine.file).Run()
-	if err == nil {
-		t.Fatal("missing drive accepted")
+	diagnostics, err := machine.process(program(), backupCommand, configFlag, machine.file).CombinedOutput()
+	if err == nil || isSystem() && !strings.Contains(string(diagnostics), "not a mount point") {
+		t.Fatalf("unexpected result with no drive: %v %s", err, diagnostics)
 	}
 
 	machine.ids = machine.ids[:1]
@@ -254,7 +285,7 @@ func TestRotationFailure(t *testing.T) {
 	before := machine.checkpoints()
 
 	machine.setEnvironment("RESTIC_REPOSITORY", machine.slot)
-	medium, err := machine.repository.Pin(t.Context(), "/dev/shm", machine.ids)
+	medium, err := machine.repository.Pin(t.Context(), machine.mount, machine.ids)
 	check(t, err)
 	machine.repository.UseMedium(&medium)
 	backup := machine.backup()
