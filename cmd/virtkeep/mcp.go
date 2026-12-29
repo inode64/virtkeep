@@ -12,7 +12,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/inode64/virtkeep/internal/browse"
-	"github.com/inode64/virtkeep/internal/catalog"
 )
 
 const (
@@ -98,8 +97,11 @@ type inspectInput struct {
 type snapshotsInput struct {
 	repositoryInput
 
+	From     string   `json:"from,omitempty"     jsonschema:"inclusive start, date or time, yesterday, 12h, 2d or 1w"`
+	To       string   `json:"to,omitempty"       jsonschema:"inclusive end, local date or time, yesterday, 12h, 2d or 1w"`
 	Machines []string `json:"machines,omitempty" jsonschema:"names of the machines; all of them when it is empty"`
 	Limit    int      `json:"limit,omitempty"    jsonschema:"how many of the newest backups to return (default 50)"`
+	Latest   bool     `json:"latest,omitempty"   jsonschema:"last snapshot per VM in range, even if incomplete"`
 }
 
 func (s *settings) mcpServer() *mcp.Server {
@@ -144,8 +146,7 @@ func (s *settings) addRepositoryQueries(server *mcp.Server) {
 				return nil, err
 			}
 
-			points, err := query.points(ctx)
-			points = catalog.Select(points, input.Machines...)
+			points, err := query.snapshots(ctx, input)
 			total := len(points)
 
 			limit := defaultPoints

@@ -397,3 +397,26 @@ func TestFindRequiresIdentity(t *testing.T) {
 		}
 	}
 }
+
+func TestHistory(t *testing.T) {
+	t.Parallel()
+
+	points := samplePoints(t)
+	if got := catalog.History(points, at(2), at(3), false); !slices.Equal(got, points[1:3]) {
+		t.Errorf("inclusive range: %+v", got)
+	}
+
+	last := catalog.History(points, time.Time{}, time.Time{}, true)
+	if !slices.Equal(last, []catalog.Point{points[1], points[3]}) {
+		t.Errorf("latest including incomplete: %+v", last)
+	}
+
+	web := catalog.Select(points, "web")
+	if got := catalog.History(web, at(2), at(3), true); !slices.Equal(got, points[2:3]) {
+		t.Errorf("old name outside range: %+v", got)
+	}
+
+	if got := catalog.History(web, at(5), time.Time{}, true); len(got) != 0 {
+		t.Errorf("unexpected fallback: %+v", got)
+	}
+}

@@ -235,6 +235,8 @@ func (l *typedLine) values(option string) []string {
 	}
 
 	switch option {
+	case "-from", "-to":
+		return []string{yesterday}
 	case "-at":
 		return []string{latest, yesterday}
 	case "-format":

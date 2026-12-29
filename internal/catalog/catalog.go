@@ -145,6 +145,35 @@ func Select(points []Point, machines ...string) []Point {
 	})
 }
 
+// History preserves catalog order and includes incomplete points, unlike a recovery selection.
+// Apply it after Select so that renames outside the range still identify the right machines.
+func History(points []Point, start, end time.Time, latest bool) []Point {
+	if !start.IsZero() || !end.IsZero() {
+		points = filter(points, func(point Point) bool {
+			return (start.IsZero() || !point.Time.Before(start)) && (end.IsZero() || !point.Time.After(end))
+		})
+	}
+
+	if !latest {
+		return points
+	}
+
+	seen := make(map[string]bool)
+
+	var result []Point
+
+	for _, point := range slices.Backward(points) {
+		if point.identified() && !seen[point.UUID] {
+			result = append(result, point)
+			seen[point.UUID] = true
+		}
+	}
+
+	slices.Reverse(result)
+
+	return result
+}
+
 // Collect indices first so even a sparse result needs neither a full clone nor repeated copies of large points.
 func filter(points []Point, keep func(Point) bool) []Point {
 	var indices []int

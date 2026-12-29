@@ -110,3 +110,40 @@ func TestAssistantRejectsMixedSelectors(t *testing.T) {
 		}
 	}
 }
+
+func TestHistoryFilters(t *testing.T) {
+	t.Parallel()
+
+	const (
+		from = "2026-01-02T00:00:00Z"
+		end  = "2026-01-03T00:00:00Z"
+	)
+
+	script := "echo '" + snapshotList + "'"
+	session := assistant(t, script)
+
+	text, failed := ask(t, session, toolSnapshots, map[string]any{"from": from, "to": end, latest: true, "limit": 1})
+	if failed || !strings.Contains(text, `"total":2`) || !strings.Contains(text, `"snapshot":"s3"`) ||
+		strings.Contains(text, `"snapshot":"s2"`) {
+		t.Errorf("filtered snapshots: %s", text)
+	}
+
+	text, failed = ask(t, session, toolSnapshots, map[string]string{"from": end, "to": from})
+	if !failed || !strings.Contains(text, "-from") {
+		t.Errorf("reversed range: %s", text)
+	}
+
+	file := configure(t, "{}")
+	cmd := []string{"snapshots", configOption, file, resticOption, fakeProgram(t, script)}
+	testRuns(t, []runCase{
+		{
+			name:      "end included",
+			arguments: append(cmd, "-to", from, "-latest", webName),
+			stdout:    "s2",
+			stderr:    "",
+			code:      0,
+		},
+		{name: "bad start", arguments: append(cmd, "-from", "bad"), stdout: "", stderr: "-from", code: exitUsage},
+		{name: "bad end", arguments: append(cmd, "-to", "bad"), stdout: "", stderr: "-to", code: exitUsage},
+	})
+}

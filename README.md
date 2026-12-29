@@ -146,6 +146,8 @@ virtkeep backup web     # copia solo esa
 virtkeep list           # VM del hipervisor y qué discos se pueden copiar
 virtkeep repositories   # nombres de los secundarios y protección de copias pendientes
 virtkeep snapshots web  # copias que hay en el repositorio
+virtkeep snapshots -from 2026-01-01 -to 2026-01-31 web
+virtkeep snapshots -from 1w -latest  # punto más reciente de cada VM en la última semana
 virtkeep inspect 1a2b3c4d  # consistencia obtenida, discos y omisiones de una copia
 virtkeep status         # última copia de cada VM; falla si alguna es más antigua que max_age
 virtkeep consolidate    # borra las copias que la retención no conserva; admite -dry-run
@@ -193,7 +195,12 @@ la captura se puede confirmar que el bitmap es utilizable y saber qué bloques h
 Para `restore` puedes indicar el ID que muestra `snapshots` o usar `-latest` o `-at` junto al nombre o UUID
 de la VM. El destino debe ser nuevo. En `mount` y `browse` basta el nombre para elegir la última copia completa.
 
-Las tres órdenes aceptan `-latest` (equivale a `-at latest`) y `-at` con una fecha u hora límite incluida.
+En `snapshots`, `-from` y `-to` incluyen ambos límites. Una fecha sin hora empieza a medianoche para
+`-from` y termina al final del día para `-to`. Con `-latest` se muestra el último punto de cada VM
+dentro del intervalo, aunque esté incompleto. Así se puede detectar un fallo reciente aunque aún
+se pueda restaurar una copia anterior.
+
+Para recuperar, usa `-latest` (equivale a `-at latest`) o `-at` con una fecha u hora límite incluida.
 Se elige la última copia completa hasta ese momento, incluso si es de un día anterior. Una fecha sin hora
 abarca el día entero. Se usa la hora local del servidor, salvo que indiques una zona en formato RFC 3339.
 `yesterday` equivale al final de ayer, `12h` resta doce horas y `2d` o `1w` retroceden dos días o una semana
@@ -251,6 +258,8 @@ claude mcp add virtkeep -- ssh root@hipervisor virtkeep mcp
 Usa `list_repositories` para conocer los nombres de los secundarios sin mostrar direcciones ni credenciales.
 En `list_snapshots`, `inspect_snapshot` y `get_status` puedes pasar `{"secondary":"usb"}` junto a los demás
 argumentos, como en `virtkeep snapshots -secondary usb`. Omite `secondary` para consultar el principal.
+En `list_snapshots`, `{"machines":["web"],"from":"1w","to":"yesterday","latest":true}` aplica los filtros
+del histórico antes de contar los resultados y limitar la respuesta.
 
 `preview_backup` y `preview_consolidation` ejecutan las vistas previas de `backup` y `consolidate` con
 `-dry-run`. Aceptan una lista `machines`. La primera admite las políticas de copia, por ejemplo

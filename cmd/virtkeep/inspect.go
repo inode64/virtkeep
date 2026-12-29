@@ -109,8 +109,49 @@ func (s *settings) machines(ctx context.Context) ([]listedMachine, error) {
 	return listed, nil
 }
 
+func (s *settings) snapshots(ctx context.Context, input snapshotsInput) ([]catalog.Point, error) {
+	var (
+		start, end time.Time
+		err        error
+	)
+
+	now := time.Now()
+
+	if input.From != "" {
+		start, err = parseMoment(input.From, now, false)
+		if err != nil {
+			return nil, fmt.Errorf("%w: -from: %w", errUsage, err)
+		}
+	}
+
+	if input.To != "" {
+		end, err = parseMoment(input.To, now, true)
+		if err != nil {
+			return nil, fmt.Errorf("%w: -to: %w", errUsage, err)
+		}
+
+		if start.After(end) {
+			return nil, fmt.Errorf("%w: -from must not be later than -to", errUsage)
+		}
+	}
+
+	points, err := s.points(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	selected := catalog.Select(points, input.Machines...)
+
+	return catalog.History(selected, start, end, input.Latest), nil
+}
+
 func snapshotsCommand(ctx context.Context, arguments []string, stdout, stderr io.Writer) error {
+	var input snapshotsInput
+
 	values := newSettings("snapshots", stderr)
+	values.flags.Func("from", "first included `date` or time, yesterday, 12h, 2d or 1w", nonEmpty(&input.From))
+	values.flags.Func("to", "last included `date` or time, yesterday, 12h, 2d or 1w", nonEmpty(&input.To))
+	values.flags.BoolVar(&input.Latest, latest, false, "show the last snapshot per machine, even if incomplete")
 	values.addSecondary()
 	asJSON := values.addJSON()
 
@@ -119,12 +160,12 @@ func snapshotsCommand(ctx context.Context, arguments []string, stdout, stderr io
 		return err
 	}
 
-	points, err := values.points(ctx)
+	input.Machines = values.flags.Args()
+
+	points, err := values.snapshots(ctx, input)
 	if err != nil {
 		return err
 	}
-
-	points = catalog.Select(points, values.flags.Args()...)
 
 	if *asJSON {
 		return writeJSON(stdout, points)
