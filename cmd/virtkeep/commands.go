@@ -54,21 +54,20 @@ func backupCommand(ctx context.Context, arguments []string, stdout, stderr io.Wr
 		return err
 	}
 
-	machines := values.Machines
-	if values.flags.NArg() != 0 {
-		machines = nil
-
-		for index, name := range values.flags.Args() {
-			// Two backups of the same machine at the same time get in the way of each other.
-			if !slices.Contains(values.flags.Args()[:index], name) {
-				machines = append(machines, values.Machine(name))
-			}
-		}
-	}
-
+	machines := values.backupMachines()
 	if len(machines) == 0 {
 		return fmt.Errorf("%w: name a machine, or list them in the configuration file", errUsage)
 	}
+
+	err = values.pin(ctx)
+	if err != nil {
+		if *simulate {
+			return err
+		}
+
+		return values.reportMissingMedium(ctx, machines, stderr, err)
+	}
+	defer values.release()
 
 	if *simulate {
 		return values.preview(ctx, machines, stdout)
@@ -101,6 +100,22 @@ func backupCommand(ctx context.Context, arguments []string, stdout, stderr io.Wr
 	wait.Wait()
 
 	return errors.Join(values.summarize(ctx, machines, failures), errors.Join(outputs...))
+}
+
+func (s *settings) backupMachines() []config.Machine {
+	machines := s.Machines
+	if s.flags.NArg() != 0 {
+		machines = nil
+
+		for index, name := range s.flags.Args() {
+			// Two backups of the same machine at the same time get in the way of each other.
+			if !slices.Contains(s.flags.Args()[:index], name) {
+				machines = append(machines, s.Machine(name))
+			}
+		}
+	}
+
+	return machines
 }
 
 // lockedWriter is shared by the backups that run at the same time.
@@ -169,6 +184,10 @@ func (s *settings) runBackup(
 	}
 
 	backup := s.newBackup(client, host, machine, slots, reports.base)
+	if backup.RepositoryID != "" {
+		reports.logger.InfoContext(ctx, "selected rotating repository", "repository_id", backup.RepositoryID)
+	}
+
 	reports.logger.InfoContext(ctx, "starting the backup", "region_size", config.Size(backup.RegionSize),
 		"staging", s.stagingDescription(machine, backup))
 
@@ -226,7 +245,7 @@ func (s *settings) newBackup(
 	}
 
 	return &job.Backup{
-		RepositoryID:   "",
+		RepositoryID:   s.repositoryID(),
 		Hypervisor:     client,
 		Repository:     repository,
 		Logger:         logger,
@@ -269,8 +288,6 @@ func restoreCommand(ctx context.Context, arguments []string, stdout, stderr io.W
 		return err
 	}
 
-	destination := values.flags.Arg(1)
-
 	switch {
 	case *format != "" && *format != recovery.FormatRaw && *format != recovery.FormatQCOW2:
 		return fmt.Errorf("%w: the format must be qcow2 or raw", errUsage)
@@ -285,12 +302,14 @@ func restoreCommand(ctx context.Context, arguments []string, stdout, stderr io.W
 		return err
 	}
 
+	defer values.release()
+
 	point, err := values.recoveryPoint(ctx, before, selection)
 	if err != nil {
 		return err
 	}
 
-	snapshot := point.Snapshot
+	snapshot, destination := point.Snapshot, values.flags.Arg(1)
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
 
 	repository, _, err := values.prepareRecovery(ctx, logger, point, selection.AllowIncomplete, *disks)

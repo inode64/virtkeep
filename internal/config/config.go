@@ -68,6 +68,7 @@ type Config struct {
 
 // Restic selects the repository. What is not set comes from the environment.
 type Restic struct {
+	Rotation *Rotation `yaml:"rotation"`
 	// Environment holds other variables of restic, such as the credentials of a remote repository.
 	Environment map[string]string `yaml:"environment"`
 	// ProtectPending defaults to true. Only a secondary can opt out of holding backups on the primary.
@@ -244,6 +245,7 @@ func (c *Config) decode(data []byte) error {
 	return errors.Join(
 		c.validatePaths(),
 		c.Restic.validate(),
+		c.Restic.validateRotation(),
 		validateMachines(c.Machines, c.ExcludeMachines),
 		validateNotifiers(c.Notifiers),
 		validateChecks(c.Healthchecks),
@@ -255,12 +257,17 @@ func (c *Config) decode(data []byte) error {
 // A key followed only by comments decodes like an absent key. That could delete wanted backups or copy extra disks.
 func requireMachineValues(data []byte) error {
 	var written struct {
+		Restic   map[string]any   `yaml:"restic"`
 		Machines []map[string]any `yaml:"machines"`
 	}
 
 	err := yaml.Load(data, &written)
 	if err != nil {
 		return fmt.Errorf("%w: %w", errInvalid, err)
+	}
+
+	if value, found := written.Restic["rotation"]; found && value == nil {
+		return fmt.Errorf("%w: rotation needs a mount and authorized repository IDs", errInvalid)
 	}
 
 	for _, machine := range written.Machines {
@@ -334,6 +341,9 @@ func (c *Config) validateSecondaries() error {
 
 	for _, name := range c.SecondaryNames() {
 		err := c.Secondaries[name].validate()
+		if c.Secondaries[name].Rotation != nil {
+			err = errors.Join(err, fmt.Errorf("%w: rotation only applies to the primary", errInvalid))
+		}
 
 		if name == "" || c.Secondaries[name].Repository == "" {
 			err = errors.Join(err, fmt.Errorf("%w: it needs a name and a repository", errInvalid))

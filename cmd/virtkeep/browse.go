@@ -60,6 +60,8 @@ func openMount(
 		return startMount(ctx, arguments, stdout, stderr)
 	}
 
+	defer values.release()
+
 	point, err := values.recoveryPoint(ctx, before, selection)
 	if err != nil {
 		return err

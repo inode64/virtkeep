@@ -227,7 +227,7 @@ func TestEnviron(t *testing.T) {
 	}
 
 	configured := Restic{
-		UploadLimit: nil, DownloadLimit: nil, ProtectPending: nil,
+		UploadLimit: nil, DownloadLimit: nil, Rotation: nil, ProtectPending: nil,
 		Environment: map[string]string{"RESTIC_CACHE_DIR": "/cache"},
 		Command:     "", Repository: "/new", PasswordFile: "", PasswordCommand: "pass show x",
 	}
@@ -298,12 +298,12 @@ secondaries:
 			PasswordCommand: "",
 			UploadLimit:     new(Size(1 << 20)),
 			DownloadLimit:   nil,
-			ProtectPending:  nil,
+			Rotation:        nil, ProtectPending: nil,
 		},
 		"offsite": {
 			Environment: map[string]string{"A": "1", "B": "2"}, Command: main,
 			Repository: "rest:https://backup.example.org/", PasswordFile: "", PasswordCommand: "pass",
-			UploadLimit: new(Size(0)), DownloadLimit: nil, ProtectPending: nil,
+			UploadLimit: new(Size(0)), DownloadLimit: nil, Rotation: nil, ProtectPending: nil,
 		},
 	}
 

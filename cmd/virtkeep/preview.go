@@ -48,6 +48,10 @@ func (s *settings) previewMachine(ctx context.Context, machine config.Machine) (
 		backup := s.newBackup(client, "", machine, nil, slog.New(slog.DiscardHandler))
 		forecast, err = backup.Preview(ctx, domain, s.compare)
 
+		if backup.RepositoryID != "" {
+			forecast.Reason += ", repository=" + backup.RepositoryID
+		}
+
 		if off {
 			forecast.Reason += ", machine off (would start paused)"
 		}

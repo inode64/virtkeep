@@ -84,7 +84,7 @@ func defaults() *config.Config {
 	return &config.Config{
 		Restic: config.Restic{
 			Environment: nil, Command: resticProgram, Repository: "", PasswordFile: "", PasswordCommand: "",
-			ProtectPending: nil, UploadLimit: nil, DownloadLimit: nil,
+			Rotation: nil, ProtectPending: nil, UploadLimit: nil, DownloadLimit: nil,
 		},
 		Libvirt: config.Libvirt{
 			URI: uri, Socket: filepath.Join(runtime, "libvirt", "virtqemud-sock"), TPMDirectory: tpm,
@@ -309,6 +309,10 @@ func (s *settings) repository() *restic.Repository { return openRepository(s.Res
 func openRepository(values config.Restic) *restic.Repository {
 	repository := restic.New(values.Command, values.Environ(os.Environ()))
 	repository.Limit(perSecond(values.UploadLimit), perSecond(values.DownloadLimit))
+
+	if values.Rotation != nil {
+		repository.UseMedium(&values.Rotation.Medium)
+	}
 
 	return repository
 }

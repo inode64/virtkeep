@@ -63,6 +63,7 @@ func Locked(err error) bool {
 
 // Repository runs restic against the repository that the environment selects.
 type Repository struct {
+	medium      *Medium
 	binary      string
 	environment []string
 	// options go before the arguments of every command.
@@ -76,7 +77,7 @@ func New(binary string, environment []string) *Repository {
 		return strings.HasPrefix(variable, "RESTIC_HOST=")
 	})
 
-	return &Repository{binary: binary, environment: environment, options: nil}
+	return &Repository{medium: nil, binary: binary, environment: environment, options: nil}
 }
 
 // WaitForLock makes every command wait this time for the others that are using the repository, instead of failing.
@@ -389,6 +390,8 @@ func (r *Repository) Fetch(ctx context.Context, source *Repository, snapshotID s
 		}
 	}
 
+	source.medium.attach(command, "RESTIC_FROM_REPOSITORY")
+
 	return run(command, stderr)
 }
 
@@ -489,6 +492,10 @@ func (r *Repository) command(ctx context.Context, arguments ...string) (*exec.Cm
 	err := r.checkAddress()
 	if err != nil {
 		command.Err = err
+	}
+
+	if len(arguments) != 0 && arguments[0] != "version" {
+		r.medium.attach(command, "RESTIC_REPOSITORY")
 	}
 
 	return command, stderr

@@ -39,9 +39,7 @@ func doctorCommand(ctx context.Context, arguments []string, stdout, stderr io.Wr
 		}},
 		{name: "libvirt", run: values.checkLibvirt},
 		{name: "restic", run: values.checkRestic},
-		{name: "repository", run: func(ctx context.Context) (string, error) {
-			return checkRepository(ctx, values.repository())
-		}},
+		{name: "repository", run: values.checkPrimary},
 		{name: "scratch", run: func(context.Context) (string, error) {
 			return values.checkScratch(values.Backup.Directory)
 		}},
@@ -109,6 +107,21 @@ func (s *settings) checkRestic(ctx context.Context) (string, error) {
 	}
 
 	return version, nil
+}
+
+func (s *settings) checkPrimary(ctx context.Context) (string, error) {
+	err := s.pin(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer s.release()
+
+	detail, err := checkRepository(ctx, s.repository())
+	if id := s.repositoryID(); id != "" {
+		detail += " (repository " + id + ")"
+	}
+
+	return detail, err
 }
 
 func checkRepository(ctx context.Context, repository *restic.Repository) (string, error) {

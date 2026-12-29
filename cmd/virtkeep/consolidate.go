@@ -36,6 +36,12 @@ func consolidateCommand(ctx context.Context, arguments []string, stdout, stderr 
 	}
 
 	if *simulate {
+		err = values.pin(ctx)
+		if err != nil {
+			return err
+		}
+		defer values.release()
+
 		excess, excessErr := values.excess(ctx, openUnlocked, slog.New(slog.DiscardHandler))
 		if excessErr != nil {
 			return excessErr

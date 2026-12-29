@@ -76,6 +76,8 @@ func (s *settings) inspect(ctx context.Context, snapshot string, allowIncomplete
 	ctx, cancel := context.WithTimeoutCause(ctx, repositoryLimit, errNoAnswer)
 	defer cancel()
 
+	defer s.release()
+
 	points, err := s.points(ctx)
 	if err != nil {
 		return snapshotDetail{}, err

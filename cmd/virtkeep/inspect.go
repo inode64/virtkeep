@@ -140,6 +140,8 @@ func (s *settings) snapshots(ctx context.Context, input snapshotsInput) ([]catal
 		}
 	}
 
+	defer s.release()
+
 	points, err := s.points(ctx)
 	if err != nil {
 		return nil, err
@@ -294,6 +296,8 @@ func (s *settings) status(ctx context.Context, warnings io.Writer) ([]catalog.St
 		return nil, err
 	}
 
+	defer s.release()
+
 	points, err := s.points(ctx)
 	if err != nil {
 		return nil, err
@@ -316,9 +320,15 @@ func (s *settings) status(ctx context.Context, warnings io.Writer) ([]catalog.St
 	return catalog.Check(points, expected, time.Now()), nil
 }
 
+// The caller releases the medium after the last operation on the selected snapshots.
 func (s *settings) points(ctx context.Context) ([]catalog.Point, error) {
 	ctx, cancel := context.WithTimeoutCause(ctx, repositoryLimit, errNoAnswer)
 	defer cancel()
+
+	err := s.pin(ctx)
+	if err != nil {
+		return nil, err
+	}
 
 	points, err := catalog.Points(ctx, openUnlocked(s.Restic))
 	if err != nil {

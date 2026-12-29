@@ -84,7 +84,14 @@ func (s *settings) maintain(
 	reports := newReporter(s.Healthchecks[command], stderr, slog.String("command", command))
 	reports.start(ctx, reports.run)
 
-	err := reports.finish(ctx, work(ctx, reports.logger))
+	err := s.pin(ctx)
+	if err == nil {
+		err = work(ctx, reports.logger)
+
+		s.release()
+	}
+
+	err = reports.finish(ctx, err)
 	if err != nil {
 		return errors.Join(err, s.warn(ctx, command+"_failed", command+" failed", err.Error()))
 	}
