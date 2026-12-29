@@ -226,6 +226,7 @@ func (s *settings) newBackup(
 	}
 
 	return &job.Backup{
+		RepositoryID:   "",
 		Hypervisor:     client,
 		Repository:     repository,
 		Logger:         logger,

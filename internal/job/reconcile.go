@@ -37,6 +37,13 @@ type history struct {
 	latest      time.Time
 	base        *parent
 	checkpoints []string
+	shared      bool
+}
+
+// A disconnected repository can depend on intermediate checkpoints, and an incompatible parent
+// may still be useful if the replacement fails and the configuration is reverted.
+func (h history) keepUntilVerified() bool {
+	return h.shared || h.base != nil && h.base.fullReason != ""
 }
 
 // reconcile only retires a usable checkpoint after its replacement is verified.
@@ -46,10 +53,11 @@ func (b *Backup) reconcile(ctx context.Context, domain hypervisor.Domain) (histo
 		return history{}, err
 	}
 
-	base := prior.base
-	if base != nil && base.fullReason != "" {
-		return prior, nil
+	if prior.keepUntilVerified() {
+		return prior, err
 	}
+
+	base := prior.base
 
 	var keep []string
 
@@ -98,12 +106,14 @@ func (b *Backup) findParent(ctx context.Context, domain hypervisor.Domain) (hist
 
 	var prior history
 
-	var linked bool
-
-	prior.checkpoints, linked, err = b.Hypervisor.Checkpoints(ctx, domain)
+	all, linked, err := b.Hypervisor.Checkpoints(ctx, domain)
 	if err != nil {
 		return history{}, fmt.Errorf("list the checkpoints: %w", err)
 	}
+
+	// Check ancestry across all repositories before choosing the local candidates.
+	prior.checkpoints = b.candidates(all)
+	prior.shared = b.RepositoryID != "" || len(prior.checkpoints) != len(all)
 
 	now := time.Now()
 	for _, snapshot := range snapshots {
@@ -146,7 +156,7 @@ func (b *Backup) snapshots(ctx context.Context, domain hypervisor.Domain) ([]res
 func (b *Backup) load(
 	ctx context.Context, domain hypervisor.Domain, checkpoint string, snapshots []restic.Snapshot,
 ) (*parent, error) {
-	run := strings.TrimPrefix(checkpoint, hypervisor.CheckpointPrefix)
+	run := strings.TrimPrefix(checkpoint, b.checkpointPrefix())
 
 	position := slices.IndexFunc(snapshots, func(snapshot restic.Snapshot) bool {
 		return snapshot.Tag(catalog.RunTag) == run && snapshot.Complete()
@@ -160,6 +170,11 @@ func (b *Backup) load(
 	files, description, err := recovery.Inspect(ctx, b.Repository, snapshot.ID)
 	if err != nil {
 		return nil, b.reject(ctx, domain, fmt.Errorf("inspect the snapshot %s: %w", snapshot.ID, err))
+	}
+
+	if b.RepositoryID != "" && (description.Checkpoint != checkpoint || description.Run.String() != run ||
+		description.DomainUUID != domain.UUID) {
+		return nil, fmt.Errorf("%w: the manifest does not match the checkpoint", errNoParent)
 	}
 
 	base := &parent{

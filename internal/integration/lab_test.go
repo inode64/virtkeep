@@ -180,7 +180,8 @@ func (l *lab) setEnvironment(name, value string) {
 
 func (l *lab) backup() *job.Backup {
 	return &job.Backup{
-		Hypervisor: l.client, Repository: l.repository, Logger: slog.New(slog.NewTextHandler(l.t.Output(), nil)),
+		RepositoryID: "",
+		Hypervisor:   l.client, Repository: l.repository, Logger: slog.New(slog.NewTextHandler(l.t.Output(), nil)),
 		Directory: filepath.Join(l.directory, "work"), Host: "lab", RegionSize: regionSize,
 		ScratchReserve: 0, Staging: job.StagingNever, StagingLimit: 0, Timeout: time.Hour, Slots: job.NewSlots(2, 2),
 		FreezeEvery: 0, CompareEvery: 0,

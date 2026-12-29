@@ -68,7 +68,9 @@ type Repository interface {
 type Backup struct {
 	Hypervisor Hypervisor
 	Repository Repository
-	Logger     *slog.Logger
+	// RepositoryID scopes checkpoints to one member of a rotation. Empty keeps the original series.
+	RepositoryID string
+	Logger       *slog.Logger
 	// Slots is shared by all the backups of the program.
 	Slots   *Slots
 	Staging Staging
@@ -183,12 +185,12 @@ func (b *Backup) advance(
 	base := prior.base
 
 	switch {
-	case base == nil && len(prior.checkpoints) != 0:
-		b.Logger.WarnContext(ctx, "cannot merge a checkpoint, making a full backup", "error", err)
-	case base != nil && base.fullReason != "":
+	case base == nil:
+		b.Logger.InfoContext(ctx, "making a full backup", "reason", err)
+	case base.fullReason != "":
 		b.Logger.InfoContext(ctx, "making a full backup", "reason", base.fullReason)
 		prior.base = nil
-	case base != nil:
+	default:
 		base.compare = request.Compare || b.isDue(base.manifest.WholeRead)
 	}
 
@@ -364,7 +366,7 @@ func (b *Backup) attempt(
 	}
 
 	if domain.Checkpointed() {
-		order.Checkpoint = hypervisor.CheckpointPrefix + request.Run.String()
+		order.Checkpoint = b.checkpointPrefix() + request.Run.String()
 	}
 
 	if base != nil {
@@ -398,7 +400,7 @@ func (b *Backup) attempt(
 		return Result{}, unmerged, err
 	}
 
-	b.confirm(cleanup, domain, prior.checkpoints)
+	b.confirm(cleanup, domain, prior)
 
 	b.Logger.InfoContext(ctx, "the backup is stored", "snapshot", result.SnapshotID, "files", result.Files,
 		"read", result.Read, "duration", time.Since(started).Round(time.Millisecond))
@@ -406,13 +408,29 @@ func (b *Backup) attempt(
 	return result, "", b.compare(ctx, base, result)
 }
 
-// Once the new snapshot is verified, no previous bitmap is needed, even after an incremental.
-// Retire the newest first, including any failed attempt.
-func (b *Backup) confirm(ctx context.Context, domain hypervisor.Domain, checkpoints []string) {
-	for _, checkpoint := range slices.Backward(checkpoints) {
-		err := b.Hypervisor.DiscardCheckpoint(ctx, domain, checkpoint)
+// A disconnected repository can still need changes recorded by an intermediate checkpoint.
+// A metadata-only deletion would lose them, even though this repository has a verified backup.
+func (b *Backup) confirm(ctx context.Context, domain hypervisor.Domain, prior history) {
+	remove := b.Hypervisor.DiscardCheckpoint
+	if prior.shared {
+		remove = b.Hypervisor.DeleteCheckpoint
+	}
+
+	for _, checkpoint := range slices.Backward(prior.checkpoints) {
+		err := remove(ctx, domain, checkpoint)
 		if err != nil {
-			b.Logger.WarnContext(ctx, "the previous checkpoint remains until the next run", "error", err)
+			b.Logger.WarnContext(
+				ctx,
+				"the previous checkpoint remains until the next run",
+				"checkpoint",
+				checkpoint,
+				"error",
+				err,
+			)
+
+			if prior.shared {
+				return
+			}
 		}
 	}
 }
