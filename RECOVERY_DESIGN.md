@@ -3,6 +3,8 @@
 ## 1. Principios
 
 - Un punto de recuperación es un snapshot. No hay cadenas que resolver.
+- Las selecciones de VM por fecha o última copia fijan un ID antes de leer el manifiesto.
+  Véase el [ADR 15](docs/adr/0015-seleccion-temporal.md).
 - El repositorio basta para restaurar o navegar: no se necesita el hipervisor original ni ningún estado local.
 - Nunca se modifica la VM original salvo petición explícita.
 

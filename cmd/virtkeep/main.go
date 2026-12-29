@@ -36,7 +36,7 @@ Commands:
   mount MACHINE DIRECTORY          mount a backup in the background with the same options as browse
   mounts                           list the active backup mounts of this user
   unmount DIRECTORY                close a backup mount and release its repository lock
-  restore SNAPSHOT DESTINATION     write a machine or some of its disks as new files
+  restore SNAPSHOT|MACHINE DESTINATION  restore by snapshot ID, or use -latest or -at with a machine
   list                             show the machines of this host and which disks can be backed up
   repositories                     list the primary and secondary repositories without their addresses
   inspect SNAPSHOT                 show the consistency, disks and omissions of a backup

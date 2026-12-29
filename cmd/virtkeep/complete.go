@@ -235,6 +235,8 @@ func (l *typedLine) values(option string) []string {
 	}
 
 	switch option {
+	case "-at":
+		return []string{latest, yesterday}
 	case "-format":
 		return []string{recovery.FormatQCOW2, recovery.FormatRaw}
 	case "-freeze":

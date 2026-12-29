@@ -1,0 +1,112 @@
+package main
+
+import (
+	"errors"
+	"io"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestRecoveryTimes(t *testing.T) {
+	t.Parallel()
+
+	zone, err := time.LoadLocation("Europe/Madrid")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Date(2026, time.March, 30, 1, 15, 0, 0, zone)
+	for _, test := range []struct {
+		input string
+		want  string
+	}{
+		{yesterday, "2026-03-29T23:59:59.999999999+02:00"},
+		{"2026-03-29", "2026-03-29T23:59:59.999999999+02:00"},
+		{"12h", "2026-03-29T13:15:00+02:00"},
+		{"2d", "2026-03-28T01:15:00+01:00"},
+		{"1w", "2026-03-23T01:15:00+01:00"},
+		{"2026-03-28 18:30", "2026-03-28T18:30:00+01:00"},
+		{"2026-03-28 18:30:01", "2026-03-28T18:30:01+01:00"},
+	} {
+		got, parseErr := parseMoment(test.input, now, true)
+		if parseErr != nil || got.Format(time.RFC3339Nano) != test.want {
+			t.Errorf("%s = %s, %v", test.input, got, parseErr)
+		}
+	}
+
+	for _, input := range []string{"", "0h", "-1w", "2m", "999999999999999999999d", "2026-02-29"} {
+		_, err = parseMoment(input, now, true)
+		if !errors.Is(err, errMoment) {
+			t.Errorf("accepted %q", input)
+		}
+	}
+}
+
+func TestRestoreSelection(t *testing.T) {
+	t.Parallel()
+
+	const (
+		latestFlag = "-latest"
+		atFlag     = "-at"
+		oldID      = "aaaaaaaa"
+		nextID     = "bbbbbbbb"
+	)
+
+	list := strings.NewReplacer("s1", oldID, "s2", nextID).Replace(snapshotList)
+	file := configure(t, "{}")
+	program := fakeProgram(t, "echo '"+list+"'")
+
+	for _, test := range []struct {
+		machine string
+		want    string
+		flags   []string
+	}{
+		{webName, nextID, []string{latestFlag}},
+		{"site", nextID, []string{atFlag, latest}},
+		{"u1", oldID, []string{atFlag, "2026-01-01T00:00:00Z"}},
+		{webName, "", []string{atFlag, "2025-12-31T23:59:59Z"}},
+		{oldID, "", []string{latestFlag}},
+		{webName, "", []string{atFlag, "2w", latestFlag}},
+		{oldID, oldID, nil},
+	} {
+		values := newSettings(restoreName, io.Discard)
+		choice := values.addSelection()
+
+		args := append([]string{configOption, file, resticOption, program}, test.flags...)
+
+		err := values.parse(append(args, test.machine, "out"))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		got, err := values.restoreSnapshot(t.Context(), choice)
+		if got != test.want || (err != nil) != (test.want == "") {
+			t.Errorf("%s %q = %q, %v", test.machine, test.flags, got, err)
+		}
+	}
+}
+
+const (
+	machineField  = "machine"
+	snapshotField = "snapshot"
+)
+
+func TestAssistantRejectsMixedSelectors(t *testing.T) {
+	t.Parallel()
+	session := connectAssistant(t, "{}", "exit 1", true)
+
+	for _, args := range []map[string]any{
+		{machineField: webName},
+		{snapshotField: "aabbccdd", latest: true},
+		{machineField: webName, snapshotField: "aabbccdd", "at": yesterday},
+		{machineField: webName, latest: true, "at": "1d"},
+	} {
+		args["destination"] = "new"
+
+		reply, failed := ask(t, session, restoreName, args)
+		if !failed || !strings.Contains(reply, latest) {
+			t.Errorf("restore %v: %s", args, reply)
+		}
+	}
+}

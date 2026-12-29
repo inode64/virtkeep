@@ -166,12 +166,21 @@ func filter(points []Point, keep func(Point) bool) []Point {
 // Find returns the newest complete backup of a machine that was made before a moment, which can be zero for the last
 // one. Instead of a machine, the reference can be the start of the identifier of a snapshot.
 func Find(points []Point, reference string, before time.Time) (Point, error) {
+	return findReference(points, reference, before, before.IsZero())
+}
+
+// FindMachine only accepts a name or UUID, even if it looks like a snapshot prefix.
+func FindMachine(points []Point, reference string, before time.Time) (Point, error) {
+	return findReference(points, reference, before, false)
+}
+
+func findReference(points []Point, reference string, before time.Time, allowSnapshot bool) (Point, error) {
 	identifier, err := Resolve(points, reference, "")
 	if err != nil {
 		return Point{}, err
 	}
 
-	if identifier == "" && before.IsZero() {
+	if identifier == "" && allowSnapshot {
 		return FindSnapshot(points, reference)
 	}
 

@@ -17,8 +17,6 @@ import (
 
 const browseArguments = 2
 
-var errMoment = errors.New("the date must be like 2026-01-31, 2026-01-31 18:30 or 2026-01-31 18:30:05")
-
 func browseCommand(ctx context.Context, arguments []string, stdout, stderr io.Writer) error {
 	return openMount(ctx, browseName, arguments, stdout, stderr, nil)
 }
@@ -34,8 +32,7 @@ func openMount(
 
 	values := newSettings(name, stderr)
 	values.addSecondary()
-	moment := values.flags.String("at", "",
-		"show the last backup made before this `date`, such as 2026-01-31 or \"2026-01-31 18:30\"")
+	selection := values.addSelection()
 	raw := values.flags.Bool("raw", false, "show the disks as image files, and not the files inside them")
 	limit := values.flags.Duration("limit", session,
 		"end after this `time`, because no backup can be deleted from the repository meanwhile")
@@ -55,7 +52,7 @@ func openMount(
 		return fmt.Errorf("%w: the limit must be positive", errUsage)
 	}
 
-	before, err := parseMoment(*moment)
+	before, err := selection.cutoff()
 	if err != nil {
 		return fmt.Errorf("%w: %w", errUsage, err)
 	}
@@ -64,7 +61,7 @@ func openMount(
 		return startMount(ctx, arguments, stdout)
 	}
 
-	point, err := values.mountPoint(ctx, before)
+	point, err := values.recoveryPoint(ctx, before, selection.explicit())
 	if err != nil {
 		return fmt.Errorf("find the backup: %w", err)
 	}
@@ -80,15 +77,6 @@ func openMount(
 		FileSystems: *fileSystems, Diagnostics: stderr,
 		Tag: restic.Tag(catalog.RunTag, point.Run), Ready: ready, Logger: nil, Disks: nil,
 	})
-}
-
-func (s *settings) mountPoint(ctx context.Context, before time.Time) (catalog.Point, error) {
-	points, err := s.points(ctx)
-	if err != nil {
-		return catalog.Point{}, err
-	}
-
-	return catalog.Find(points, s.flags.Arg(0), before)
 }
 
 func (s *settings) browse(
@@ -132,27 +120,4 @@ func (s *settings) browse(
 	}
 
 	return nil
-}
-
-// parseMoment understands local times. A day means its end.
-func parseMoment(text string) (time.Time, error) {
-	if text == "" {
-		return time.Time{}, nil
-	}
-
-	for _, layout := range []string{time.DateTime, "2006-01-02 15:04", time.RFC3339} {
-		//nolint:gosmopolitan // The administrator thinks in local time.
-		moment, err := time.ParseInLocation(layout, text, time.Local)
-		if err == nil {
-			return moment, nil
-		}
-	}
-
-	//nolint:gosmopolitan // The administrator thinks in local time.
-	day, err := time.ParseInLocation(time.DateOnly, text, time.Local)
-	if err != nil {
-		return time.Time{}, errMoment
-	}
-
-	return day.AddDate(0, 0, 1).Add(-time.Nanosecond), nil
 }

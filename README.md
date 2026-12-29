@@ -164,6 +164,9 @@ virtkeep mount -limit 1h web /mnt/web       # devuelve el control cuando los arc
 virtkeep mounts -json                       # sesiones activas de browse y mount
 virtkeep unmount /mnt/web                   # espera al cierre de la sesión y del repositorio
 
+virtkeep restore -latest web /srv/ultima           # última copia completa de esta VM
+virtkeep restore -at "2026-01-31 18:30" web /srv/anterior
+virtkeep restore -at yesterday -disk vda web /srv/ayer.raw
 virtkeep restore 1a2b3c4d /srv/web                 # escribe la VM en un directorio nuevo; con -define, la da de alta
 virtkeep restore -disk vda 1a2b3c4d /srv/vda.raw   # solo un disco
 ```
@@ -187,7 +190,15 @@ El proceso sigue sujeto al límite de tiempo y a las políticas de cierre de ses
 avisos. Puedes combinarlo con `-compare` o indicar las VM por nombre. El resultado es una previsión. Solo al iniciar
 la captura se puede confirmar que el bitmap es utilizable y saber qué bloques han cambiado.
 
-`restore` recibe el identificador de una copia, que muestra `snapshots`, y nunca sobrescribe nada.
+Para `restore` puedes indicar el ID que muestra `snapshots` o usar `-latest` o `-at` junto al nombre o UUID
+de la VM. El destino debe ser nuevo. En `mount` y `browse` basta el nombre para elegir la última copia completa.
+
+Las tres órdenes aceptan `-latest` (equivale a `-at latest`) y `-at` con una fecha u hora límite incluida.
+Se elige la última copia completa hasta ese momento, incluso si es de un día anterior. Una fecha sin hora
+abarca el día entero. Se usa la hora local del servidor, salvo que indiques una zona en formato RFC 3339.
+`yesterday` equivale al final de ayer, `12h` resta doce horas y `2d` o `1w` retroceden dos días o una semana
+a la misma hora local. Si no hay una copia completa que cumpla el límite, la operación falla.
+
 Para usar `consolidate` añade una política de retención. Para `replicate` configura los
 [repositorios secundarios](RESTIC_DESIGN.md#8-replicación). En el principal, `consolidate` conserva también las
 copias pendientes de envío a cualquiera de ellos. Si no puede consultar un secundario, falla antes de borrar.
@@ -288,8 +299,13 @@ virtkeep mcp -allow-write -recovery-root /srv/recuperacion
 | `list_mounts` | `{}` |
 | `unmount` | `{"directory":"consulta"}` |
 | `restore` | `{"snapshot":"1a2b3c4d","disks":["vda"],"destination":"disco.raw"}` |
+| `restore` | `{"machine":"web","latest":true,"destination":"ultima"}` |
+| `restore` | `{"machine":"web","at":"yesterday","destination":"ayer"}` |
 
-`mount` y `browse` aceptan también el ID del snapshot en `machine`, una fecha en `at` y `raw: true` para ver
+En `restore` elige `snapshot` o bien `machine` con `at` o `latest: true`. Para `mount` y `browse` puedes omitir
+ambos selectores. `at` admite los mismos valores que en la CLI.
+
+`mount` y `browse` aceptan también el ID del snapshot en `machine` sin selectores y `raw: true` para ver
 las imágenes. La sesión de `mount` continúa al terminar la petición. Usa `unmount` para liberar el repositorio.
 La consulta `list_mounts` incluye las sesiones locales del usuario. MCP solo puede montar, desmontar o
 restaurar directamente bajo el directorio elegido. Los nombres de destino deben tener un único componente.

@@ -1,0 +1,157 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/inode64/virtkeep/internal/catalog"
+)
+
+const (
+	latest    = "latest"
+	yesterday = "yesterday"
+)
+
+var errMoment = errors.New("expected a date such as 2026-01-31, 2026-01-31 18:30, yesterday, 12h, 2d or 1w")
+
+type selection struct {
+	At     string `json:"at,omitempty"     jsonschema:"local date or time, yesterday, 12h, 2d, 1w or latest"`
+	Latest bool   `json:"latest,omitempty" jsonschema:"use the newest complete backup of this machine instead of at"`
+}
+
+func (s *settings) addSelection() *selection {
+	var choice selection
+	s.flags.Func(
+		"at",
+		"last complete backup up to this `date` or time, yesterday, 12h, 2d, 1w or latest",
+		nonEmpty(&choice.At),
+	)
+	s.flags.BoolVar(&choice.Latest, latest, false, "use the last complete backup of the named machine")
+
+	return &choice
+}
+
+func (choice selection) explicit() bool { return choice.Latest || choice.At != "" }
+
+func (choice selection) appendOptions(options []string) []string {
+	if choice.At != "" {
+		options = append(options, "-at="+choice.At)
+	}
+
+	if choice.Latest {
+		options = append(options, "-latest")
+	}
+
+	return options
+}
+
+func (choice selection) cutoff() (time.Time, error) {
+	if choice.Latest && choice.At != "" {
+		return time.Time{}, fmt.Errorf("%w: -latest and -at cannot be combined", errUsage)
+	}
+
+	if choice.At == "" || choice.At == latest {
+		return time.Time{}, nil
+	}
+
+	moment, err := parseMoment(choice.At, time.Now(), true)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("%w: -at: %w", errUsage, err)
+	}
+
+	return moment, nil
+}
+
+// A calendar day can be shorter or longer than 24 hours in the operator's time zone.
+func parseMoment(text string, now time.Time, end bool) (time.Time, error) {
+	if text == yesterday {
+		text = now.AddDate(0, 0, -1).Format(time.DateOnly)
+	}
+
+	day, err := time.ParseInLocation(time.DateOnly, text, now.Location())
+	if err == nil && day.Year() > 0 {
+		if end {
+			day = day.AddDate(0, 0, 1).Add(-time.Nanosecond)
+		}
+
+		return day, nil
+	}
+
+	for _, layout := range []string{time.DateTime, "2006-01-02 15:04", time.RFC3339} {
+		moment, parseErr := time.ParseInLocation(layout, text, now.Location())
+		if parseErr == nil && moment.Year() > 0 && !moment.IsZero() {
+			return moment, nil
+		}
+	}
+
+	return relativeMoment(text, now)
+}
+
+func relativeMoment(text string, now time.Time) (time.Time, error) {
+	const (
+		daysPerWeek = 7
+		countBits   = 16
+	)
+
+	if len(text) < len("1h") {
+		return time.Time{}, errMoment
+	}
+
+	count, err := strconv.ParseUint(text[:len(text)-1], 10, countBits)
+	if err != nil || count == 0 {
+		return time.Time{}, errMoment
+	}
+
+	switch text[len(text)-1] {
+	case 'h':
+		return now.Add(-time.Duration(count) * time.Hour), nil
+	case 'd':
+		return now.AddDate(0, 0, -int(count)), nil
+	case 'w':
+		return now.AddDate(0, 0, -daysPerWeek*int(count)), nil
+	default:
+		return time.Time{}, errMoment
+	}
+}
+
+func (s *settings) recoveryPoint(ctx context.Context, before time.Time, machineOnly bool) (catalog.Point, error) {
+	points, err := s.points(ctx)
+	if err != nil {
+		return catalog.Point{}, err
+	}
+
+	if machineOnly {
+		return catalog.FindMachine(points, s.flags.Arg(0), before)
+	}
+
+	return catalog.Find(points, s.flags.Arg(0), before)
+}
+
+// Resolve once. Passing a moving Restic reference to each read could mix snapshots or machines.
+func (s *settings) restoreSnapshot(ctx context.Context, choice *selection) (string, error) {
+	snapshot := s.flags.Arg(0)
+
+	if choice.explicit() {
+		before, err := choice.cutoff()
+		if err != nil {
+			return "", err
+		}
+
+		point, err := s.recoveryPoint(ctx, before, true)
+		if err != nil {
+			return "", fmt.Errorf("find the backup: %w", err)
+		}
+
+		snapshot = point.Snapshot
+	}
+
+	if snapshot == "" || strings.Trim(snapshot, "0123456789abcdef") != "" {
+		return "", fmt.Errorf("%w: %q is not the identifier of a snapshot", errUsage, snapshot)
+	}
+
+	return snapshot, nil
+}

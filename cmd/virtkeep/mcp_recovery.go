@@ -16,26 +16,29 @@ import (
 
 var (
 	errDestination = errors.New("choose one name directly under the recovery root, without symbolic links")
+	errReference   = errors.New("choose a snapshot ID or a machine with at or latest")
 	errRoot        = errors.New("the recovery root must be a directory owned by this user, writable only by its owner")
 )
 
 type restoreInput struct {
 	repositoryInput
+	selection
 
-	Snapshot    string   `json:"snapshot"         jsonschema:"ID of the snapshot to restore"`
-	Destination string   `json:"destination"      jsonschema:"new file or directory under the recovery root"`
-	Format      string   `json:"format,omitempty" jsonschema:"raw or qcow2"`
-	Name        string   `json:"name,omitempty"   jsonschema:"new name of the recovered machine"`
-	Disks       []string `json:"disks,omitempty"  jsonschema:"disk names; omit for the entire machine"`
-	Define      bool     `json:"define,omitempty" jsonschema:"register the VM in libvirt without starting it"`
+	Snapshot    string   `json:"snapshot,omitempty" jsonschema:"snapshot ID instead of machine and at or latest"`
+	Machine     string   `json:"machine,omitempty"  jsonschema:"machine name or UUID, requires at or latest"`
+	Destination string   `json:"destination"        jsonschema:"new file or directory under the recovery root"`
+	Format      string   `json:"format,omitempty"   jsonschema:"raw or qcow2"`
+	Name        string   `json:"name,omitempty"     jsonschema:"new name of the recovered machine"`
+	Disks       []string `json:"disks,omitempty"    jsonschema:"disk names; omit for the entire machine"`
+	Define      bool     `json:"define,omitempty"   jsonschema:"register the VM in libvirt without starting it"`
 }
 
 type mountInput struct {
 	repositoryInput
+	selection
 
 	Machine     string   `json:"machine"                jsonschema:"machine, UUID or snapshot ID"`
 	Directory   string   `json:"directory"              jsonschema:"mount directory under the recovery root"`
-	At          string   `json:"at,omitempty"           jsonschema:"latest backup up to this date or time"`
 	Limit       string   `json:"limit,omitempty"        jsonschema:"mount duration such as 30m (default 8h)"`
 	FileSystems []string `json:"file_systems,omitempty" jsonschema:"guest devices such as /dev/sda1 or /dev/sda2:/boot"`
 	Raw         bool     `json:"raw,omitempty"          jsonschema:"show raw disks instead of files"`
@@ -45,15 +48,32 @@ type unmountInput struct {
 	Directory string `json:"directory" jsonschema:"mount directory under the recovery root"`
 }
 
+func (input restoreInput) reference() (string, error) {
+	if input.Snapshot != "" && input.Machine == "" && !input.explicit() {
+		return input.Snapshot, nil
+	}
+
+	if input.Snapshot == "" && input.Machine != "" && input.Latest != (input.At != "") {
+		return input.Machine, nil
+	}
+
+	return "", errReference
+}
+
 func (s *settings) addRecovery(server *mcp.Server, root string) {
 	addAction(server, restoreCommandName, "Restore a snapshot to a new destination. Optionally define the VM.", false,
 		func(ctx context.Context, input restoreInput) (any, error) {
+			reference, err := input.reference()
+			if err != nil {
+				return nil, err
+			}
+
 			destination, err := recoveryPath(root, input.Destination)
 			if err != nil {
 				return nil, err
 			}
 
-			options := input.options()
+			options := input.appendOptions(input.options())
 			if input.Format != "" {
 				options = append(options, "-format="+input.Format)
 			}
@@ -70,7 +90,7 @@ func (s *settings) addRecovery(server *mcp.Server, root string) {
 				options = append(options, "-disk="+disk)
 			}
 
-			return s.callCLI(ctx, restoreCommandName, options, input.Snapshot, destination)
+			return s.callCLI(ctx, restoreCommandName, options, reference, destination)
 		})
 
 	addAction(server, mountName, "Mount a backup read-only in the background. Use unmount to release its lock.", false,
@@ -97,18 +117,19 @@ func (s *settings) addRecovery(server *mcp.Server, root string) {
 }
 
 func (s *settings) mountBackup(ctx context.Context, root, command string, input mountInput) (any, error) {
+	_, err := input.cutoff()
+	if err != nil {
+		return nil, err
+	}
+
 	directory, err := recoveryPath(root, input.Directory)
 	if err != nil {
 		return nil, err
 	}
 
-	options := input.options()
+	options := input.appendOptions(input.options())
 	if input.Raw {
 		options = append(options, "-raw")
-	}
-
-	if input.At != "" {
-		options = append(options, "-at="+input.At)
 	}
 
 	if input.Limit != "" {

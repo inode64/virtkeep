@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -45,9 +46,7 @@ func TestMCPOperations(t *testing.T) {
 	}](program(), "snapshots", configFlag, file, "-json", machine.name)[0].Snapshot
 
 	client.recover(machine, root, first)
-
-	machine.write(firstDrive, 0, block, secondLetter)
-	client.call(t, backupCommand, machines)
+	client.recoverByDate(machine, file, root, machines)
 
 	client.call(t, "replicate", machines)
 
@@ -140,5 +139,35 @@ func (client assistant) recover(machine *lab, root, first string) {
 
 	if fileDigest(t, filepath.Join(root, "recovered.raw")) != machine.digests()[firstDrive] {
 		t.Error("the restored disk differs")
+	}
+}
+
+func (client assistant) recoverByDate(machine *lab, file, root string, machines map[string]any) {
+	const firstDrive = "vda"
+
+	t := machine.t
+	t.Helper()
+
+	original := machine.digests()[firstDrive]
+	between := time.Now().Format(time.RFC3339Nano)
+
+	time.Sleep(time.Second)
+
+	machine.write(firstDrive, 0, block, secondLetter)
+	client.call(t, backupCommand, machines)
+
+	client.call(t, "restore", map[string]any{
+		"machine": machine.name, "at": between, "destination": "earlier.raw", "disks": []string{firstDrive},
+	})
+
+	if fileDigest(t, filepath.Join(root, "earlier.raw")) != original {
+		t.Error("restoring by date chose the wrong backup")
+	}
+
+	last := filepath.Join(root, "last.raw")
+	machine.command(program(), "restore", configFlag, file, "-latest", "-disk", firstDrive, machine.name, last)
+
+	if fileDigest(t, last) != machine.digests()[firstDrive] {
+		t.Error("restoring the latest disk chose the wrong backup")
 	}
 }

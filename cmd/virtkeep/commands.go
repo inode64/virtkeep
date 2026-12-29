@@ -253,6 +253,7 @@ func (s *settings) connect() (*hypervisor.Client, error) {
 
 func restoreCommand(ctx context.Context, arguments []string, stdout, stderr io.Writer) error {
 	values := newSettings(restoreCommandName, stderr)
+	selection := values.addSelection()
 	values.addSecondary()
 	values.addLibvirt()
 	format := values.flags.String("format", "",
@@ -267,17 +268,18 @@ func restoreCommand(ctx context.Context, arguments []string, stdout, stderr io.W
 		return err
 	}
 
-	snapshot, destination := values.flags.Arg(0), values.flags.Arg(1)
+	destination := values.flags.Arg(1)
 
 	switch {
 	case *format != "" && *format != recovery.FormatRaw && *format != recovery.FormatQCOW2:
 		return fmt.Errorf("%w: the format must be qcow2 or raw", errUsage)
 	case len(*disks) != 0 && (*name != "" || *define):
 		return fmt.Errorf("%w: -name and -define are for a whole machine", errUsage)
-	// Restic would look for "latest" again for each part, and could mix two backups, even of different machines.
-	// And it takes an empty identifier as the only snapshot of a repository.
-	case snapshot == "" || strings.Trim(snapshot, "0123456789abcdef") != "":
-		return fmt.Errorf("%w: %q is not the identifier of a snapshot", errUsage, snapshot)
+	}
+
+	snapshot, err := values.restoreSnapshot(ctx, selection)
+	if err != nil {
+		return err
 	}
 
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
