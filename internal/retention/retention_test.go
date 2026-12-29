@@ -188,6 +188,7 @@ func TestSalvagePeriod(t *testing.T) {
 	points[5].Time = time.Time{}
 
 	chosen := policy(func(p *retention.Policy) { p.Last, p.KeepIncomplete = 1, 2*time.Hour })
+
 	err := chosen.Validate()
 	if err != nil {
 		t.Fatal(err)

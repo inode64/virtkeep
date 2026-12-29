@@ -183,3 +183,31 @@ func (l *lab) mountDamaged(file, snapshot string, expected []byte) {
 		t.Fatalf("read a damaged region without EIO: %v", err)
 	}
 }
+
+func TestSalvageRetention(t *testing.T) {
+	t.Parallel()
+	machine := newLab(t)
+	now := time.Now()
+	data := bytes.Repeat([]byte{firstLetter}, block)
+	complete := machine.salvageSnapshot(now.Add(-72*time.Hour), data, data)
+	expired := machine.salvageSnapshot(now.Add(-48*time.Hour), data, nil)
+	recent := machine.salvageSnapshot(now.Add(-time.Hour), data, nil)
+
+	file := machine.localConfig()
+	check(t, os.WriteFile(file, []byte("retention: {last: 1, keep_incomplete: 24h}\n"), 0o600))
+
+	preview := machine.command(program(), "consolidate", configFlag, file, "-dry-run")
+	if !strings.Contains(preview, expired) || strings.Contains(preview, recent) || strings.Contains(preview, complete) {
+		t.Fatalf("unexpected deletion plan: %s", preview)
+	}
+
+	removed := machine.command(program(), "consolidate", configFlag, file, "-prune=false")
+	if removed != preview {
+		t.Fatalf("deleted %q, planned %q", removed, preview)
+	}
+
+	kept := machine.commandList[catalog.Point](program(), "snapshots", configFlag, file, "-json")
+	if len(kept) != 2 || kept[0].Snapshot != complete || kept[1].Snapshot != recent {
+		t.Fatalf("unexpected remaining points: %v", kept)
+	}
+}
