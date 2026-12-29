@@ -213,6 +213,15 @@ func (c *Config) Secondary(name string) (Restic, bool) {
 	return secondary, true
 }
 
+// ValidatePaths rejects relative paths, because the working directory depends on who starts the program.
+func (c *Config) ValidatePaths() error {
+	return errors.Join(
+		requireAbsolute("libvirt.socket", c.Libvirt.Socket),
+		requireAbsolute("libvirt.tpm_directory", c.Libvirt.TPMDirectory),
+		requireAbsolute("backup.directory", c.Backup.Directory),
+	)
+}
+
 func read(file *os.File) ([]byte, error) {
 	information, err := file.Stat()
 	if err != nil {
@@ -243,7 +252,7 @@ func (c *Config) decode(data []byte) error {
 	}
 
 	return errors.Join(
-		c.validatePaths(),
+		c.ValidatePaths(),
 		c.Restic.validate(),
 		c.Restic.validateRotation(),
 		validateMachines(c.Machines, c.ExcludeMachines),
@@ -413,15 +422,6 @@ func validateNotifiers(channels map[string]notify.Channel) error {
 	}
 
 	return errors.Join(failures...)
-}
-
-// validatePaths rejects relative paths, because the working directory depends on who starts the program.
-func (c *Config) validatePaths() error {
-	return errors.Join(
-		requireAbsolute("libvirt.socket", c.Libvirt.Socket),
-		requireAbsolute("libvirt.tpm_directory", c.Libvirt.TPMDirectory),
-		requireAbsolute("backup.directory", c.Backup.Directory),
-	)
 }
 
 func requireAbsolute(key, path string) error {

@@ -291,6 +291,44 @@ func TestNoHome(t *testing.T) {
 	}
 }
 
+func TestRelativePathOverrides(t *testing.T) {
+	t.Parallel()
+
+	for _, contents := range []string{"{}", `
+libvirt: {socket: /run/libvirt/test.sock, tpm_directory: /var/lib/test}
+backup: {directory: /var/lib/test}
+`} {
+		path := configure(t, contents)
+
+		for _, option := range []string{socketOption, "-tpm-directory", "-directory"} {
+			values := newSettings(backupName, io.Discard)
+			values.addLibvirt()
+			values.addBackup()
+
+			err := values.parse([]string{configOption, path, option, "relative"})
+			if err == nil || !errors.Is(err, errUsage) || !strings.Contains(err.Error(), "absolute") {
+				t.Errorf("%s relative with %q: got %v, want an absolute path usage error", option, contents, err)
+			}
+		}
+
+		values := newSettings(backupName, io.Discard)
+		values.addLibvirt()
+		values.addBackup()
+
+		err := values.parse(
+			[]string{configOption, path, socketOption, "/sock", "-tpm-directory", "/tpm", "-directory", "/work"},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if values.Libvirt.Socket != "/sock" || values.Libvirt.TPMDirectory != "/tpm" ||
+			values.Backup.Directory != "/work" {
+			t.Errorf("absolute overrides lost with %q", contents)
+		}
+	}
+}
+
 func TestScratchReserveCannotBeDisabled(t *testing.T) {
 	t.Parallel()
 

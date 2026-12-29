@@ -181,6 +181,12 @@ func (s *settings) parse(arguments []string) error {
 		return err
 	}
 
+	// Loading the file can mask a relative option until the second parse, after the file passed validation.
+	err = s.ValidatePaths()
+	if err != nil {
+		return fmt.Errorf("%w: %w", errUsage, err)
+	}
+
 	err = s.load()
 	if err != nil {
 		return err
