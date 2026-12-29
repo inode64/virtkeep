@@ -4,12 +4,15 @@ package post
 
 import (
 	"bytes"
+	"cmp"
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
-	"strings"
+	"syscall"
 	"time"
 )
 
@@ -22,6 +25,9 @@ const (
 var (
 	errAddress = errors.New("invalid address")
 	errRefused = errors.New("the server refused the message")
+	errHTTP    = errors.New("HTTP exchange failed")
+	errDNS     = errors.New("DNS lookup failed")
+	errTLS     = errors.New("TLS certificate verification failed")
 )
 
 // Sender sends messages.
@@ -91,24 +97,45 @@ func (s Sender) attempt(ctx context.Context, address, contentType string, body [
 
 	response, err := client.Do(request)
 	if err != nil {
-		if failure, found := errors.AsType[*url.Error](err); found {
-			err = failure.Err
-		}
-
-		return true, fmt.Errorf("send the message: %w", err)
+		return true, fmt.Errorf("send the message: %w", safeCause(err))
 	}
 
 	err = response.Body.Close()
-	if response.StatusCode >= http.StatusMultipleChoices {
-		temporary := response.StatusCode >= http.StatusInternalServerError ||
-			response.StatusCode == http.StatusTooManyRequests
+	if code := response.StatusCode; code >= http.StatusMultipleChoices {
+		temporary := code >= http.StatusInternalServerError || code == http.StatusTooManyRequests
 
-		return temporary, fmt.Errorf("%w: %s", errRefused, strings.TrimSpace(response.Status))
+		// The server can include the private path in its reason phrase.
+		return temporary, fmt.Errorf("%w: %d %s", errRefused, code, cmp.Or(http.StatusText(code), "unknown status"))
 	}
 
 	if err != nil {
-		return false, fmt.Errorf("finish the message: %w", err)
+		return false, fmt.Errorf("finish the message: %w", safeCause(err))
 	}
 
 	return false, nil
+}
+
+// Even the cause inside a url.Error can quote a private address, for example in a malformed Location header.
+func safeCause(err error) error {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return context.DeadlineExceeded
+	}
+
+	if errors.Is(err, context.Canceled) {
+		return context.Canceled
+	}
+
+	if _, found := errors.AsType[*net.DNSError](err); found {
+		return errDNS
+	}
+
+	if _, found := errors.AsType[*tls.CertificateVerificationError](err); found {
+		return errTLS
+	}
+
+	if code, found := errors.AsType[syscall.Errno](err); found {
+		return code
+	}
+
+	return errHTTP
 }

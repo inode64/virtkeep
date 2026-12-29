@@ -2,10 +2,14 @@ package post_test
 
 import (
 	"context"
+	"crypto/tls"
+	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"syscall"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -79,16 +83,82 @@ func TestOnceDoesNotInsist(t *testing.T) {
 	}
 }
 
-type brokenTransport struct{}
+// A server can echo the private path in its status line or a malformed redirect.
+type echoTransport int
 
-func (brokenTransport) RoundTrip(*http.Request) (*http.Response, error) {
-	return nil, io.ErrUnexpectedEOF
+var errEcho = errors.New("could not finish " + target)
+
+type echoBody struct{ io.ReadCloser }
+
+func (echoBody) Close() error { return errEcho }
+
+func (code echoTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	reply := httptest.NewRecorder()
+	reply.Header().Set("Location", request.URL.Path+"%")
+	reply.WriteHeader(int(code))
+
+	response := reply.Result()
+	response.Status += " " + request.URL.Path
+	response.Body = echoBody{response.Body}
+
+	return response, nil
+}
+
+func TestServerCannotExposeTheAddress(t *testing.T) {
+	t.Parallel()
+
+	for _, status := range []int{http.StatusForbidden, http.StatusFound, http.StatusOK} {
+		sender := post.Sender{Transport: echoTransport(status)}
+
+		err := sender.Once(t.Context(), target, plain, nil)
+		if err == nil || strings.Contains(err.Error(), "secret") {
+			t.Errorf("status %d: error = %v", status, err)
+		} else if status == http.StatusForbidden && !strings.Contains(err.Error(), "403 Forbidden") {
+			t.Errorf("missing HTTP status: %v", err)
+		}
+	}
+}
+
+type brokenTransport struct{ cause error }
+
+func (b brokenTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, b.cause
+}
+
+func TestSafeFailureDetails(t *testing.T) {
+	t.Parallel()
+
+	var (
+		dns         net.DNSError
+		certificate tls.CertificateVerificationError
+	)
+
+	dns.Name = target
+	certificate.Err = errEcho
+
+	for _, test := range []struct {
+		cause error
+		want  string
+	}{
+		{&dns, "DNS"},
+		{&certificate, "TLS"},
+		{syscall.ECONNREFUSED, syscall.ECONNREFUSED.Error()},
+		{context.Canceled, context.Canceled.Error()},
+		{context.DeadlineExceeded, context.DeadlineExceeded.Error()},
+	} {
+		sender := post.Sender{Transport: brokenTransport{cause: test.cause}}
+
+		err := sender.Once(t.Context(), target, plain, nil)
+		if err == nil || !strings.Contains(err.Error(), test.want) || strings.Contains(err.Error(), "secret") {
+			t.Errorf("%T: got %v, want only the safe cause %q", test.cause, err, test.want)
+		}
+	}
 }
 
 func TestErrorsDoNotShowTheAddress(t *testing.T) {
 	t.Parallel()
 
-	sender := post.Sender{Transport: brokenTransport{}}
+	sender := post.Sender{Transport: brokenTransport{cause: io.ErrUnexpectedEOF}}
 	ctx, cancel := context.WithTimeout(t.Context(), time.Nanosecond)
 
 	defer cancel()
