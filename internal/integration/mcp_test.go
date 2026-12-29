@@ -13,6 +13,13 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+const (
+	snapshotKey    = "snapshot"
+	machineKey     = "machine"
+	destinationKey = "destination"
+	disksKey       = "disks"
+)
+
 // TestMCPOperations uses the same stdio boundary as a remote assistant, with a private
 // hypervisor, a disposable Restic repository and no notification channels.
 func TestMCPOperations(t *testing.T) {
@@ -110,7 +117,6 @@ func (client assistant) recover(machine *lab, root, first string) {
 
 	const (
 		firstDrive     = "vda"
-		snapshotKey    = "snapshot"
 		mountDirectory = "mounted"
 		rawKey         = "raw"
 	)
@@ -119,7 +125,7 @@ func (client assistant) recover(machine *lab, root, first string) {
 	client.call(
 		t,
 		"mount",
-		map[string]any{"machine": machine.name, "directory": mountDirectory, rawKey: true, "limit": "2m"},
+		map[string]any{machineKey: machine.name, "directory": mountDirectory, rawKey: true, "limit": "2m"},
 	)
 
 	if !strings.Contains(client.call(t, "list_mounts", nil), first) {
@@ -134,7 +140,7 @@ func (client assistant) recover(machine *lab, root, first string) {
 	client.call(
 		t,
 		"restore",
-		map[string]any{snapshotKey: first, "destination": "recovered.raw", "disks": []string{firstDrive}},
+		map[string]any{snapshotKey: first, destinationKey: "recovered.raw", disksKey: []string{firstDrive}},
 	)
 
 	if fileDigest(t, filepath.Join(root, "recovered.raw")) != machine.digests()[firstDrive] {
@@ -157,7 +163,7 @@ func (client assistant) recoverByDate(machine *lab, file, root string, machines 
 	client.call(t, backupCommand, machines)
 
 	client.call(t, "restore", map[string]any{
-		"machine": machine.name, "at": between, "destination": "earlier.raw", "disks": []string{firstDrive},
+		machineKey: machine.name, "at": between, destinationKey: "earlier.raw", disksKey: []string{firstDrive},
 	})
 
 	if fileDigest(t, filepath.Join(root, "earlier.raw")) != original {
