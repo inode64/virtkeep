@@ -37,11 +37,14 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: '24'
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115  # v6.1.1
+        with:
+          version: '12.31.0'
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: |
             ~/.cache/pip
-            ~/.npm
+            ~/.local/share/pnpm/store
           key: tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/versions.mk') }}
       - name: Install pinned analysis tools
         run: make tools

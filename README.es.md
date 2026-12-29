@@ -611,7 +611,7 @@ congelación con un agente de prueba y, si está instalado `guestmount`, la nave
 El hipervisor necesita `mkisofs`. Usa una imagen de Alpine Linux con UEFI, cloud-init, Python 3 y herramientas
 de ext4.
 
-`make tools` necesita Go, Python 3 y npm. `make check` revisa también las unidades de systemd si encuentra
+`make tools` necesita Go, Python 3, Node.js y pnpm 12. `make check` revisa también las unidades de systemd si encuentra
 `systemd-analyze`. Las mismas comprobaciones se ejecutan en GitHub Actions, junto con CodeQL
 cuando el repositorio es público. Las pruebas de integración no se ejecutan allí: necesitan KVM, QEMU, libvirt, FUSE y
 Restic. `make test-system` no toca el libvirt del equipo: usa uno propio, con ficheros y dispositivos privados. Las

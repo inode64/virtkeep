@@ -44,7 +44,8 @@ tools-python:
 		yamllint==$(YAMLLINT_VERSION) shellcheck-py==$(SHELLCHECK_PY_VERSION)
 
 tools-node:
-	npm install --prefix "$(CURDIR)/bin/node" --no-audit --no-fund --save-exact markdownlint-cli@$(MARKDOWNLINT_VERSION)
+	mkdir -p "$(CURDIR)/bin/node"
+	pnpm --dir "$(CURDIR)/bin/node" add --ignore-scripts --save-exact markdownlint-cli@$(MARKDOWNLINT_VERSION)
 
 lint-config:
 	golangci-lint config verify

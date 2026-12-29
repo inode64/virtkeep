@@ -607,7 +607,8 @@ With `VIRTKEEP_GUEST_IMAGE=<qcow2 image>` they also test the restore and the sta
 test agent and, if `guestmount` is installed, the browsing of its files. The hypervisor needs `mkisofs`. Use an Alpine
 Linux image with UEFI, cloud-init, Python 3 and the ext4 tools.
 
-`make tools` needs Go, Python 3 and npm. `make check` also checks the systemd units if it finds `systemd-analyze`. The
+`make tools` needs Go, Python 3, Node.js and pnpm 12.
+`make check` also checks the systemd units if it finds `systemd-analyze`. The
 same checks run in GitHub Actions, together with CodeQL when the repository is public. The integration tests do not run
 there: they need KVM, QEMU, libvirt, FUSE and Restic. `make test-system` does not touch the libvirt of the host: it uses
 one of its own, with private files and devices. The tested versions are in
