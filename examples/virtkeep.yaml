@@ -84,8 +84,9 @@ backup:
 # exclude_machines: [sandbox]
 
 # The machines that "virtkeep backup" copies when it is not given any name. The commands consolidate,
-# replicate, verify and status also work on them, and only if this host made their backups: leave the list empty in a
-# computer that maintains the repository of others. Empty by default.
+# replicate, verify and status also work on them, and only if this host made their backups.
+# To maintain all machines in the repository, omit the key or write "machines: []".
+# A key with only comments below it or a blank item after a dash is an error.
 machines:
   - name: web
     # Only these libvirt targets are backed up. Omit include to select all writable disks.

@@ -17,3 +17,5 @@ This will be the first published version. Until now virtkeep was built from its 
 - `virtkeep status` finds the late backups, and Healthchecks, email, Slack, Telegram or a webhook receive the failures.
 - `virtkeep mcp` answers the queries of an AI assistant. It changes nothing unless it is started with `-allow-write`.
 - A package for Debian, and an archive for other distributions, on x86-64. The systemd timers are not enabled.
+- A null `machines` value or list entry now stops the command before repository access. To select all machines
+  for maintenance, omit the key or use `machines: []`.

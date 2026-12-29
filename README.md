@@ -400,9 +400,12 @@ Use `exclude_machines: [sandbox]` to silence that warning. The selection of back
 `inspect_snapshot` returns the same detail. The sizes in JSON are in bytes.
 
 `list`, `repositories`, `snapshots`, `inspect` and `status` accept `-json`. Only `doctor`, `backup`, `list`,
-`restore -define` and the MCP query `list_machines` need libvirt. The machines of the configuration are those of the
-hypervisor itself: on another host, use a file without `machines`, and `consolidate`, `replicate`, `verify` and
-`status` apply to all those of the repository.
+`restore -define` and the MCP query `list_machines` need libvirt.
+
+The configured machines belong to this hypervisor. To maintain all machines in the repository from another host,
+omit `machines` or write `machines: []`. This applies to `consolidate`, `replicate`, `verify` and `status` without
+an explicit selection. Leaving just comments under `machines:` or a blank list item is an error.
+Run `virtkeep consolidate -dry-run` to check which snapshots the policy would delete.
 
 If you change the name of a machine, update it in `machines` too. These four commands ask libvirt for its UUID and take
 the earlier backups into account, even if the machine is off. Without access to libvirt, they need that the name

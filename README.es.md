@@ -407,9 +407,12 @@ Usa `exclude_machines: [laboratorio]` para silenciar ese aviso. La selección de
 
 `list`, `repositories`, `snapshots`, `inspect` y `status` admiten `-json`.
 Solo necesitan libvirt `doctor`, `backup`, `list`, `restore -define` y
-la consulta `list_machines` de MCP. Las VM de la configuración son las del propio hipervisor:
-en otra máquina se usa un fichero sin `machines`, y `consolidate`, `replicate`, `verify` y `status` se aplican a todas
-las del repositorio.
+la consulta `list_machines` de MCP.
+
+Las VM de la configuración son las del propio hipervisor. Para mantener todas las VM del repositorio desde otro
+equipo, omite `machines` o escribe `machines: []`. Esto se aplica a `consolidate`, `replicate`, `verify` y `status`
+sin selección explícita. Dejar solo comentarios bajo `machines:` o un elemento de la lista vacío es un error.
+Usa `virtkeep consolidate -dry-run` para comprobar qué copias eliminaría la política.
 
 Si cambias el nombre de una VM, actualízalo también en `machines`. Estas cuatro órdenes consultan su UUID en
 libvirt y tienen en cuenta las copias anteriores, incluso si la VM está apagada. Sin acceso a libvirt, necesitan

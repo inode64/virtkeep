@@ -284,7 +284,8 @@ Reglas:
   caducadas van al principio de la lista de borrado.
 - Con VM en la configuración, solo se tocan esas, y solo si su última copia la hizo este hipervisor. Si no hay ninguna,
   por ejemplo porque el nombre del equipo es otro, es un fallo. Sin VM en la configuración, por ejemplo en una máquina de
-  mantenimiento, se aplica a todas.
+  mantenimiento, se aplica a todas. Para ello se omite `machines` o se escribe `machines: []`.
+  Un [valor nulo](docs/adr/0018-seleccion-nula.md) detiene la orden antes de abrir el repositorio.
 - La política se elige con el nombre configurado y se aplica al historial del UUID, incluidos los puntos con nombres
   anteriores. Si libvirt no proporciona el UUID, se busca el nombre entre las copias de este hipervisor. Si pertenece
   a varios UUID o dos nombres configurados eligen la misma VM, la orden falla antes de borrar.
