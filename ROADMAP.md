@@ -50,6 +50,7 @@ definición de la VM restaurada con las rutas nuevas y MCP con consultas por def
 - ✔ Contraste periódico.
 - ✔ `check` programado y `virtkeep verify -restore`.
 - ✔ Repositorios secundarios.
+- ✔ [Repositorios rotatorios con incrementales independientes](README.md#discos-usb-rotatorios).
 - ✔ Prueba con un secundario desconectado.
 - ✔ Instalación: `make install`, timers de systemd, ejemplo de cron, ebuild y un `release.yml` que adjunta el binario a
   cada versión publicada.
@@ -82,5 +83,6 @@ binario.
 | Selección explícita del fichero, el repositorio y los discos | [ADR 12](docs/adr/0012-seleccion-explicita.md) |
 | Operaciones MCP con escritura | [ADR 14](docs/adr/0014-operaciones-mcp.md) |
 | Control local de montajes | [ADR 13](docs/adr/0013-montajes.md) |
+| Series independientes por repositorio rotatorio | [ADR 17](docs/adr/0017-rotacion.md) |
 | `restic mount` como fuente para navegar | Funciona en local; medir en remoto |
 | Montaje de los sistemas de ficheros del invitado | `guestmount`, o el disco como fichero |

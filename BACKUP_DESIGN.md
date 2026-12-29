@@ -4,7 +4,7 @@
 
 - **Checkpoint**: instante registrado por libvirt a partir del cual QEMU anota los bloques modificados en un bitmap
   persistente dentro del qcow2.
-- **Checkpoint confirmado**: el asociado al último snapshot verificado. Normalmente es el único que existe.
+- **Checkpoint confirmado**: el asociado al último snapshot verificado. Normalmente hay uno por serie.
 - **Región**: fragmento de tamaño fijo de un disco virtual; unidad de lectura y almacenamiento.
 - **FULL**: se leen todas las regiones asignadas. **Incremental**: solo las que tienen bloques modificados. El snapshot
   resultante es completo en ambos casos.
@@ -48,8 +48,26 @@ Reglas:
 - `DomainAbortJob` cierra el job y conserva C2, pero responde antes de que QEMU termine. Esperar a que
   `DomainBackupGetXMLDesc` diga que no hay job antes de tocar los checkpoints o empezar otra copia.
 - No tocar los bitmaps con `qemu-img` ni con QMP.
-- Nombrar los checkpoints `virtkeep-<uuid de ejecución>` y no borrar los que no tengan ese prefijo: pueden ser de otra
-  herramienta.
+- En el modo clásico los checkpoints se llaman `virtkeep-<uuid de ejecución>`. Reservar el prefijo
+  `virtkeep-rot-` para la rotación y dejar intactos los checkpoints de otras herramientas.
+
+### Rotación de repositorios
+
+Con [rotación](docs/adr/0017-rotacion.md) el ciclo anterior se aplica por repositorio. Por ejemplo,
+con A1 → B1, al volver A se inicia un incremental desde A1 y se crea A2 en la misma llamada.
+Al verificar A2 se fusiona o retira A1 mediante el borrado normal de libvirt. Quedan B1 → A2.
+Otra copia en A deja B1 → A3. Al borrar A2 sus cambios se fusionan con B1.
+
+Para comprobar la continuidad se usa el parentesco de toda la cadena. Solo se buscan padres del
+repositorio conectado, cuyo manifiesto debe identificar la VM, la ejecución y el checkpoint.
+En una cadena compartida la limpieza del apartado 6 se difiere hasta verificar la copia nueva.
+Un fallo de fusión detiene esa limpieza. Se conservan las referencias de los otros medios,
+incluso si se omite la configuración de rotación en una ejecución posterior.
+
+Tras un corte de energía puede hacer falta un FULL por medio. Al retirar un checkpoint intermedio
+que no se usó como padre del incremental, se comprueba que libvirt pueda estimar el tamaño de cada
+bitmap. Si falta alguna estimación, se difiere la retirada para proteger la cadena. Cuando ese
+checkpoint se quede sin padre se podrán descartar sus metadatos tras verificar la copia.
 
 ## 3. Varios discos
 
@@ -68,7 +86,8 @@ checkpoint. Restic no vuelve a guardar lo que ya tenía, pero el coste de lectur
 - La versión de un qcow2 no está en la definición, así que se lee en la cabecera de la imagen.
 - Si un disco pasa a tener registro, la copia siguiente es un FULL, porque el checkpoint no lo incluye. Si lo pierde, los
   demás siguen con incrementales. Tras verificar la copia se retira el checkpoint anterior. Si libvirt rechaza
-  el borrado normal, se descartan sus metadatos. Los bitmaps de los otros discos pueden quedar en las imágenes.
+  el borrado normal, se pueden descartar sus metadatos siempre que no haya una serie anterior que dependa
+  de ellos. Los bitmaps de los otros discos pueden quedar en las imágenes.
 
 La copia falla, salvo que se excluya el disco, cuando podría mezclar dos instantes. QEMU solo guarda el contenido antiguo
 de lo que escribe él mismo, y libvirt no rechaza estos discos:
@@ -177,7 +196,9 @@ pasó, sin guardar nada más. Al empezar, con la VM bloqueada:
    terminar con error: un segundo backup esperaría unos 30 segundos antes de fallar.
 2. Desmontar el árbol FUSE y borrar scratch y staging propios. Un montaje huérfano se detecta porque su dispositivo es
    distinto del de su directorio padre: no siempre da `ENOTCONN`, porque el núcleo responde con atributos en caché.
-3. Comparar los checkpoints de virtkeep en libvirt con sus snapshots:
+3. Comparar los checkpoints de la serie en libvirt con sus snapshots. La tabla describe el modo clásico
+   sin otras series. En [rotación](#rotación-de-repositorios) se elige el padre entre los checkpoints
+   del medio conectado y se difieren los borrados y fusiones hasta verificar la copia nueva.
 
 | Checkpoints | Snapshot del más reciente | Acción |
 | --- | --- | --- |
@@ -248,6 +269,9 @@ puede mezclar dos estados.
 Las marcadas con ✔ están en `internal/integration` y se ejecutan con `make test-integration` y `make test-system`.
 
 - ✔ FULL y 30 incrementales, comparando con una imagen de referencia.
+- ✔ Rotación entre cinco repositorios, restauración de ambos discos tras cada copia, rechazo de un
+  destino ausente o desconocido y retirada explícita de un repositorio intermedio.
+- ✔ Pérdida de acceso al repositorio durante la captura y recuperación de dos series tras una caída de QEMU.
 - ✔ Escrituras antes, durante y después de la captura, y descartes (`TRIM`) entre copias.
 - Descartes durante la captura.
 - ✔ Dos discos escritos a la vez: ambos deben quedar en el mismo instante.

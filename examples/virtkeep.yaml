@@ -9,6 +9,13 @@ restic:
   repository: rest:https://backup.example.org/web01/
   # Only one of these two. Without them, restic uses its own environment variables. Neither has a default.
   password_file: /etc/virtkeep/password
+  # For direct backups to one rotating drive at a time, remove the example "secondaries" section
+  # below and replace repository above with /mnt/usb/virtkeep.
+  # Initialize each repository separately. Use the full lowercase IDs from "restic cat config".
+  # rotation:
+  #   mount: /mnt/usb
+  #   ids: [FULL_ID_OF_A, FULL_ID_OF_B]
+  #   retire: [FULL_ID_OF_DECOMMISSIONED_DRIVE]  # optional, merged only after a successful backup
   # password_command: pass show virtkeep
   # Other variables of restic, such as the credentials of the repository. Empty by default.
   environment:

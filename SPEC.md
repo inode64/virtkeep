@@ -64,8 +64,8 @@ Leer todos los datos asignados de los discos incluidos. Las zonas sin asignar no
 Tras el FULL inicial, todas las copias son incrementales, con la frecuencia que fije el programador del sistema. Si la
 copia anterior de una VM no ha terminado, la nueva se omite y se registra; no se acumulan.
 
-Leer solo las regiones con bloques modificados desde el último checkpoint confirmado. Si no se puede demostrar la
-continuidad, hacer un FULL y registrar el motivo.
+Leer solo las regiones con bloques modificados desde el último checkpoint confirmado de esa VM en el repositorio
+elegido. Si no se puede demostrar la continuidad, hacer un FULL y registrar el motivo.
 
 ### FR-004 Punto de recuperación por VM
 
@@ -90,6 +90,10 @@ contener secretos: solo se escriben en el repositorio cifrado.
 
 El repositorio primario puede ser local o remoto, con cualquier backend de Restic. La copia debe poder cerrar el job de
 libvirt antes de terminar una subida lenta (ver staging en `BACKUP_DESIGN.md`).
+
+En [rotación](docs/adr/0017-rotacion.md) hay un solo medio conectado cada vez. Cada repositorio local autorizado
+mantiene sus incrementales y se puede restaurar por separado. El cambio de medio no requiere una copia local
+permanente. Si falta el montaje o el ID no está autorizado, la copia debe fallar antes de iniciar la captura.
 
 ### FR-008 Replicación
 

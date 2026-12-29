@@ -84,6 +84,15 @@ cd <directorio de trabajo de la VM> && restic backup vm --json --no-scan --ignor
 | 10, 12 | Repositorio inexistente o contraseña incorrecta | Fallo de configuración |
 | 11 | Repositorio bloqueado | Reintentar con límite de tiempo, o leer sin bloqueo (apartado 6) |
 
+### Repositorio local rotatorio
+
+En [rotación](docs/adr/0017-rotacion.md) se abre el directorio bajo el montaje configurado sin seguir
+enlaces simbólicos ni cruzar otros montajes. Se comprueba el ID completo con
+`restic --no-lock --no-cache cat config` antes de escribir en el destino. Cada proceso de Restic hereda
+ese directorio como descriptor 3 y recibe `/proc/self/fd/3` en `RESTIC_REPOSITORY`, o en
+`RESTIC_FROM_REPOSITORY` si se trata del origen de una réplica. Así, reutilizar la ruta de montaje
+para otro disco durante una orden no redirige esa orden al disco nuevo.
+
 ## 4. Evidencia
 
 Prototipos del 2026-12-23 con Restic 0.20.0, QEMU 10.2.3, go-fuse 2.12.1 y go-nbd 0.4.0. El de regiones
@@ -196,6 +205,10 @@ Con un repositorio de solo añadir, el hipervisor puede crear snapshots pero no 
 
 `virtkeep replicate` copia a los repositorios de `secondaries` lo que les falte, con `restic copy`. Se programa aparte de
 las copias y puede ejecutarse sin acceso al hipervisor.
+
+Si el principal rota, solo se puede replicar desde el disco presente. Para reunir todas las copias en
+un secundario hay que replicar antes de cada intercambio y comprobar el resultado. Una copia más reciente
+del otro disco en el secundario puede dejar fuera puntos anteriores pendientes del primero.
 
 - Solo se copian snapshots completos, de uno en uno y empezando por el más antiguo de cada VM.
 - Cada secundario marca el avance de una VM con su última copia completa que tenga etiqueta `run`. Una copia

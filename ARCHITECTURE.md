@@ -122,6 +122,9 @@ Restauración y navegación por archivos (ver `RECOVERY_DESIGN.md`).
 
 ## 4. Flujo de backup de una VM
 
+Si se configura rotación, antes de procesar las VM se comprueban el montaje y la identidad del repositorio.
+Todas las VM de la ejecución usan el mismo directorio abierto hasta que termina la última copia.
+
 1. Adquirir el bloqueo de la VM (`flock`). Si está ocupado, omitir esta VM.
 2. Consultar los checkpoints en libvirt y los snapshots en el repositorio, y reconciliarlos (`BACKUP_DESIGN.md`,
    apartado 6). Si el repositorio no responde, terminar sin tocar la VM.
@@ -139,7 +142,8 @@ Restauración y navegación por archivos (ver `RECOVERY_DESIGN.md`).
     mediante `--parent` y los FULL usan `--force`.
 11. Desmontar, cerrar el job de libvirt si sigue abierto y esperar a que termine.
 12. Verificar el snapshot (`RESTIC_DESIGN.md`, apartado 5).
-13. Si había un checkpoint anterior, borrarlo para confirmar la copia.
+13. Tras verificar la copia, retirar el checkpoint anterior de la misma serie. En una rotación solo se
+    fusionan los de ese repositorio y los retirados expresamente ([ADR 17](docs/adr/0017-rotacion.md)).
 14. Liberar el bloqueo.
 
 Si la captura falla tras crear el checkpoint, se pide a libvirt que fusione sus cambios con el padre. Si la
@@ -170,7 +174,8 @@ No se guarda ninguno. Cada dato tiene un único origen:
 
 | Dato | Origen |
 | --- | --- |
-| Checkpoint vigente | libvirt, por el prefijo `virtkeep-` |
+| Checkpoint vigente | libvirt, por el prefijo `virtkeep-` y, en rotación, el ID del repositorio |
+| Medio conectado | ID de `restic cat config` en el directorio abierto en el montaje autorizado |
 | Snapshot que le corresponde | Repositorio, por la etiqueta `run=<uuid>` |
 | Si un snapshot está completo | Resumen que Restic guarda en el propio snapshot (`RESTIC_DESIGN.md`, apartado 5) |
 | Fecha de cada región | `restic ls` del snapshot padre |

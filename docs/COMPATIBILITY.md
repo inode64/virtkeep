@@ -29,6 +29,12 @@ y los tres incrementales congeló los tres sistemas de ficheros entre 38 y 56 ms
 `filesystem-consistent`. Tras conservar solo la última, `verify -read 1/1` comprobó todos los datos del repositorio.
 Con `browse -raw` se recuperó un archivo de una partición ext4 en una VM auxiliar aislada, en modo de solo lectura.
 
+El 2026-12-29 se probó la [rotación](../README.md#discos-usb-rotatorios) con las dos combinaciones sobre
+Linux 7.3.11. Se alternaron cinco repositorios Restic en una misma ruta. Tras cada una de las trece copias
+se restauraron y compararon los dos discos de la VM. También se comprobó la recuperación de dos series
+tras terminar QEMU con `SIGKILL`. Se usaron directorios en tmpfs y montajes de enlace en el laboratorio
+de sistema. Queda por probar la extracción física de un USB durante una copia.
+
 Quedan por comprobar el demonio único `libvirtd`, núcleos antiguos, SELinux y AppArmor, discos con más de una
 imagen base y otras arquitecturas.
 

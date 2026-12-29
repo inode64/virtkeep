@@ -24,7 +24,8 @@ como almacén. Un solo binario en Go.
 2. virtkeep lee por NBD qué bloques han cambiado.
 3. Presenta cada disco a Restic como un árbol de ficheros de tamaño fijo (*regiones*). Solo las regiones modificadas
    tienen contenido legible; las demás se reutilizan del snapshot anterior.
-4. Si Restic termina bien y el resultado se verifica, el checkpoint nuevo sustituye al anterior cuando lo hay.
+4. Si Restic termina bien y el resultado se verifica, el checkpoint nuevo sustituye al anterior de esa serie.
+   Los [USB rotatorios](#discos-usb-rotatorios) tienen una serie independiente por repositorio.
 
 virtkeep no tiene base de datos: todo lo que necesita saber está en libvirt y en el repositorio.
 
@@ -133,6 +134,69 @@ machines:
     region_size: 2MiB
     staging: never
 ```
+
+### Discos USB rotatorios
+
+Para copiar directamente al único USB conectado, monta cada disco por turno en el mismo directorio.
+Cada uno tendrá su propio repositorio Restic. La primera copia de la VM en A será un FULL, igual que la
+primera en B. Al volver A, virtkeep leerá los cambios desde la última copia de A, incluidos los que
+se hicieron mientras estaba B. Cada disco permite restaurar por separado los instantes que se guardaron
+en él. El tiempo sin conectar un disco puede aumentar la cantidad de cambios que hay que leer al volver.
+
+1. Comprueba el montaje antes de inicializar cada repositorio. Usa `restic init` solo para uno nuevo.
+   No clones un repositorio para preparar el siguiente disco. Cada uno necesita su propio ID.
+2. En cada disco, con las credenciales de Restic configuradas, ejecuta la siguiente orden y anota solo
+   el valor de `id`. Conserva también las credenciales de restauración fuera del hipervisor.
+
+   ```sh
+   restic -r /mnt/usb/virtkeep --password-file /etc/virtkeep/password --no-lock cat config
+   ```
+
+3. Sustituye los dos valores de ejemplo por esos ID completos de 64 caracteres hexadecimales en minúsculas.
+   Este ejemplo usa el mismo fichero de contraseña para los dos repositorios.
+
+   ```yaml
+   restic:
+     repository: /mnt/usb/virtkeep
+     password_file: /etc/virtkeep/password
+     rotation:
+       mount: /mnt/usb
+       ids:
+         - ID_COMPLETO_DE_A
+         - ID_COMPLETO_DE_B
+   backup:
+     staging: never
+   machines:
+     - name: web
+   retention: {daily: 14, weekly: 4}
+   ```
+
+4. Ejecuta `virtkeep doctor` y `virtkeep backup -dry-run` para comprobar el ID y la previsión.
+   Programa `virtkeep backup` como de costumbre. Comprueba cada medio con `virtkeep verify` y prueba
+   periódicamente una restauración con `virtkeep verify -restore` donde haya espacio para ella.
+   `virtkeep consolidate -dry-run` muestra la retención del medio conectado. Desmonta el USB una vez
+   terminadas las operaciones antes de retirarlo.
+
+El montaje debe existir y contener el repositorio, sin enlaces simbólicos ni montajes intermedios
+entre ambos. La rotación utiliza `openat2`, el atributo de raíz de montaje de `statx` y `/proc/self/fd`.
+Si no se puede comprobar el montaje o el ID, la copia falla antes de tocar la VM. El ejemplo usa
+`staging: never` para leer directamente, sin guardar los cambios ni otro repositorio en el hipervisor.
+Reserva [espacio temporal para QEMU](BACKUP_DESIGN.md#4-scratch-y-staging) en `backup.directory`.
+Crece con lo que escribe la VM mientras dura la captura. Un USB lento puede aumentar ese consumo.
+Cada USB debe tener capacidad para una copia completa y los cambios que conserve su retención.
+Tras una caída de QEMU puede hacer falta otro FULL en cada disco cuando vuelva a conectarse.
+Restic reutiliza los datos que ya están en ese repositorio.
+
+Al retirar un USB de forma permanente, quita su ID de `ids`. Para liberar además sus checkpoints, añade
+ese ID a `retire` dentro de `rotation`, por ejemplo `retire: [ID_COMPLETO_DE_B]`. Revisa `backup -dry-run`.
+Tras verificar una nueva copia de cada VM en un medio autorizado, virtkeep intenta fusionar los checkpoints
+retirados. Revisa el registro antes de quitar `retire`. Las copias existentes en B se conservan.
+Si vuelves a autorizar B después de retirar sus checkpoints, su próxima copia será un FULL.
+
+**Compatibilidad.** Actualiza todos los procesos que copian esas VM antes de activar la rotación.
+Una versión anterior puede retirar checkpoints de los demás discos. Los discos virtuales raw y LVM
+siguen requiriendo lectura completa. Si hay espacio para un principal permanente y quieres replicar
+también los puntos intermedios, usa [secundarios](RESTIC_DESIGN.md#8-replicación).
 
 ### Órdenes
 
@@ -250,8 +314,9 @@ las parciales. Revisa antes `virtkeep consolidate -dry-run`.
 Para usar `consolidate` añade una política de retención. Para `replicate` configura los
 [repositorios secundarios](RESTIC_DESIGN.md#8-replicación). En el principal, `consolidate` conserva también las
 copias pendientes de envío a cualquiera de ellos. Si no puede consultar un secundario, falla antes de borrar.
-Para un disco rotatorio puedes indicar `protect_pending: false` en ese secundario. El principal dejará de
-consultarlo al consolidar y podrá borrar copias antes de que lleguen al disco. `replicate` sigue usándolo.
+Para un disco rotatorio usado como réplica puedes indicar `protect_pending: false` en ese secundario.
+El principal dejará de consultarlo al consolidar y podrá borrar copias antes de que lleguen al disco.
+`replicate` sigue usándolo.
 
 Para las VM activas, `doctor` intenta leer NVRAM y TPM y comprueba el paso hasta `backup.directory` con el
 UID y GID de QEMU. La comprobación de paso usa los bits de modo. No evalúa ACL ni grupos suplementarios.
