@@ -39,8 +39,16 @@ type Inventory interface {
 	Checkpoints(ctx context.Context, domain hypervisor.Domain) ([]string, bool, error)
 }
 
+// CheckpointCleanup distinguishes a required merge from the retirement of a replaced checkpoint.
+type CheckpointCleanup interface {
+	DeleteCheckpoint(ctx context.Context, domain hypervisor.Domain, name string) error
+	DiscardCheckpoint(ctx context.Context, domain hypervisor.Domain, name string) error
+	RetireCheckpoint(ctx context.Context, domain hypervisor.Domain, name string) error
+}
+
 // Hypervisor controls the domain. The implementation is in the hypervisor package.
 type Hypervisor interface {
+	CheckpointCleanup
 	Guest
 	IdleMachine
 	Inventory
@@ -50,8 +58,6 @@ type Hypervisor interface {
 	BeginBackup(ctx context.Context, domain hypervisor.Domain, request hypervisor.BackupRequest) error
 	Busy(ctx context.Context, domain hypervisor.Domain) (bool, error)
 	EndBackup(ctx context.Context, domain hypervisor.Domain, socket string) error
-	DeleteCheckpoint(ctx context.Context, domain hypervisor.Domain, name string) error
-	DiscardCheckpoint(ctx context.Context, domain hypervisor.Domain, name string) error
 }
 
 // Repository stores the snapshots. The implementation is in the restic package.
@@ -413,12 +419,16 @@ func (b *Backup) attempt(
 // A disconnected repository can still need changes recorded by an intermediate checkpoint.
 // A metadata-only deletion would lose them, even though this repository has a verified backup.
 func (b *Backup) confirm(ctx context.Context, domain hypervisor.Domain, prior history) {
-	remove := b.Hypervisor.DiscardCheckpoint
-	if prior.shared {
-		remove = b.Hypervisor.DeleteCheckpoint
-	}
-
 	for _, checkpoint := range slices.Backward(slices.Concat(prior.retired, prior.checkpoints)) {
+		remove := b.Hypervisor.DiscardCheckpoint
+		if prior.shared {
+			remove = b.Hypervisor.RetireCheckpoint
+			if prior.base != nil && prior.base.checkpoint == checkpoint {
+				// Starting the incremental has already checked this bitmap.
+				remove = b.Hypervisor.DeleteCheckpoint
+			}
+		}
+
 		err := remove(ctx, domain, checkpoint)
 		if err != nil {
 			b.Logger.WarnContext(
@@ -430,7 +440,7 @@ func (b *Backup) confirm(ctx context.Context, domain hypervisor.Domain, prior hi
 				err,
 			)
 
-			if prior.shared {
+			if prior.shared && !errors.Is(err, hypervisor.ErrBrokenCheckpoint) {
 				return
 			}
 		} else if slices.Contains(prior.retired, checkpoint) {

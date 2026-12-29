@@ -59,6 +59,10 @@ func (h *fakeHypervisor) DeleteCheckpoint(ctx context.Context, domain hypervisor
 	return h.DiscardCheckpoint(ctx, domain, name)
 }
 
+func (h *fakeHypervisor) RetireCheckpoint(ctx context.Context, domain hypervisor.Domain, name string) error {
+	return h.DeleteCheckpoint(ctx, domain, name)
+}
+
 func (h *fakeHypervisor) DiscardCheckpoint(_ context.Context, _ hypervisor.Domain, name string) error {
 	h.checkpoints = slices.DeleteFunc(h.checkpoints, func(other string) bool { return other == name })
 

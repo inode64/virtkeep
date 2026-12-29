@@ -315,12 +315,12 @@ func (c *Client) Checkpoints(ctx context.Context, domain Domain) ([]string, bool
 
 		// libvirt can lose a parent link after a failed deletion. Wall time cannot prove ancestry.
 		if linked && len(names) != 0 {
-			parent, err := c.checkpointParent(checkpoint)
+			info, err := c.checkpointInfo(checkpoint, 0)
 			if err != nil {
 				return nil, false, err
 			}
 
-			linked = parent == names[len(names)-1]
+			linked = info.Parent == names[len(names)-1]
 		}
 
 		names = append(names, checkpoint.Name)
@@ -350,13 +350,45 @@ func (c *Client) DiscardCheckpoint(ctx context.Context, domain Domain, name stri
 	return nil
 }
 
-func (c *Client) checkpointParent(checkpoint libvirt.DomainCheckpoint) (string, error) {
-	description, err := c.connection.DomainCheckpointGetXMLDesc(checkpoint, uint32(libvirt.DomainCheckpointXMLNoDomain))
+// RetireCheckpoint removes a replaced checkpoint whose bitmap has not been tested by an incremental.
+// With a missing bitmap libvirt can reparent children even when deletion fails, splitting the chain.
+func (c *Client) RetireCheckpoint(ctx context.Context, domain Domain, name string) error {
+	err := c.ready(ctx)
 	if err != nil {
-		return "", fmt.Errorf("get the description of %s: %w", checkpoint.Name, err)
+		return err
 	}
 
-	return parseCheckpointParent(description)
+	checkpoint := libvirt.DomainCheckpoint{Name: name, Dom: domain.handle}
+
+	info, err := c.checkpointInfo(checkpoint, uint32(libvirt.DomainCheckpointXMLSize))
+	if err != nil {
+		return err
+	}
+
+	if info.Parent == "" {
+		return c.DiscardCheckpoint(ctx, domain, name)
+	}
+
+	if !info.hasBitmaps() {
+		return fmt.Errorf("defer the merge of %s until it has no parent: %w", name, ErrBrokenCheckpoint)
+	}
+
+	return c.DeleteCheckpoint(ctx, domain, name)
+}
+
+func (c *Client) checkpointInfo(
+	checkpoint libvirt.DomainCheckpoint,
+	flags uint32,
+) (checkpointInfo, error) {
+	description, err := c.connection.DomainCheckpointGetXMLDesc(
+		checkpoint,
+		uint32(libvirt.DomainCheckpointXMLNoDomain)|flags,
+	)
+	if err != nil {
+		return checkpointInfo{}, fmt.Errorf("get the description of %s: %w", checkpoint.Name, err)
+	}
+
+	return parseCheckpoint(description)
 }
 
 func (c *Client) removeCheckpoint(

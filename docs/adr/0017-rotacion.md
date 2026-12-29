@@ -24,6 +24,14 @@ checkpoints de la serie sustituida o de un repositorio retirado expresamente. Se
 de libvirt incluso para los intermedios. Así los cambios llegan al padre aunque sea de un disco ausente.
 Si falla la fusión se detiene la limpieza. El borrado de solo metadatos podría perder esos cambios.
 
+Tras una caída de QEMU puede faltar un bitmap. En el laboratorio, al intentar borrar su checkpoint,
+libvirt cambió el padre de los hijos antes de devolver un error y la cadena quedó dividida. Por eso,
+si el incremental recién terminado no ha probado el checkpoint que se quiere retirar, se consulta
+su [XML con estimaciones de tamaño](https://libvirt.org/formatcheckpoint.html). Si falta la estimación
+de algún bitmap y el checkpoint tiene padre, se aplaza la fusión. Un tamaño cero sí es válido.
+Solo en la raíz, sin un padre al que transferir cambios, se permite descartar los metadatos tras
+verificar la copia de sustitución.
+
 ## Consecuencias
 
 - Cada USB conserva sus propios instantes de recuperación. Al volver recibe el estado actual con los

@@ -235,3 +235,84 @@ func TestRetireMedium(t *testing.T) {
 	machine.capture(kindFull)
 	machine.restoreLatest()
 }
+
+// Lose access to the authorized directory between the start of capture and the upload.
+// Neither the failed backup nor its planned retirement can consume a checkpoint.
+func TestRotationFailure(t *testing.T) {
+	t.Parallel()
+	machine := newRotationLab(t, "AB")
+	machine.connectMedium("A")
+	machine.write("vda", 0, 3*regionSize, 1)
+	machine.capture(kindFull)
+	machine.disconnect("A")
+	machine.connectMedium("B")
+	machine.write("vda", block, block, 2)
+	machine.capture(kindFull)
+	machine.disconnect("B")
+	machine.connectMedium("A")
+	machine.write("vda", regionSize, block, 3)
+	before := machine.checkpoints()
+
+	machine.setEnvironment("RESTIC_REPOSITORY", machine.slot)
+	medium, err := machine.repository.Pin(t.Context(), "/dev/shm", machine.ids)
+	check(t, err)
+	machine.repository.UseMedium(&medium)
+	backup := machine.backup()
+	backup.RepositoryID = medium.ID
+	backup.Retire = machine.ids[1:]
+	interrupted := false
+	backup.Hypervisor = writingHypervisor{Hypervisor: machine.client, write: func() {
+		machine.write("vda", 2*regionSize, block, 4)
+		check(t, medium.Close())
+
+		interrupted = true
+	}}
+
+	_, err = backup.Run(t.Context(), machine.request())
+	if !interrupted || err == nil || !slices.Equal(before, machine.checkpoints()) {
+		t.Fatalf("failure changed the rotation: %v, %v", err, machine.checkpoints())
+	}
+
+	for _, name := range []string{"A", "B"} {
+		if name == "B" {
+			machine.connectMedium(name)
+		}
+
+		machine.capture(kindIncremental)
+		machine.restoreLatest()
+		machine.disconnect(name)
+	}
+}
+
+func TestRotationPowerLoss(t *testing.T) {
+	t.Parallel()
+
+	machine := newRotationLab(t, "AB")
+	for _, name := range []string{"A", "B"} {
+		machine.connectMedium(name)
+		machine.write("vda", 0, block, 1)
+		machine.capture(kindFull)
+		machine.disconnect(name)
+	}
+
+	machine.killQEMU()
+	machine.command("virsh", "start", machine.name)
+
+	for index, name := range []string{"B", "B", "A", "B", "A"} {
+		machine.connectMedium(name)
+		machine.write("vda", index*regionSize, block, byte(2+index))
+
+		if index == 0 || index == 2 {
+			machine.capture(kindFull)
+		} else {
+			machine.capture(kindIncremental)
+		}
+
+		machine.restoreLatest()
+		machine.disconnect(name)
+	}
+
+	if remaining := machine.checkpoints(); len(remaining) != 2 {
+		t.Fatalf("unreconciled checkpoints after recovery: %v", remaining)
+	}
+}

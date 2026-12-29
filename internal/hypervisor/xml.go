@@ -419,18 +419,41 @@ func parseBackupSocket(description string) (string, error) {
 	return cmp.Or(backup.Server.Socket, noSocket), nil
 }
 
-func parseCheckpointParent(description string) (string, error) {
-	var checkpoint struct {
-		XMLName xml.Name `xml:"domaincheckpoint"`
-		Parent  string   `xml:"parent>name"`
-	}
+type checkpointInfo struct {
+	XMLName xml.Name `xml:"domaincheckpoint"`
+	Parent  string   `xml:"parent>name"`
+	Disks   []struct {
+		Size *uint64 `xml:"size,attr"`
+		Mode string  `xml:"checkpoint,attr"`
+	} `xml:"disks>disk"`
+}
+
+func parseCheckpoint(description string) (checkpointInfo, error) {
+	var checkpoint checkpointInfo
 
 	err := xml.Unmarshal([]byte(description), &checkpoint)
 	if err != nil {
-		return "", fmt.Errorf("decode the checkpoint: %w", err)
+		return checkpointInfo{}, fmt.Errorf("decode the checkpoint: %w", err)
 	}
 
-	return checkpoint.Parent, nil
+	return checkpoint, nil
+}
+
+// A zero estimate is valid. An absent estimate means libvirt could not account for that bitmap.
+func (info checkpointInfo) hasBitmaps() bool {
+	found := false
+
+	for _, disk := range info.Disks {
+		if disk.Mode == "bitmap" {
+			if disk.Size == nil {
+				return false
+			}
+
+			found = true
+		}
+	}
+
+	return found
 }
 
 // BitmapName returns the name under which a disk exports its dirty bitmap.

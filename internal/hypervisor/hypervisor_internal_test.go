@@ -322,15 +322,37 @@ func TestParseCheckpointParent(t *testing.T) {
 		"<domaincheckpoint><name>x</name><parent><name>y</name></parent></domaincheckpoint>": "y",
 		"<domaincheckpoint><name>x</name></domaincheckpoint>":                                "",
 	} {
-		parent, err := parseCheckpointParent(description)
-		if err != nil || parent != want {
-			t.Errorf("parent = %q, %v, want %q", parent, err, want)
+		info, err := parseCheckpoint(description)
+		if err != nil || info.Parent != want {
+			t.Errorf("parent = %q, %v, want %q", info.Parent, err, want)
 		}
 	}
 
-	_, err := parseCheckpointParent("<domaincheckpoint>")
+	_, err := parseCheckpoint("<domaincheckpoint>")
 	if err == nil {
 		t.Error("a broken description was accepted")
+	}
+}
+
+func TestCheckpointBitmaps(t *testing.T) {
+	t.Parallel()
+
+	const (
+		clean   = `<disk checkpoint="bitmap" size="0"/>`
+		missing = `<disk checkpoint="bitmap"/>`
+		whole   = `<disk checkpoint="no"/>`
+	)
+
+	for disks, want := range map[string]bool{
+		clean + whole:   true,
+		clean + missing: false,
+		missing:         false,
+		whole:           false,
+	} {
+		info, err := parseCheckpoint("<domaincheckpoint><disks>" + disks + "</disks></domaincheckpoint>")
+		if err != nil || info.hasBitmaps() != want {
+			t.Errorf("hasBitmaps(%s) = %t, %v, want %t", disks, info.hasBitmaps(), err, want)
+		}
 	}
 }
 
