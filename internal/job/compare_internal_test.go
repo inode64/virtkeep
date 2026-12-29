@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/inode64/virtkeep/internal/capture"
@@ -86,6 +87,11 @@ func TestCompare(t *testing.T) {
 // TestWrongClock corrects a clock that was a year ahead when the machine was read whole.
 func TestWrongClock(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, checkComparisonClock)
+}
+
+func checkComparisonClock(t *testing.T) {
+	t.Helper()
 
 	const month = 30 * 24 * time.Hour
 
@@ -129,8 +135,20 @@ func TestWrongClock(t *testing.T) {
 	}
 
 	stored, err := manifest.Decode(encoded)
-	if err != nil || backup.isDue(stored.WholeRead) || stored.WholeRead.After(time.Now()) {
-		t.Errorf("the comparison is dated on %v, %v", stored.WholeRead, err)
+	if err != nil || backup.isDue(stored.WholeRead) || !stored.WholeRead.Equal(now) {
+		t.Fatalf("the comparison is dated on %v, want %v, %v", stored.WholeRead, now, err)
+	}
+
+	synctest.Sleep(month - time.Nanosecond)
+
+	if backup.isDue(stored.WholeRead) {
+		t.Error("comparison due before the interval elapsed")
+	}
+
+	synctest.Sleep(time.Nanosecond)
+
+	if !backup.isDue(stored.WholeRead) {
+		t.Error("comparison not due at the end of the interval")
 	}
 }
 
