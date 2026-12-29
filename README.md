@@ -77,7 +77,8 @@ binario instalado a mano, añade `source <(virtkeep completion bash)` a `~/.bash
 
 Como root, virtkeep lee `/etc/virtkeep/virtkeep.yaml`. Sin privilegios busca `virtkeep/virtkeep.yaml` en
 `$XDG_CONFIG_HOME` o, por defecto, en `$HOME/.config`. Si faltan las dos variables, usa la carpeta personal que consta
-en el sistema. Para elegir otro fichero usa `-config` antes de los nombres de las VM.
+en el sistema. Para elegir otro fichero usa `-config` antes de los nombres de las VM. Para usar el fichero
+predeterminado, omite la opción. Tanto `-config` como `-secondary` rechazan un valor vacío.
 [`examples/virtkeep.yaml`](examples/virtkeep.yaml) explica todas las claves. Para copiar basta con el repositorio, su
 contraseña y las VM.
 
@@ -96,9 +97,13 @@ Usa los nombres de la columna `DISK` de `virtkeep list`. En el ejemplo, de `web`
 se copian todos los discos salvo `vdb`. Si conectas otro disco, entrará en la copia de `database` y quedará fuera
 de la de `web`. Sin listas se copian todos los discos de escritura compatibles.
 
-Si combinas las dos listas, `exclude` tiene prioridad. `include` debe tener al menos un nombre. La copia falla si
-falta un disco solicitado, si no se puede copiar o si no queda ninguno. Comprueba la selección con `virtkeep doctor`.
+Escribe un nombre por elemento, por ejemplo `include: [vda, vdb]`. Si combinas las dos listas, `exclude` tiene
+prioridad. Un disco excluido puede estar ausente. `include` debe tener al menos un nombre. La copia falla si
+falta un disco requerido tras aplicar ambas listas, si no se puede copiar o si no queda ninguno.
+Comprueba la selección con `virtkeep doctor`.
 Cambiar los discos que se copian obliga a hacer un FULL. Al restaurar la VM solo se conectan los discos copiados.
+
+En los ejemplos, sustituye `1a2b3c4d` por el identificador de una copia completa que muestre `snapshots`.
 
 ```sh
 virtkeep doctor         # comprueba la configuración, el repositorio y cada VM
@@ -107,22 +112,30 @@ virtkeep backup         # copia todas las VM de la lista
 virtkeep backup web     # copia solo esa
 virtkeep list           # VM del hipervisor y qué discos se pueden copiar
 virtkeep snapshots web  # copias que hay en el repositorio
-virtkeep inspect <id>   # consistencia obtenida, discos y omisiones de una copia
+virtkeep inspect 1a2b3c4d  # consistencia obtenida, discos y omisiones de una copia
 virtkeep status         # última copia de cada VM; falla si alguna es más antigua que max_age
 virtkeep consolidate    # borra las copias que la retención no conserva; admite -dry-run
 virtkeep replicate      # copia a los repositorios secundarios lo que les falte
 virtkeep verify         # comprueba el repositorio y la última copia completa de cada VM
-virtkeep verify -snapshot ID -restore  # prueba la restauración de una copia concreta y la borra del directorio temporal
+virtkeep verify -snapshot 1a2b3c4d -restore  # prueba una restauración y borra los ficheros temporales
 virtkeep verify -all    # comprueba todas las copias completas de las VM seleccionadas
 
 mkdir -p /mnt/web                            # directorio libre para el montaje
 virtkeep browse web /mnt/web                 # archivos de la última copia, hasta Ctrl+C o 8 horas (-limit)
 virtkeep browse -at 2026-01-31 web /mnt/web  # última copia hasta el final de ese día, en hora local
+virtkeep browse -raw 1a2b3c4d /mnt/web       # imágenes de solo lectura, por ejemplo /mnt/web/vda.raw
 
 virtkeep restore 1a2b3c4d /srv/web                 # escribe la VM en un directorio nuevo; con -define, la da de alta
 virtkeep restore -disk vda 1a2b3c4d /srv/vda.raw   # solo un disco
-virtkeep restore -disk vda -disk vdb 1a2b3c4d /srv/discos   # varios, en un directorio nuevo
 ```
+
+Para restaurar varios discos desde una copia que los contenga, repite `-disk` y da como destino un directorio
+nuevo. Por ejemplo, `virtkeep restore -disk vda -disk vdb 1a2b3c4d /srv/discos`. Comprueba antes con `inspect`
+qué discos se guardaron. La copia de `web` del ejemplo solo contiene `vda`.
+
+Cada orden `browse` ocupa el terminal hasta que termina la sesión. Usa otro terminal para copiar archivos y
+pulsa Ctrl+C en el primero para desmontar. Con `-raw`, abre las imágenes en una VM aislada y en modo de
+solo lectura. Consulta las [opciones de montaje](RECOVERY_DESIGN.md#montaje-del-sistema-de-ficheros).
 
 `backup -dry-run` consulta libvirt y el repositorio sin arrancar VM, alterar checkpoints, escribir copias ni enviar
 avisos. Puedes combinarlo con `-compare` o indicar las VM por nombre. El resultado es una previsión. Solo al iniciar
@@ -256,8 +269,10 @@ make test-integration    # copias reales con un libvirt propio; unos tres minuto
 make test-system         # las mismas como root, con QEMU en otro usuario; AS_ROOT=... si no se usa sudo
 ```
 
-Con `VIRTKEEP_GUEST_IMAGE=<imagen qcow2>` se añade una prueba con un sistema operativo real. Sirve una imagen
-«cloudinit» de Alpine Linux; necesita también `mkisofs`.
+Con `VIRTKEEP_GUEST_IMAGE=<imagen qcow2>` se prueban la restauración y el arranque de un invitado real, la
+congelación con un agente de prueba y, si está instalado `guestmount`, la navegación por sus archivos.
+El hipervisor necesita `mkisofs`. Usa una imagen de Alpine Linux con UEFI, cloud-init, Python 3 y herramientas
+de ext4.
 
 `make tools` necesita Go, Python 3 y npm. `make check` revisa también las unidades de systemd si encuentra
 `systemd-analyze`. Las mismas comprobaciones se ejecutan en GitHub Actions, junto con CodeQL

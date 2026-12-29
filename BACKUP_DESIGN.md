@@ -288,5 +288,5 @@ Las marcadas con ✔ están en `internal/integration` y se ejecutan con `make te
 - ✔ Freeze de los sistemas de ficheros de un Linux real, que quedan sin cambios pendientes en el diario, y rechazo del
   freeze. El agente es uno de prueba: la imagen no tiene el de QEMU.
 - ✔ Agente ausente, freeze sin respuesta y thaw fallido (pruebas unitarias).
-- Freeze con el agente de QEMU en Linux. En Windows solo se ha probado a mano: véase
+- ✔ Freeze con el agente de QEMU en Linux y Windows. Las dos pruebas fueron manuales y se describen en
   [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md).

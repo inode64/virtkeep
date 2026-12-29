@@ -46,7 +46,8 @@ VIRTKEEP=/tmp/virtkeep VIRTNBDBACKUP=virtnbdbackup DATA=1024 tools/benchmark.sh 
 
 `DATA` son los MiB de datos de cada disco. No usa ninguna VM del sistema.
 
-No se ha medido con un repositorio remoto, con discos de cientos de GiB ni con la carga de una VM real.
+Esta comparación se limita al almacenamiento local y a la carga descrita. Las
+[pruebas manuales con NFS](COMPATIBILITY.md#versiones-probadas) midieron virtkeep con VM reales.
 
 ## Decisiones
 
@@ -72,4 +73,5 @@ por defecto (12,8 s con 2; entre 15,0 y 19,2 s con los demás), y aumentó la me
 ### Staging: no con un repositorio local
 
 Copiar antes los cambios alargó el incremental de 7,4–9,0 s a 14,2–37,2 s. Por eso `staging: auto` no lo hace si el
-repositorio es un directorio.
+repositorio está en un directorio local. NFS, SMB/CIFS y FUSE se tratan como
+[destinos remotos](../BACKUP_DESIGN.md#4-scratch-y-staging).

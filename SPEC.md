@@ -23,7 +23,7 @@ Herramienta para respaldar de forma continua máquinas virtuales QEMU/KVM admini
 
 ## 3. Plataforma
 
-- Linux con QEMU/KVM y libvirt. virtkeep se ejecuta en el propio hipervisor.
+- Linux con QEMU/KVM y libvirt. La captura se ejecuta en el propio hipervisor.
 - **Un solo binario** en Go, estático (`CGO_ENABLED=0`), para la CLI y cualquier modo futuro.
 - Restic como proceso externo. Las herramientas de montaje y conversión necesarias para cada operación se detallan
   en [Dependencias](README.md#dependencias).
@@ -53,8 +53,9 @@ incremental, con el motivo cuando no lo admita.
 ### FR-002 Backup completo
 
 Seleccionar los discos de cada VM por su nombre de destino en libvirt. `include` limita la copia a los que se
-indiquen y `exclude` descarta discos incluso si figuran en ambas listas. Si falta un disco solicitado o la selección
-no deja ninguno, la copia falla. Las omisiones intencionadas constan en el manifiesto.
+indiquen y `exclude` descarta discos incluso si figuran en ambas listas. Un disco excluido puede estar ausente.
+Si falta un disco que sigue seleccionado o la selección no deja ninguno, la copia falla. Las omisiones
+intencionadas constan en el manifiesto.
 
 Leer todos los datos asignados de los discos incluidos. Las zonas sin asignar no se leen ni se almacenan.
 

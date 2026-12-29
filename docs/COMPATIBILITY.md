@@ -24,8 +24,13 @@ En las dos copias el agente congeló los tres sistemas de ficheros durante 1,2 s
 hipervisor, sin red, y arrancó. Allí se copió otra vez, en marcha y apagada, y el disco de la última copia, restaurado,
 fue idéntico byte a byte al suyo.
 
-Sin comprobar: el demonio único `libvirtd`, núcleos antiguos, SELinux y AppArmor, el agente de QEMU en Linux, discos con
-más de una imagen base y otras arquitecturas.
+El 2026-12-29 se probó a mano el agente de QEMU en Linux con dos discos qcow2 y el repositorio en NFS. En el FULL
+y los tres incrementales congeló los tres sistemas de ficheros entre 38 y 56 ms. Las cuatro copias quedaron como
+`filesystem-consistent`. Tras conservar solo la última, `verify -read 1/1` comprobó todos los datos del repositorio.
+Con `browse -raw` se recuperó un archivo de una partición ext4 en una VM auxiliar aislada, en modo de solo lectura.
+
+Quedan por comprobar el demonio único `libvirtd`, núcleos antiguos, SELinux y AppArmor, discos con más de una
+imagen base y otras arquitecturas.
 
 ## Mínimos
 

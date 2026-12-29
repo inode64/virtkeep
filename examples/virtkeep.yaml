@@ -1,8 +1,8 @@
 # Configuration of virtkeep. Install it as /etc/virtkeep/virtkeep.yaml with mode 0600 or 0640: it can contain
 # credentials, and it chooses commands that run as root.
 #
-# The options of the command line win over this file, and this file wins over the environment. Omitted settings take
-# their defaults, which are the ones shown here unless the comment says otherwise.
+# Command line options override this file, which overrides the environment. The paths below are for root.
+# Omit -config to use the default file and -secondary to use the primary repository. Both require a nonempty value.
 
 restic:
   # Any repository of restic. Without it, restic uses RESTIC_REPOSITORY. A local path must be absolute.
@@ -68,7 +68,7 @@ backup:
   # which starts it in pause, without running anything, and turns it off after the backup. Meanwhile it uses its memory
   # and its networks, and whoever wants to use it has to resume it instead of starting it.
   powered_off: fail
-  # Between 64KiB and 32MiB. Changing it makes the next backup of every machine a full one.
+  # Between 64KiB and 32MiB. Each machine whose region size changes needs a full backup.
   region_size: 4MiB
   # "virtkeep status" fails when the last backup of a machine is older than this.
   max_age: 26h
@@ -82,10 +82,11 @@ backup:
 machines:
   - name: web
     # Only these libvirt targets are backed up. Omit include to select all writable disks.
-    # A missing requested disk fails the backup. Changing the selected disks requires a full backup.
+    # Use one name per item, e.g. [vda, vdb]. An empty include list is invalid.
+    # The backup fails if a required disk is missing after exclusions. Changing disks requires a full backup.
     include: [vda]
   - name: database
-    # Leave these targets out, even if they also appear in include.
+    # Leave these targets out, even if they also appear in include. They need not be present.
     exclude: [vdb]
     # Override the region size just for this machine. A size change requires one full backup.
     # region_size: 1MiB

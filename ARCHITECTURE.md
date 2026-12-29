@@ -22,15 +22,16 @@
 └──────────────────────────────────────────────────────────────┘
 ```
 
-virtkeep se ejecuta como root en el hipervisor: necesita los sockets de libvirt y QEMU, la NVRAM, el estado del TPM y
-montar FUSE.
+La captura se ejecuta en el hipervisor. Necesita acceso a los sockets de libvirt y QEMU, a la NVRAM y al estado
+del TPM, además de permiso para montar FUSE. Por defecto root usa `qemu:///system` y los demás usuarios
+`qemu:///session`. Se puede mantener el repositorio y recuperar archivos desde otro equipo.
 
 ## 3. Componentes
 
 ### CLI
 
-Único punto de entrada. Las copias continuas las lanza cron o un timer del sistema: cada ejecución hace un incremental
-de las VM configuradas y termina. Si más adelante hay un modo servicio, será un subcomando del mismo binario.
+La CLI es el único punto de entrada. Cron o un timer del sistema lanza las copias continuas. En cada ejecución,
+virtkeep decide por VM si se puede continuar con un incremental o hace falta un FULL.
 
 | Comando | Función |
 | --- | --- |
@@ -51,6 +52,8 @@ de las VM configuradas y termina. Si más adelante hay un modo servicio, será u
 Un fichero YAML. Las opciones de la línea de órdenes ganan al fichero, y el fichero al entorno:
 
 - Las claves desconocidas o repetidas son un error, igual que las rutas relativas: dependerían de quién lance virtkeep.
+- Los valores vacíos de `-config` y `-secondary` son errores de uso
+  ([ADR 12](docs/adr/0012-seleccion-explicita.md)).
 - El repositorio del fichero sustituye a cualquier variable de Restic. Una variable olvidada mandaría la copia a otro
   repositorio, donde falta el snapshot padre, y rompería la serie de incrementales.
 - `RESTIC_HOST` se ignora: ocultaría las copias de los demás equipos, y un repositorio sin ellas parecería vacío.

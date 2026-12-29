@@ -137,11 +137,13 @@ copia siguiente de esas VM es un FULL, que vuelve a guardar lo que falte.
 
 ## 6. Repositorios locales y remotos
 
-virtkeep se ejecuta siempre en el hipervisor; el repositorio puede estar en cualquier backend de Restic.
+`virtkeep backup` se ejecuta en el hipervisor y admite cualquier backend de Restic. El mantenimiento y la
+recuperación pueden ejecutarse en otro equipo con acceso al repositorio.
 
 | Destino | Notas |
 | --- | --- |
-| Local o montado | Lo más rápido; no protege si se pierde el hipervisor |
+| Disco del hipervisor | Si se pierde el equipo se pueden perder también las copias |
+| Montaje de red | NFS, SMB/CIFS y FUSE se tratan como remotos al decidir el staging |
 | REST server | Recomendado en remoto: admite modo de solo añadir y no necesita más binarios |
 | S3 y compatibles | Integrado en Restic; proteger el borrado con las políticas del proveedor |
 | SFTP | Necesita el cliente `ssh`; sin modo de solo añadir |
@@ -218,8 +220,8 @@ restic init --repo /mnt/usb/virtkeep --password-file /etc/virtkeep/usb-password 
 ```
 
 En ese caso, activa también `password_file` en `secondaries.usb` antes de ejecutar `virtkeep replicate`.
-`snapshots`, `inspect`, `status`, `browse`, `restore`, `verify` y `consolidate` admiten `-secondary NOMBRE` para trabajar
-con uno.
+`snapshots`, `inspect`, `status`, `browse`, `restore`, `verify` y `consolidate` admiten `-secondary NOMBRE`
+para trabajar con un secundario. Para elegir el principal, omite la opción. Un nombre vacío es un error.
 La retención no se aplica allí hasta que se ejecuta `virtkeep consolidate -secondary NOMBRE`.
 
 Límites de `restic copy`:
