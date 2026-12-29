@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/inode64/virtkeep/internal/config"
 	"github.com/inode64/virtkeep/internal/hypervisor"
@@ -155,6 +156,8 @@ func (s *settings) backUp(
 func (s *settings) runBackup(
 	ctx context.Context, machine config.Machine, slots *job.Slots, reports *reporter,
 ) (job.Result, error) {
+	started := time.Now()
+
 	host, err := hostName()
 	if err != nil {
 		return job.Result{}, err
@@ -166,12 +169,16 @@ func (s *settings) runBackup(
 	}
 
 	backup := s.newBackup(client, host, machine, slots, reports.base)
+	reports.logger.InfoContext(ctx, "starting the backup", "region_size", config.Size(backup.RegionSize),
+		"staging", s.stagingDescription(machine, backup))
+
 	result, err := backup.Run(ctx, job.Request{
 		Machine: machine.Name, Disks: machine.Disks, Run: reports.run, Started: reports.start,
 		Freeze: cmp.Or(machine.Freeze, s.Backup.Freeze), PoweredOff: s.poweredOff(machine), Compare: s.compare,
 	})
 
 	disconnect(ctx, client, reports.base)
+	reports.logger.InfoContext(ctx, "the backup attempt ended", "elapsed", time.Since(started).Round(time.Millisecond))
 
 	if err != nil {
 		return job.Result{}, fmt.Errorf("back up the machine: %w", err)
@@ -183,6 +190,20 @@ func (s *settings) runBackup(
 // poweredOff returns the policy that backup applies to a machine, and that doctor and the previews have to foresee.
 func (s *settings) poweredOff(machine config.Machine) job.PoweredOff {
 	return cmp.Or(machine.PoweredOff, s.Backup.PoweredOff)
+}
+
+// Only the capture can tell if all the changes fit.
+func (s *settings) stagingDescription(machine config.Machine, backup *job.Backup) string {
+	mode := cmp.Or(machine.Staging, s.Backup.Staging)
+	if mode != job.StagingAuto {
+		return string(mode)
+	}
+
+	if backup.Staging == job.StagingNever {
+		return "auto (local, direct)"
+	}
+
+	return fmt.Sprintf("auto (up to %s if space permits)", config.Size(backup.StagingLimit))
 }
 
 // disconnect only warns, because libvirt can restart at the last moment and that does not change what is already done.

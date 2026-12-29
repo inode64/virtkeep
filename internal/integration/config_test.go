@@ -150,6 +150,11 @@ func TestMachineStaging(t *testing.T) {
 			strings.Contains(string(output), "the changes are copied") != step.staged {
 			t.Errorf("want %s with staging=%t:\n%s", step.want, step.staged, output)
 		}
+
+		if !strings.Contains(string(output), fmt.Sprintf("staged=%t temporary_bytes=", step.staged)) ||
+			!strings.Contains(string(output), "since_read_start=") || !strings.Contains(string(output), "elapsed=") {
+			t.Errorf("missing capture or backup timings:\n%s", output)
+		}
 	}
 }
 

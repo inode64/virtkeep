@@ -171,10 +171,14 @@ func (b *Backup) advance(
 		return Result{}, err
 	}
 
+	started := time.Now()
+
 	prior, err := b.reconcile(ctx, domain)
 	if err != nil && !errors.Is(err, errNoParent) {
 		return Result{}, err
 	}
+
+	b.Logger.InfoContext(ctx, "checked the backup history", "duration", time.Since(started).Round(time.Millisecond))
 
 	base := prior.base
 

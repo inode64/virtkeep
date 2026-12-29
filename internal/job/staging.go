@@ -75,17 +75,21 @@ func (s *stagingFile) release(size uint64) {
 	s.slots.copying -= size
 }
 
-func (b *Backup) reserve(target *stagingFile, size uint64) (bool, error) {
+func (b *Backup) reserve(ctx context.Context, target *stagingFile, size uint64) (bool, error) {
 	if b.Staging != StagingAuto && b.Staging != StagingAlways {
 		return false, nil
 	}
 
 	if b.Staging == StagingAuto && size > b.StagingLimit {
+		b.Logger.InfoContext(ctx, "skipping staging", "reason", "over limit", "bytes", size, "limit", b.StagingLimit)
+
 		return false, nil
 	}
 
 	err := target.reserve(size)
 	if b.Staging == StagingAuto && errors.Is(err, ErrSpace) {
+		b.Logger.InfoContext(ctx, "skipping staging", "reason", "insufficient space", "bytes", size)
+
 		return false, nil
 	}
 
@@ -96,7 +100,7 @@ func (b *Backup) reserve(target *stagingFile, size uint64) (bool, error) {
 func (b *Backup) stage(ctx context.Context, tree *plan) (bool, error) {
 	size := tree.size()
 
-	staged, err := b.reserve(&tree.cache, size)
+	staged, err := b.reserve(ctx, &tree.cache, size)
 	if err != nil || !staged {
 		return false, err
 	}

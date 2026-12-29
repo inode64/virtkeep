@@ -31,6 +31,8 @@ func TestBackupDryRun(t *testing.T) {
 		t.Fatalf("before the first backup:\n%s", report)
 	}
 
+	checkPreview(t, report, "region=1MiB staging=auto (local, direct)")
+
 	_, err := os.Stat(filepath.Join(machine.directory, "work"))
 	if !errors.Is(err, fs.ErrNotExist) || len(machine.checkpoints()) != 0 {
 		t.Fatal("the simulation created a workspace or a checkpoint")
@@ -39,16 +41,11 @@ func TestBackupDryRun(t *testing.T) {
 	first := machine.backUp(kindFull)
 	previous := machine.checkpoints()
 
-	report = preview("-region-size", "2MiB")
-	if !strings.Contains(report, kindFull) || !strings.Contains(report, "region size changed") {
-		t.Errorf("different regions:\n%s", report)
-	}
+	report = preview("-region-size", "2MiB", "-staging", "always")
+	checkPreview(t, report, kindFull, "region size changed", "region=2MiB staging=always")
 
 	report = preview("-compare")
-	if !strings.Contains(report, kindIncremental) || !strings.Contains(report, first) ||
-		!strings.Contains(report, "comparison") {
-		t.Errorf("comparison:\n%s", report)
-	}
+	checkPreview(t, report, kindIncremental, first, "comparison")
 
 	machine.checkRegionOverride(preview)
 
@@ -69,14 +66,23 @@ func TestBackupDryRun(t *testing.T) {
 	}
 }
 
+func checkPreview(t *testing.T, report string, fields ...string) {
+	t.Helper()
+
+	for _, field := range fields {
+		if !strings.Contains(report, field) {
+			t.Errorf("missing %q in preview:\n%s", field, report)
+		}
+	}
+}
+
 func (l *configuredLab) checkRegionOverride(preview func(...string) string) {
 	t := l.t
 	t.Helper()
 
-	data := strings.Replace(string(readFile(t, l.file)), "exclude:", "region_size: 2MiB, exclude:", 1)
+	data := strings.Replace(string(readFile(t, l.file)), "exclude:", "region_size: 2MiB, staging: never, exclude:", 1)
 	check(t, os.WriteFile(l.file, []byte(data), 0o600))
 
-	if !strings.Contains(preview(), kindFull) || !strings.Contains(preview("-region-size", "1MiB"), kindIncremental) {
-		t.Error("machine region size or command-line override ignored")
-	}
+	checkPreview(t, preview(), kindFull, "region=2MiB staging=never")
+	checkPreview(t, preview("-region-size", "1MiB"), kindIncremental, "region=1MiB staging=never")
 }

@@ -118,6 +118,11 @@ define. Las opciones `-region-size` y `-staging` prevalecen para todas las VM de
 Cambiar solo el staging permite seguir con incrementales. El fichero temporal desaparece al cerrar la copia.
 Para una copia local que sobreviva a un corte de red, usa un repositorio local y `virtkeep replicate`.
 
+`virtkeep backup -dry-run` indica el tamaño de región y la política de staging de cada VM. Durante la copia,
+el registro indica si se usó el temporal (`staged`), los bytes que se escribieron en él (`temporary_bytes`) y
+el tiempo desde el inicio de la lectura hasta el cierre de la captura (`since_read_start`). El tiempo de
+cada VM (`elapsed`) incluye la espera de turno. La congelación del invitado se mide por separado.
+
 ```yaml
 backup:
   region_size: 4MiB

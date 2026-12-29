@@ -45,7 +45,7 @@ func TestStages(t *testing.T) {
 
 			target := backup.stagingFile(t.TempDir())
 
-			got, err := backup.reserve(&target, 100)
+			got, err := backup.reserve(t.Context(), &target, 100)
 			if got != test.want || !errors.Is(err, test.err) {
 				t.Errorf("staged = %v, error = %v", got, err)
 			}

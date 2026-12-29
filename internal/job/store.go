@@ -58,6 +58,7 @@ const imageTag = "image-"
 // store reads the exported disks, ends the backup job and verifies the resulting snapshot. When it fails, the result
 // only identifies the snapshot to remove, if there is one.
 func (b *Backup) store(ctx context.Context, request storeRequest) (Result, error) {
+	reading := time.Now()
 	started := request.captureTime(request.captured)
 	guarded, release := b.guard(ctx, request.domain, request.space)
 
@@ -86,7 +87,13 @@ func (b *Backup) store(ctx context.Context, request storeRequest) (Result, error
 	closeSources(ctx, sources, b.Logger)
 	release()
 
-	err = errors.Join(err, b.Hypervisor.EndBackup(context.WithoutCancel(ctx), request.domain, request.space.socket()))
+	endErr := b.Hypervisor.EndBackup(context.WithoutCancel(ctx), request.domain, request.space.socket())
+	if endErr == nil {
+		b.Logger.InfoContext(ctx, "the capture ended", "staged", staged, "temporary_bytes", tree.cache.offset,
+			"since_read_start", time.Since(reading).Round(time.Millisecond))
+	}
+
+	err = errors.Join(err, endErr)
 	if staged && err == nil {
 		result, err = b.upload(ctx, request, tree, started)
 		err = explain(ctx, err)
@@ -202,7 +209,9 @@ func (b *Backup) upload(
 		upload.Parent = request.base.snapshotID
 	}
 
+	started := time.Now()
 	summary, err := b.Repository.Backup(ctx, upload)
+	b.Logger.InfoContext(ctx, "restic backup ended", "duration", time.Since(started).Round(time.Millisecond))
 
 	result := Result{
 		SnapshotID: summary.SnapshotID, Full: request.base == nil,
