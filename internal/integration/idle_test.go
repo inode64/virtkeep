@@ -49,7 +49,7 @@ func TestPoweredOffMachine(t *testing.T) {
 	request.Freeze = job.FreezeRequire
 
 	// The previous run died after starting the machine.
-	_, err := machine.client.StartIdle(t.Context(), machine.name)
+	_, err := machine.client.StartIdle(t.Context(), machine.name, hypervisor.DiskSelection{})
 	check(t, err)
 
 	for _, regions := range []int{1, 0} {

@@ -36,7 +36,7 @@ type interfaceXML struct {
 }
 
 // Startable returns a machine that is off, if StartIdle can start it.
-func (c *Client) Startable(ctx context.Context, name string, exclude ...string) (Domain, error) {
+func (c *Client) Startable(ctx context.Context, name string, selection DiskSelection) (Domain, error) {
 	handle, err := c.find(ctx, name)
 	if err != nil {
 		return Domain{}, err
@@ -52,7 +52,7 @@ func (c *Client) Startable(ctx context.Context, name string, exclude ...string) 
 		return Domain{}, fmt.Errorf("%w: %w", ErrNotStartable, errSuspended)
 	}
 
-	domain, err := c.describe(ctx, handle, exclude)
+	domain, err := c.describe(ctx, handle, selection)
 	if err != nil {
 		return Domain{}, err
 	}
@@ -78,8 +78,8 @@ func rejectHostDevices(description string) error {
 
 // StartIdle starts a machine that is off, without running its processors, because libvirt only backs up the ones that
 // are active. It is marked, so that StopIdle can recognize it later, also from another process.
-func (c *Client) StartIdle(ctx context.Context, name string, exclude ...string) (Domain, error) {
-	domain, err := c.Startable(ctx, name, exclude...)
+func (c *Client) StartIdle(ctx context.Context, name string, selection DiskSelection) (Domain, error) {
+	domain, err := c.Startable(ctx, name, selection)
 	if err != nil {
 		return Domain{}, err
 	}
@@ -92,7 +92,7 @@ func (c *Client) StartIdle(ctx context.Context, name string, exclude ...string) 
 	err = c.setMark(domain, libvirt.OptString{mark})
 	if err == nil {
 		// Some parts, such as the user that runs QEMU, are only known now.
-		domain, err = c.describe(ctx, domain.handle, exclude)
+		domain, err = c.describe(ctx, domain.handle, selection)
 	}
 
 	if err != nil {

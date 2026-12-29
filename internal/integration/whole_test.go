@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/inode64/virtkeep/internal/hypervisor"
 	"github.com/inode64/virtkeep/internal/job"
 )
 
@@ -177,7 +178,10 @@ func TestOldVolumeList(t *testing.T) {
 	source := machine.useVolume()
 	domain := machine.domain()
 
-	listed, err := machine.client.Machines(t.Context(), func(string) []string { return nil })
+	listed, err := machine.client.Machines(
+		t.Context(),
+		func(string) hypervisor.DiskSelection { return hypervisor.DiskSelection{} },
+	)
 	check(t, err)
 
 	for _, entry := range listed {

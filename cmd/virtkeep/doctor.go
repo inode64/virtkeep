@@ -132,11 +132,11 @@ func checkRepository(ctx context.Context, repository *restic.Repository) (string
 func (s *settings) inspectMachine(
 	ctx context.Context, client *hypervisor.Client, machine config.Machine,
 ) (hypervisor.Domain, bool, error) {
-	domain, err := client.Domain(ctx, machine.Name, machine.Exclude...)
+	domain, err := client.Domain(ctx, machine.Name, machine.Disks)
 
 	off := errors.Is(err, hypervisor.ErrInactive) && s.poweredOff(machine) == job.PoweredOffStart
 	if off {
-		domain, err = client.Startable(ctx, machine.Name, machine.Exclude...)
+		domain, err = client.Startable(ctx, machine.Name, machine.Disks)
 	}
 
 	return domain, off, err

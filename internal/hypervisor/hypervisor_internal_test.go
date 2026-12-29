@@ -16,6 +16,7 @@ import (
 const (
 	testDisk  = "vda"
 	secondary = "vdb"
+	thirdDisk = "vdc"
 )
 
 func TestSelectDisks(t *testing.T) {
@@ -42,7 +43,7 @@ func TestSelectDisks(t *testing.T) {
 		var domain Domain
 
 		domain.XML = "<domain><devices>" + strings.Join(disks, "") + "</devices></domain>"
-		err := domain.parse("", []string{"vdd"}, nil)
+		err := domain.parse("", DiskSelection{Include: nil, Exclude: []string{"vdd"}}, nil)
 
 		return domain, err
 	}
@@ -73,6 +74,42 @@ func TestSelectDisks(t *testing.T) {
 	}
 }
 
+func TestIncludedDisks(t *testing.T) {
+	t.Parallel()
+
+	const definition = `<domain><devices>
+ <disk device="disk"><driver type="qcow2"/><target dev="vda"/></disk>
+ <disk device="disk"><driver type="raw"/><target dev="vdb"/></disk>
+ <disk device="disk"><target dev="vdc"/><shareable/></disk>
+ <disk device="cdrom"><target dev="sda"/><readonly/></disk>
+ </devices></domain>`
+
+	cases := map[string]struct {
+		wantErr                error
+		include, exclude, want []string
+	}{
+		"one":           {nil, []string{testDisk}, nil, []string{testDisk}},
+		"domain order":  {nil, []string{secondary, testDisk}, nil, []string{testDisk, secondary}},
+		"excluded wins": {nil, []string{secondary, testDisk}, []string{secondary}, []string{testDisk}},
+		"all excluded":  {errNoDisks, []string{testDisk}, []string{testDisk}, nil},
+		"missing":       {errMissingDisk, []string{testDisk, "vdd"}, nil, nil},
+		"read only":     {errMissingDisk, []string{testDisk, "sda"}, nil, nil},
+		"unsafe":        {errUnsupported, []string{testDisk, thirdDisk}, nil, nil},
+	}
+
+	for name, test := range cases {
+		var domain Domain
+
+		domain.XML = definition
+		selection := DiskSelection{Include: test.include, Exclude: test.exclude}
+
+		err := domain.parse("", selection, nil)
+		if !errors.Is(err, test.wantErr) || (err == nil && !slices.Equal(domain.Disks, test.want)) {
+			t.Errorf("%s: disks %v, error %v, want %v, %v", name, domain.Disks, err, test.want, test.wantErr)
+		}
+	}
+}
+
 func TestRecords(t *testing.T) {
 	t.Parallel()
 
@@ -96,7 +133,7 @@ func parseDomain(system, devices, labels string) (Domain, error) {
 
 	domain.UUID = uuid.Max()
 	domain.XML = "<domain id='1'><os>" + system + "</os><devices>" + disk + devices + "</devices>" + labels + "</domain>"
-	err := domain.parse("/swtpm", nil, nil)
+	err := domain.parse("/swtpm", DiskSelection{}, nil)
 
 	return domain, err
 }
@@ -183,7 +220,7 @@ func TestParseOwner(t *testing.T) {
 	domain.XML = `<domain><devices><disk><driver type="qcow2"/><target dev="vda"/></disk></devices>
 <seclabel type='dynamic' model='dac' relabel='yes'/></domain>`
 
-	err = domain.parse("", nil, nil)
+	err = domain.parse("", DiskSelection{}, nil)
 	if err != nil || domain.Owner != nil {
 		t.Errorf("owner = %v, %v, want none", domain.Owner, err)
 	}
@@ -377,7 +414,7 @@ func TestParseDisks(t *testing.T) {
 <disk type="volume" device="disk"><driver type="qcow2"/><source pool="p" volume="c"/><target dev="vdc"/></disk>
 <disk type="file" device="cdrom"><target dev="sda"/><readonly/></disk>
 <disk type="block" device="lun"><driver type="raw"/><source dev="/dev/sdz"/><target dev="sdb"/></disk>
-</devices></domain>`, []string{"vdc"}, nil)
+</devices></domain>`, DiskSelection{Include: nil, Exclude: []string{thirdDisk}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -385,7 +422,14 @@ func TestParseDisks(t *testing.T) {
 	want := []Disk{
 		{Name: testDisk, Format: "qcow2", Source: "/images/a.qcow2", Problem: "", Size: 0, Whole: false},
 		{Name: "vdb", Format: "raw", Source: "/dev/vg/b", Problem: "", Size: 0, Whole: true},
-		{Name: "vdc", Format: "qcow2", Source: "p/c", Problem: "the configuration excludes it", Size: 0, Whole: false},
+		{
+			Name:    thirdDisk,
+			Format:  "qcow2",
+			Source:  "p/c",
+			Problem: "the configuration excludes it",
+			Size:    0,
+			Whole:   false,
+		},
 		{Name: "sda", Format: "", Source: "", Problem: "the machine cannot write to it", Size: 0, Whole: false},
 		{
 			Name: "sdb", Format: "raw", Source: "/dev/sdz", Size: 0, Whole: false,
@@ -485,7 +529,7 @@ func TestUnknownVolumeHasNoIdentity(t *testing.T) {
 		<driver type="qcow2"/><source pool="pool" volume="disk"/><target dev="vda"/>
 		</disk></devices></domain>`
 
-	err := domain.parse("", nil, func(source diskSourceXML) string {
+	err := domain.parse("", DiskSelection{}, func(source diskSourceXML) string {
 		if source.Pool != "pool" || source.Volume != "disk" {
 			t.Errorf("source %+v", source)
 		}

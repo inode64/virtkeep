@@ -87,9 +87,18 @@ restic:
   password_file: /etc/virtkeep/password
 machines:
   - name: web
+    include: [vda]
   - name: database
     exclude: [vdb]
 ```
+
+Usa los nombres de la columna `DISK` de `virtkeep list`. En el ejemplo, de `web` solo se copia `vda` y de `database`
+se copian todos los discos salvo `vdb`. Si conectas otro disco, entrará en la copia de `database` y quedará fuera
+de la de `web`. Sin listas se copian todos los discos de escritura compatibles.
+
+Si combinas las dos listas, `exclude` tiene prioridad. `include` debe tener al menos un nombre. La copia falla si
+falta un disco solicitado, si no se puede copiar o si no queda ninguno. Comprueba la selección con `virtkeep doctor`.
+Cambiar los discos que se copian obliga a hacer un FULL. Al restaurar la VM solo se conectan los discos copiados.
 
 ```sh
 virtkeep doctor         # comprueba la configuración, el repositorio y cada VM

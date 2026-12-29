@@ -53,7 +53,9 @@ Reglas:
 
 ## 3. Varios discos
 
-Todos los discos de la VM van en el mismo job, así que son del mismo instante.
+Los discos seleccionados van en el mismo job, así que son del mismo instante. Se aplica `include` y después
+`exclude` cada vez que se consulta la definición del dominio. El [ADR 11](docs/adr/0011-seleccion-de-discos.md)
+explica qué ocurre si la selección cambia.
 
 Solo un qcow2 de la versión 3 (`compat=1.1`) puede guardar el registro de bloques modificados. Los demás (raw, LVM, un
 qcow2 antiguo) se leen enteros en cada copia, con `backupmode='full'` dentro del mismo job incremental, y no entran en el
@@ -133,7 +135,7 @@ En ambos casos:
 - Ha cambiado el tamaño de un disco, su identidad o su cadena de backing files de un modo no validado.
 - Falta la [huella de la cadena de imágenes](docs/adr/0006-continuidad-de-imagenes.md) o ha cambiado.
 - La VM se ha restaurado o recreado.
-- Ha cambiado el tamaño de región o la lista de discos excluidos.
+- Ha cambiado el tamaño de región o el conjunto de discos que se copian.
 
 `virtkeep backup -dry-run` aplica los mismos criterios de elección del padre y consulta la capacidad de los discos
 en libvirt. Indica qué imagen ha cambiado o qué padre se podría usar, así como los discos de lectura completa y los
@@ -198,8 +200,8 @@ Este es también el camino normal: no hay un modo de recuperación aparte.
 Con Ctrl+C, `SIGTERM` o al cerrarse el terminal, la copia se abandona, se cierra el job y se borra el checkpoint nuevo.
 `nohup` la protege del cierre del terminal.
 
-Una VM puede esperar horas a que le llegue el turno. Sus discos se vuelven a leer justo antes de empezar: si entretanto
-se ha conectado otro, entra en la copia, que entonces es un FULL. Si la VM se ha apagado, se aplica `powered_off`. Si
+Una VM puede esperar horas a que le llegue el turno. Sus discos se vuelven a leer justo antes de empezar. Si se ha
+conectado otro y la configuración lo incluye, se hace un FULL. Si la VM se ha apagado, se aplica `powered_off`. Si
 libvirt se ha reiniciado, la conexión se abre de nuevo; durante una copia, en cambio, perderla es un fallo.
 
 Si la verificación rechaza un snapshot, borrar primero el checkpoint nuevo y después el snapshot, para que una
@@ -275,6 +277,7 @@ Las marcadas con ✔ están en `internal/integration` y se ejecutan con `make te
 - ✔ Discos raw y qcow2 antiguos junto a otro con incrementales, y conversión de un formato a otro.
 - ✔ VM sin ningún disco con registro.
 - ✔ Disco conectado mientras la VM espera su turno.
+- ✔ Selección de discos, incremental con reglas equivalentes y FULL al cambiar los discos seleccionados.
 - ✔ Sustitución de una imagen con el mismo bitmap, snapshot externo y block commit.
 - Disco retirado.
 - ✔ Checkpoints de otra herramienta en el mismo dominio.

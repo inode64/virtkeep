@@ -18,6 +18,7 @@ import (
 
 	"github.com/inode64/virtkeep/internal/capture"
 	"github.com/inode64/virtkeep/internal/healthchecks"
+	"github.com/inode64/virtkeep/internal/hypervisor"
 	"github.com/inode64/virtkeep/internal/job"
 	"github.com/inode64/virtkeep/internal/notify"
 	"github.com/inode64/virtkeep/internal/restic"
@@ -36,6 +37,8 @@ const (
 )
 
 var (
+	errEmptyInclude   = errors.New("include needs at least one disk")
+	errDiskTarget     = errors.New("invalid or repeated disk target")
 	errInvalid        = errors.New("invalid configuration")
 	errNegativeFreeze = errors.New("the time between freezes is negative")
 	errNegativeAge    = errors.New("the maximum age is negative")
@@ -120,10 +123,9 @@ type Machine struct {
 	// Healthchecks is the ping address of the check that receives the result of every backup.
 	Healthchecks string `yaml:"healthchecks"`
 	// Freeze and PoweredOff replace the general ones.
-	Freeze     job.Freeze     `yaml:"freeze"`
-	PoweredOff job.PoweredOff `yaml:"powered_off"`
-	// Exclude names the disks that are not backed up, by their target, such as vdb.
-	Exclude []string `yaml:"exclude"`
+	Freeze     job.Freeze               `yaml:"freeze"`
+	PoweredOff job.PoweredOff           `yaml:"powered_off"`
+	Disks      hypervisor.DiskSelection `yaml:",inline"`
 	// MaxAge replaces the general one.
 	MaxAge time.Duration `yaml:"max_age"`
 }
@@ -160,7 +162,7 @@ func (c *Config) Machine(name string) Machine {
 
 	return Machine{
 		Name:         name,
-		Exclude:      nil,
+		Disks:        hypervisor.DiskSelection{},
 		MaxAge:       0,
 		Healthchecks: "",
 		Freeze:       "",
@@ -231,7 +233,7 @@ func (c *Config) decode(data []byte) error {
 		return fmt.Errorf("%w: %w", errInvalid, err)
 	}
 
-	err = requireRetention(data)
+	err = requireMachineValues(data)
 	if err != nil {
 		return err
 	}
@@ -247,9 +249,8 @@ func (c *Config) decode(data []byte) error {
 	)
 }
 
-// requireRetention rejects a machine whose retention has no value, as when all its lines are comments. It would get the
-// general one, and an empty retention is how somebody says that every backup has to be kept.
-func requireRetention(data []byte) error {
+// A key followed only by comments decodes like an absent key. That could delete wanted backups or copy extra disks.
+func requireMachineValues(data []byte) error {
 	var written struct {
 		Machines []map[string]any `yaml:"machines"`
 	}
@@ -260,10 +261,46 @@ func requireRetention(data []byte) error {
 	}
 
 	for _, machine := range written.Machines {
+		for _, option := range []string{"include", "exclude"} {
+			value, found := machine[option]
+			if !found {
+				continue
+			}
+
+			err = validateTargets(option, value)
+			if err != nil {
+				return fmt.Errorf("%w: machine %v: %s: %w", errInvalid, machine["name"], option, err)
+			}
+		}
+
 		if value, found := machine["retention"]; found && value == nil {
 			return fmt.Errorf("%w: the retention of the machine %v has no value: write {} to keep every backup, or "+
 				"delete it to use the general one", errInvalid, machine["name"])
 		}
+	}
+
+	return nil
+}
+
+// YAML drops null entries when decoding into []string. Check the original list so no target disappears silently.
+func validateTargets(option string, value any) error {
+	targets, ok := value.([]any)
+	if !ok {
+		return errDiskTarget
+	}
+
+	if option == "include" && len(targets) == 0 {
+		return errEmptyInclude
+	}
+
+	seen := make(map[string]bool, len(targets))
+	for _, target := range targets {
+		name, ok := target.(string)
+		if !ok || !fs.ValidPath(name) || name == "." || strings.ContainsAny(name, "/ \t\n\r*?[]") || seen[name] {
+			return fmt.Errorf("%w: %q", errDiskTarget, name)
+		}
+
+		seen[name] = true
 	}
 
 	return nil

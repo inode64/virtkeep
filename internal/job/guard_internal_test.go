@@ -92,7 +92,7 @@ type refreshedMachine struct {
 	domain hypervisor.Domain
 }
 
-func (h refreshedMachine) Domain(context.Context, string, ...string) (hypervisor.Domain, error) {
+func (h refreshedMachine) Domain(context.Context, string, hypervisor.DiskSelection) (hypervisor.Domain, error) {
 	return h.domain, nil
 }
 

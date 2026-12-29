@@ -91,7 +91,10 @@ func (s *settings) machines(ctx context.Context) ([]listedMachine, error) {
 		return nil, err
 	}
 
-	machines, err := client.Machines(ctx, func(name string) []string { return s.Machine(name).Exclude })
+	machines, err := client.Machines(
+		ctx,
+		func(name string) hypervisor.DiskSelection { return s.Machine(name).Disks },
+	)
 
 	err = errors.Join(err, client.Close())
 	if err != nil {

@@ -23,9 +23,9 @@ De `spikes/` queda la prueba de escala, que se elimina cuando su fase tenga prue
 ## Fase 1 — FULL utilizable
 
 Hecho: la copia en un repositorio local o remoto con `version`, `doctor`, `backup` y `restore`, el bloqueo por VM, el
-fichero de configuración, con la lista de VM y los discos excluidos, y las consultas `list`, `snapshots` y `status`,
-logs con el UUID de ejecución, avisos de errores y de copias atrasadas (Healthchecks, correo, Slack, Telegram y
-webhook), la definición de la VM restaurada con las rutas nuevas y MCP, solo con consultas.
+fichero de configuración con la selección de discos por VM, las consultas `list`, `snapshots` y `status`, logs con el
+UUID de ejecución, avisos de errores y de copias atrasadas (Healthchecks, correo, Slack, Telegram y webhook), la
+definición de la VM restaurada con las rutas nuevas y MCP, solo con consultas.
 
 **Salida:** criterios 1, 7 y 9.
 
@@ -78,5 +78,6 @@ binario.
 | Historial de una VM renombrada | [ADR 8](docs/adr/0008-identidad-de-vm.md) |
 | Metadatos de captura | [ADR 9](docs/adr/0009-manifiesto-v2.md) |
 | Volúmenes de libvirt | [ADR 10](docs/adr/0010-volumenes-locales.md) |
+| Selección de discos por VM | [ADR 11](docs/adr/0011-seleccion-de-discos.md) |
 | `restic mount` como fuente para navegar | Funciona en local; medir en remoto |
 | Montaje de los sistemas de ficheros del invitado | `guestmount`, o el disco como fichero |

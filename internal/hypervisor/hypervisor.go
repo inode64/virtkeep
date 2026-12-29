@@ -51,6 +51,12 @@ type Owner struct {
 	GID int
 }
 
+// DiskSelection uses the target names in the domain definition. Exclude takes precedence over Include.
+type DiskSelection struct {
+	Include []string
+	Exclude []string
+}
+
 // Domain is a virtual machine.
 type Domain struct {
 	// Images identifies the local files of each disk with a bitmap. An empty value cannot prove continuity.
@@ -164,8 +170,8 @@ func (c *Client) UUID(ctx context.Context, name string) (string, error) {
 	return uuid.UUID(handle.UUID).String(), nil
 }
 
-// Domain returns a running domain. The excluded disks are not backed up.
-func (c *Client) Domain(ctx context.Context, name string, exclude ...string) (Domain, error) {
+// Domain returns a running domain with the selected disks.
+func (c *Client) Domain(ctx context.Context, name string, selection DiskSelection) (Domain, error) {
 	handle, err := c.find(ctx, name)
 	if err != nil {
 		return Domain{}, err
@@ -180,7 +186,7 @@ func (c *Client) Domain(ctx context.Context, name string, exclude ...string) (Do
 		return Domain{}, fmt.Errorf("%w: %s", ErrInactive, name)
 	}
 
-	return c.describe(ctx, handle, exclude)
+	return c.describe(ctx, handle, selection)
 }
 
 // BeginBackup starts a backup and creates its checkpoint in one operation.
@@ -387,7 +393,7 @@ func (c *Client) find(ctx context.Context, name string) (libvirt.Domain, error) 
 	return handle, nil
 }
 
-func (c *Client) describe(ctx context.Context, handle libvirt.Domain, exclude []string) (Domain, error) {
+func (c *Client) describe(ctx context.Context, handle libvirt.Domain, selection DiskSelection) (Domain, error) {
 	domain := Domain{
 		Name:     handle.Name,
 		XML:      "",
@@ -409,7 +415,7 @@ func (c *Client) describe(ctx context.Context, handle libvirt.Domain, exclude []
 		return domain, fmt.Errorf("get the definition of the domain %q: %w", domain.Name, err)
 	}
 
-	err = domain.parse(c.tpmDirectory, exclude, c.volumeResolver(ctx))
+	err = domain.parse(c.tpmDirectory, selection, c.volumeResolver(ctx))
 	if err != nil {
 		return domain, fmt.Errorf("domain %q: %w", domain.Name, err)
 	}

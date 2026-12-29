@@ -15,6 +15,7 @@ import (
 )
 
 var (
+	errMissingDisk = errors.New("the requested disk is missing or cannot be backed up")
 	errNoDisks     = errors.New("no disk can be backed up")
 	errUnsupported = errors.New("the disk cannot be copied as it was at one instant")
 	errFirmware    = errors.New("unsupported storage for the UEFI variables")
@@ -171,7 +172,7 @@ func decodeDomain(definition string, parts any) error {
 }
 
 // parse fills the parts of the domain that come from its live definition.
-func (d *Domain) parse(tpmDirectory string, exclude []string, resolve func(diskSourceXML) string) error {
+func (d *Domain) parse(tpmDirectory string, selection DiskSelection, resolve func(diskSourceXML) string) error {
 	var definition domainXML
 
 	err := decodeDomain(d.XML, &definition)
@@ -179,7 +180,7 @@ func (d *Domain) parse(tpmDirectory string, exclude []string, resolve func(diskS
 		return err
 	}
 
-	err = d.selectDisks(definition.Disks, exclude, resolve)
+	err = d.selectDisks(definition.Disks, selection, resolve)
 	if err != nil {
 		return err
 	}
@@ -219,13 +220,17 @@ func (d *Domain) parse(tpmDirectory string, exclude []string, resolve func(diskS
 
 // selectDisks finds the disks to back up. A writable disk that cannot be backed up is an error unless it is excluded,
 // because skipping it would produce an incomplete copy that looks complete.
-func (d *Domain) selectDisks(devices []domainDiskXML, exclude []string, resolve func(diskSourceXML) string) error {
+func (d *Domain) selectDisks(
+	devices []domainDiskXML,
+	selection DiskSelection,
+	resolve func(diskSourceXML) string,
+) error {
 	d.Images = make(map[string]string)
 
 	for _, disk := range devices {
 		name := disk.Target.Name
 
-		if reason := disk.omission(exclude); reason != "" {
+		if reason := disk.omission(selection); reason != "" {
 			d.Omitted = append(d.Omitted, "the disk "+name+", because "+reason)
 
 			continue
@@ -242,6 +247,13 @@ func (d *Domain) selectDisks(devices []domainDiskXML, exclude []string, resolve 
 			d.Images[name] = disk.identity()
 		} else {
 			d.Whole = append(d.Whole, name)
+		}
+	}
+
+	// A missing target must not turn a requested backup into a partial one that looks complete.
+	for _, name := range selection.Include {
+		if !slices.Contains(selection.Exclude, name) && !slices.Contains(d.Disks, name) {
+			return fmt.Errorf("%w: %s", errMissingDisk, name)
 		}
 	}
 
@@ -274,14 +286,16 @@ func (d *Domain) omitStorage(definition domainXML) {
 }
 
 // omission returns why a disk is left out of the backups, if that is right.
-func (d domainDiskXML) omission(exclude []string) string {
+func (d domainDiskXML) omission(selection DiskSelection) string {
 	switch {
 	case d.ReadOnly != nil:
 		return "the machine cannot write to it"
 	case d.Device == "cdrom" || d.Device == "floppy":
 		return "its medium is removable"
-	case slices.Contains(exclude, d.Target.Name):
+	case slices.Contains(selection.Exclude, d.Target.Name):
 		return "the configuration excludes it"
+	case selection.Include != nil && !slices.Contains(selection.Include, d.Target.Name):
+		return "the configuration does not include it"
 	default:
 		return ""
 	}

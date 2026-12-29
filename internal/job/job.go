@@ -34,7 +34,7 @@ const (
 
 // Inventory reads the domain and its checkpoints without starting a backup.
 type Inventory interface {
-	Domain(ctx context.Context, name string, exclude ...string) (hypervisor.Domain, error)
+	Domain(ctx context.Context, name string, selection hypervisor.DiskSelection) (hypervisor.Domain, error)
 	DiskSize(ctx context.Context, domain hypervisor.Domain, disk string) (uint64, error)
 	Checkpoints(ctx context.Context, domain hypervisor.Domain) ([]string, bool, error)
 }
@@ -99,8 +99,7 @@ type Request struct {
 	Freeze  Freeze
 	// PoweredOff is the policy for a machine that is off.
 	PoweredOff PoweredOff
-	// Exclude names the disks that are left out.
-	Exclude []string
+	Disks      hypervisor.DiskSelection
 	// Run identifies this backup in the log and in the repository.
 	Run uuid.UUID
 	// Compare reads the whole machine, although only its changes are needed.

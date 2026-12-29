@@ -162,3 +162,58 @@ func TestDoctorDetectsPrivateParent(t *testing.T) {
 		t.Errorf("doctor missed the private parent: %v, %s", err, output)
 	}
 }
+
+// TestDiskSelection changes the set of disks without changing their images.
+func TestDiskSelection(t *testing.T) {
+	t.Parallel()
+
+	machine := newLab(t)
+	binary := program()
+
+	machine.write("vda", 0, block, 8)
+	machine.write("vdb", 0, block, 9)
+
+	path := machine.listMachines(machine.name + ", include: [vdb]")
+	for command, want := range map[string]string{
+		"list":   "the configuration does not include it",
+		"doctor": "disks vdb; without the disk vda",
+	} {
+		output := machine.command(binary, command, configFlag, path)
+		if !strings.Contains(output, want) {
+			t.Errorf("%s did not show the selection: %s", command, output)
+		}
+	}
+
+	first := machine.loggedBackup(binary, path)
+	requireDisks(t, machine.repository, first[1], "vdb")
+
+	machine.write("vdb", block, block, 7)
+	path = machine.listMachines(machine.name + ", include: [vda, vdb], exclude: [vda]")
+
+	second := machine.loggedBackup(binary, path)
+	if second[2] != kindIncremental {
+		t.Fatalf("same selection: %v", second)
+	}
+
+	requireDisks(t, machine.repository, second[1], "vdb")
+	restored := filepath.Join(t.TempDir(), "vdb.raw")
+	machine.command(binary, "restore", configFlag, path, "-disk", "vdb", second[1], restored)
+
+	if fileDigest(t, restored) != machine.digests()["vdb"] {
+		t.Error("the selected disk differs after the incremental")
+	}
+
+	path = machine.listMachines(machine.name + ", include: [vda]")
+
+	preview := machine.command(binary, "backup", configFlag, path, "-dry-run")
+	if !strings.Contains(preview, kindFull) {
+		t.Errorf("different selection: %s", preview)
+	}
+
+	third := machine.loggedBackup(binary, path)
+	if third[2] != kindFull {
+		t.Fatalf("different selection: %v", third)
+	}
+
+	requireDisks(t, machine.repository, third[1], "vda")
+}

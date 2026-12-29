@@ -45,7 +45,11 @@ func poweredOff(running ...string) *poweredOffHypervisor {
 
 func (*poweredOffHypervisor) Reconnect(context.Context) error { return nil }
 
-func (h *poweredOffHypervisor) Domain(_ context.Context, name string, _ ...string) (hypervisor.Domain, error) {
+func (h *poweredOffHypervisor) Domain(
+	_ context.Context,
+	name string,
+	_ hypervisor.DiskSelection,
+) (hypervisor.Domain, error) {
 	h.mutex.Lock()
 	defer h.mutex.Unlock()
 
@@ -61,7 +65,11 @@ func (h *poweredOffHypervisor) Domain(_ context.Context, name string, _ ...strin
 	return namedDomain(name), nil
 }
 
-func (h *poweredOffHypervisor) StartIdle(_ context.Context, name string, _ ...string) (hypervisor.Domain, error) {
+func (h *poweredOffHypervisor) StartIdle(
+	_ context.Context,
+	name string,
+	_ hypervisor.DiskSelection,
+) (hypervisor.Domain, error) {
 	h.mutex.Lock()
 	defer h.mutex.Unlock()
 
@@ -183,13 +191,13 @@ func (h *restartedHypervisor) Reconnect(context.Context) error {
 }
 
 func (h *restartedHypervisor) Domain(
-	ctx context.Context, name string, exclude ...string,
+	ctx context.Context, name string, selection hypervisor.DiskSelection,
 ) (hypervisor.Domain, error) {
 	if !h.connected {
 		return hypervisor.Domain{}, hypervisor.ErrDisconnected
 	}
 
-	return h.poweredOffHypervisor.Domain(ctx, name, exclude...)
+	return h.poweredOffHypervisor.Domain(ctx, name, selection)
 }
 
 func TestReconnectsAfterWaiting(t *testing.T) {
@@ -221,7 +229,7 @@ func runAll(t *testing.T, machines Hypervisor, directory string, slots *Slots, n
 		wait.Go(func() {
 			_, err := backup.Run(t.Context(), Request{
 				Machine: name, PoweredOff: PoweredOffStart, Freeze: FreezeNever, Run: uuid.New(),
-				Started: nil, Exclude: nil, Compare: false,
+				Started: nil, Disks: hypervisor.DiskSelection{}, Compare: false,
 			})
 			if !errors.Is(err, errFake) {
 				t.Errorf("machine %s: %v", name, err)

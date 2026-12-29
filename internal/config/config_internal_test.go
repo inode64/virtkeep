@@ -45,7 +45,8 @@ func TestExampleIsValid(t *testing.T) {
 	}
 
 	database := got.Machine("database")
-	if len(got.Machines) != 2 || !slices.Equal(database.Exclude, []string{"vdb"}) ||
+	if len(got.Machines) != 2 || !slices.Equal(got.Machine("web").Disks.Include, []string{"vda"}) ||
+		!slices.Equal(database.Disks.Exclude, []string{"vdb"}) ||
 		database.Freeze != job.FreezeRequire || database.PoweredOff != job.PoweredOffStart ||
 		database.MaxAge != 2*time.Hour ||
 		got.Notifiers["ops-email"].Type != notify.TypeEmail {
@@ -69,8 +70,26 @@ func TestDecodeKeepsWhatIsNotSet(t *testing.T) {
 		t.Errorf("backup = %+v", got.Backup)
 	}
 
-	if other := got.Machine("other"); other.Name != "other" || other.Exclude != nil {
+	other := got.Machine("other")
+	if other.Name != "other" || other.Disks.Include != nil || other.Disks.Exclude != nil {
 		t.Errorf("a machine that is not configured has the settings %+v", other)
+	}
+}
+
+func TestInvalidDiskSelection(t *testing.T) {
+	t.Parallel()
+
+	for _, option := range []string{
+		"include: []", "include: null", "include: [' ']", "include: [vda, vda]",
+		"exclude: [/dev/vdb]", "exclude: ['vd*']", "exclude: [vda, vda]",
+		"include: [vda, null]", "exclude: [null]", "exclude: null",
+	} {
+		var got Config
+
+		err := got.decode([]byte("machines: [{name: db, " + option + "}]"))
+		if !errors.Is(err, errInvalid) {
+			t.Errorf("%s: error = %v, want errInvalid", option, err)
+		}
 	}
 }
 

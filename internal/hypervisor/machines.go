@@ -32,9 +32,8 @@ type Disk struct {
 	Whole bool `json:"whole"`
 }
 
-// Machines lists the virtual machines, also the ones that are not running. The function returns the disks that the
-// configuration excludes from a machine.
-func (c *Client) Machines(ctx context.Context, excluded func(name string) []string) ([]Machine, error) {
+// Machines lists all machines and their disks, including those omitted from backups.
+func (c *Client) Machines(ctx context.Context, selection func(name string) DiskSelection) ([]Machine, error) {
 	handles, err := c.domains(ctx)
 	if err != nil {
 		return nil, err
@@ -43,7 +42,7 @@ func (c *Client) Machines(ctx context.Context, excluded func(name string) []stri
 	machines := make([]Machine, 0, len(handles))
 
 	for _, handle := range handles {
-		machine, err := c.machine(ctx, handle, excluded(handle.Name))
+		machine, err := c.machine(ctx, handle, selection(handle.Name))
 		if hasCode(err, libvirt.ErrNoDomain) {
 			// It was removed after the list was made.
 			continue
@@ -61,7 +60,7 @@ func (c *Client) Machines(ctx context.Context, excluded func(name string) []stri
 	return machines, nil
 }
 
-func (c *Client) machine(ctx context.Context, handle libvirt.Domain, exclude []string) (Machine, error) {
+func (c *Client) machine(ctx context.Context, handle libvirt.Domain, selection DiskSelection) (Machine, error) {
 	err := c.ready(ctx)
 	if err != nil {
 		return Machine{}, err
@@ -79,7 +78,7 @@ func (c *Client) machine(ctx context.Context, handle libvirt.Domain, exclude []s
 
 	machine := Machine{Name: handle.Name, UUID: uuid.UUID(handle.UUID), Running: active != 0, Disks: nil}
 
-	machine.Disks, err = parseDisks(description, exclude, c.volumeResolver(ctx))
+	machine.Disks, err = parseDisks(description, selection, c.volumeResolver(ctx))
 	if err != nil {
 		return Machine{}, err
 	}
@@ -113,7 +112,7 @@ func (c *Client) DiskSize(ctx context.Context, domain Domain, disk string) (uint
 	return capacity, nil
 }
 
-func parseDisks(description string, exclude []string, resolve func(diskSourceXML) string) ([]Disk, error) {
+func parseDisks(description string, selection DiskSelection, resolve func(diskSourceXML) string) ([]Disk, error) {
 	var definition domainXML
 
 	err := decodeDomain(description, &definition)
@@ -124,7 +123,7 @@ func parseDisks(description string, exclude []string, resolve func(diskSourceXML
 	disks := make([]Disk, 0, len(definition.Disks))
 
 	for _, device := range definition.Disks {
-		problem := cmp.Or(device.omission(exclude), device.obstacle())
+		problem := cmp.Or(device.omission(selection), device.obstacle())
 
 		disks = append(disks, Disk{
 			Name: device.Target.Name, Format: device.Driver.Type, Source: device.Source.String(), Problem: problem,

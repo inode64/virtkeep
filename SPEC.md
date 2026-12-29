@@ -52,6 +52,10 @@ incremental, con el motivo cuando no lo admita.
 
 ### FR-002 Backup completo
 
+Seleccionar los discos de cada VM por su nombre de destino en libvirt. `include` limita la copia a los que se
+indiquen y `exclude` descarta discos incluso si figuran en ambas listas. Si falta un disco solicitado o la selección
+no deja ninguno, la copia falla. Las omisiones intencionadas constan en el manifiesto.
+
 Leer todos los datos asignados de los discos incluidos. Las zonas sin asignar no se leen ni se almacenan.
 
 ### FR-003 Incrementales continuos
@@ -64,8 +68,8 @@ continuidad, hacer un FULL y registrar el motivo.
 
 ### FR-004 Punto de recuperación por VM
 
-La unidad de copia y restauración es la **VM**. Todos sus discos se capturan en el mismo job de libvirt y comparten el
-mismo instante. Cada punto se identifica por el ID de snapshot de Restic y un UUID de ejecución.
+La unidad de copia y restauración es la **VM**. Los discos seleccionados se capturan en el mismo job de libvirt y
+comparten el mismo instante. Cada punto se identifica por el ID de snapshot de Restic y un UUID de ejecución.
 
 ### FR-005 Consolidación
 

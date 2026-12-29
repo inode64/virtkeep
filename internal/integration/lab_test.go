@@ -188,7 +188,7 @@ func (l *lab) backup() *job.Backup {
 
 func (l *lab) request() job.Request {
 	return job.Request{
-		Machine: l.name, Exclude: nil, Run: uuid.New(), Freeze: job.FreezeNever, Started: nil,
+		Machine: l.name, Disks: hypervisor.DiskSelection{}, Run: uuid.New(), Freeze: job.FreezeNever, Started: nil,
 		PoweredOff: job.PoweredOffFail, Compare: false,
 	}
 }
@@ -299,7 +299,7 @@ func fileDigest(t *testing.T, path string) digest {
 func (l *lab) domain() hypervisor.Domain {
 	l.t.Helper()
 
-	domain, err := l.client.Domain(l.t.Context(), l.name)
+	domain, err := l.client.Domain(l.t.Context(), l.name, hypervisor.DiskSelection{})
 	check(l.t, err)
 
 	return domain

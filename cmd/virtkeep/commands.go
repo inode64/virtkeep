@@ -167,7 +167,7 @@ func (s *settings) runBackup(
 
 	backup := s.newBackup(client, host, machine, slots, reports.base)
 	result, err := backup.Run(ctx, job.Request{
-		Machine: machine.Name, Exclude: machine.Exclude, Run: reports.run, Started: reports.start,
+		Machine: machine.Name, Disks: machine.Disks, Run: reports.run, Started: reports.start,
 		Freeze: cmp.Or(machine.Freeze, s.Backup.Freeze), PoweredOff: s.poweredOff(machine), Compare: s.compare,
 	})
 

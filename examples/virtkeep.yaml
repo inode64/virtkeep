@@ -81,9 +81,11 @@ backup:
 # computer that maintains the repository of others. Empty by default.
 machines:
   - name: web
+    # Only these libvirt targets are backed up. Omit include to select all writable disks.
+    # A missing requested disk fails the backup. Changing the selected disks requires a full backup.
+    include: [vda]
   - name: database
-    # Disks that are not backed up, by their target name in the definition of the machine. Changing the list makes the
-    # next backup a full one.
+    # Leave these targets out, even if they also appear in include.
     exclude: [vdb]
     # Override the region size just for this machine. A size change requires one full backup.
     # region_size: 1MiB

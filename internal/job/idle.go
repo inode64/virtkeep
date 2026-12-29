@@ -11,7 +11,7 @@ import (
 
 // IdleMachine starts the machines that are off, only for their backup.
 type IdleMachine interface {
-	StartIdle(ctx context.Context, name string, exclude ...string) (hypervisor.Domain, error)
+	StartIdle(ctx context.Context, name string, selection hypervisor.DiskSelection) (hypervisor.Domain, error)
 	Idle(ctx context.Context, domain hypervisor.Domain) (bool, error)
 	StopIdle(ctx context.Context, domain hypervisor.Domain) (bool, error)
 }
@@ -42,11 +42,11 @@ func (b *Backup) inspect(ctx context.Context, request Request) (hypervisor.Domai
 		return hypervisor.Domain{}, fmt.Errorf("inspect the domain: %w", err)
 	}
 
-	domain, err := b.Hypervisor.Domain(ctx, request.Machine, request.Exclude...)
+	domain, err := b.Hypervisor.Domain(ctx, request.Machine, request.Disks)
 	if errors.Is(err, hypervisor.ErrInactive) && request.PoweredOff == PoweredOffStart {
 		b.Logger.InfoContext(ctx, "the machine is off, so it is started in pause for the backup")
 
-		domain, err = b.Hypervisor.StartIdle(ctx, request.Machine, request.Exclude...)
+		domain, err = b.Hypervisor.StartIdle(ctx, request.Machine, request.Disks)
 	}
 
 	if err != nil {
