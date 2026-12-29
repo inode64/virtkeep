@@ -112,7 +112,9 @@ func (s *settings) excess(
 		return nil, err
 	}
 
-	var excess []catalog.Point
+	var partial, excess []catalog.Point
+
+	now := time.Now()
 
 	for _, group := range groups {
 		current := group.latest()
@@ -128,19 +130,25 @@ func (s *settings) excess(
 			return nil, fmt.Errorf("%w: %s", errNoRetention, group.name)
 		}
 
-		//nolint:gosmopolitan // The days of the retention are the ones of the administrator.
-		unwanted := policy.Excess(group.points, time.Local)
+		unwanted := policy.Excess(group.points, now)
 		candidates := len(unwanted)
+
 		unwanted = slices.DeleteFunc(unwanted, func(point catalog.Point) bool {
 			return pending[point.Snapshot]
 		})
-		excess = append(excess, unwanted...)
+		for _, point := range unwanted {
+			if point.Partial {
+				partial = append(partial, point)
+			} else {
+				excess = append(excess, point)
+			}
+		}
 
 		logger.InfoContext(ctx, "applying the retention", "domain", group.name, "uuid", current.UUID,
 			"kept", len(group.points)-len(unwanted), "deleted", len(unwanted), "pending", candidates-len(unwanted))
 	}
 
-	return excess, nil
+	return append(partial, excess...), nil
 }
 
 // retentionOf returns the policy of a machine, and whether it is its own one instead of the general one.

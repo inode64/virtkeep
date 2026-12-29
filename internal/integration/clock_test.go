@@ -79,7 +79,7 @@ func (l *lab) requireLatest(index int, previous, current string) {
 	var policy retention.Policy
 
 	policy.Last = 1
-	excess := policy.Excess(points, time.UTC)
+	excess := policy.Excess(points, time.Now().UTC())
 	status := catalog.Check(points, catalog.Everything(points, time.Hour), time.Now())
 
 	if len(status) != 1 || len(excess) != index+1 {

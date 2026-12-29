@@ -334,7 +334,7 @@ func TestWrongClock(t *testing.T) {
 
 	one.Last = 1
 
-	excess := one.Excess(points, time.UTC)
+	excess := one.Excess(points, time.Now().UTC())
 	if len(excess) != 2 || excess[0].Snapshot != "s1" || excess[1].Snapshot != "wrong" {
 		t.Errorf("excess = %+v", excess)
 	}

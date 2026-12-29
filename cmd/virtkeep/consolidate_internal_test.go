@@ -85,6 +85,10 @@ func TestConsolidate(t *testing.T) {
 	t.Parallel()
 
 	testMaintenance(t, map[string]maintenanceCase{
+		"keep recent partial backups": {
+			configuration: "retention: {last: 1, keep_incomplete: 1000000h}", arguments: nil, code: 0,
+			calls: "unlock\n" + list + "forget s1 s4\nprune\n", output: "s1",
+		},
 		"already replicated": {
 			configuration: keepOne + "\nsecondaries: {daily: {repository: /copy}}", arguments: nil, code: 0,
 			calls: "unlock\n" + list + list + "forget s3 s1 s4\nprune\n", output: "pending=0",

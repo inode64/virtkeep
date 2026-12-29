@@ -107,6 +107,8 @@ machines:
 # its own policy or "virtkeep consolidate" fails before deleting anything.
 retention:
   last: 3
+  # Optional salvage window for partial backups, measured from their timestamp. Default: 0s.
+  # keep_incomplete: 24h
   daily: 7
   weekly: 4
   monthly: 6
