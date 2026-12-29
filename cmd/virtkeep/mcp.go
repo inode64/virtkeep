@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"io"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -25,17 +26,23 @@ const (
 	defaultPoints = 50
 )
 
-// mcpCommand answers the questions of an assistant through the standard input and output. It cannot change anything.
+// mcpCommand binds permissions to the server process, never to client requests.
 func mcpCommand(ctx context.Context, arguments []string, _, stderr io.Writer) error {
 	values := newSettings("mcp", stderr)
 	values.addLibvirt()
+	allowWrite := values.flags.Bool("allow-write", false, "allow backups, maintenance, recovery and notifications")
 
 	err := values.parseExactly(0, arguments)
 	if err != nil {
 		return err
 	}
 
-	err = values.mcpServer().Run(ctx, &mcp.StdioTransport{})
+	server := values.mcpServer()
+	if *allowWrite {
+		values.addActions(server)
+	}
+
+	err = server.Run(ctx, &mcp.StdioTransport{})
 	if err != nil && ctx.Err() == nil {
 		return fmt.Errorf("serve MCP: %w", err)
 	}
@@ -143,28 +150,59 @@ func (s *settings) addRepositoryQueries(server *mcp.Server) {
 
 	addQuery(server, toolStatus, "Tell for each machine when its last complete backup was made. The state is \"ok\", "+
 		"\"late\" when it is older than the configured limit or its date is in the future, or \"never\".",
-		func(ctx context.Context, input repositoryInput) (any, error) {
-			query, err := s.querySettings(input)
-			if err != nil {
-				return nil, err
-			}
+		s.queryStatus)
+}
 
-			statuses, err := query.status(ctx, nil)
+func (s *settings) queryStatus(ctx context.Context, input statusInput) (any, error) {
+	query, err := s.querySettings(input.repositoryInput)
+	if err != nil {
+		return nil, err
+	}
 
-			return map[string]any{"machines": statuses}, err
-		})
+	if input.MaxAge != "" {
+		query.Backup.MaxAge, err = time.ParseDuration(input.MaxAge)
+		if err != nil {
+			return nil, fmt.Errorf("parse max_age: %w", err)
+		}
+
+		err = query.Backup.Validate()
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	statuses, err := query.status(ctx, nil)
+
+	return map[string]any{"machines": statuses}, err
 }
 
 // addQuery adds a tool that only reads. Its errors reach the assistant, as the ones of the commands reach the terminal.
 func addQuery[Input any](
 	server *mcp.Server, name, description string, query func(context.Context, Input) (any, error),
 ) {
-	var (
-		tool  mcp.Tool
-		hints mcp.ToolAnnotations
-	)
+	var hints mcp.ToolAnnotations
 
 	hints.ReadOnlyHint, hints.OpenWorldHint = true, new(false)
+	addTool(server, name, description, hints, query)
+}
+
+func addAction[Input any](
+	server *mcp.Server, name, description string, destructive bool, action func(context.Context, Input) (any, error),
+) {
+	var hints mcp.ToolAnnotations
+
+	hints.DestructiveHint, hints.OpenWorldHint = &destructive, new(true)
+	addTool(server, name, description, hints, action)
+}
+
+func addTool[Input any](
+	server *mcp.Server,
+	name, description string,
+	hints mcp.ToolAnnotations,
+	query func(context.Context, Input) (any, error),
+) {
+	var tool mcp.Tool
+
 	tool.Name, tool.Description, tool.Annotations = name, description, &hints
 
 	mcp.AddTool(

@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/inode64/virtkeep/internal/config"
 )
 
 const machinesKey = "machines"
@@ -30,6 +32,12 @@ func assistant(t *testing.T, script string) *mcp.ClientSession {
 func configuredAssistant(t *testing.T, configuration, script string) *mcp.ClientSession {
 	t.Helper()
 
+	return connectAssistant(t, configuration, script, false)
+}
+
+func connectAssistant(t *testing.T, configuration, script string, write bool) *mcp.ClientSession {
+	t.Helper()
+
 	values := newSettings("mcp", io.Discard)
 
 	err := values.parse([]string{configOption, configure(t, configuration), resticOption, fakeProgram(t, script)})
@@ -39,7 +47,12 @@ func configuredAssistant(t *testing.T, configuration, script string) *mcp.Client
 
 	near, far := mcp.NewInMemoryTransports()
 
-	server, err := values.mcpServer().Connect(t.Context(), far, nil)
+	tools := values.mcpServer()
+	if write {
+		values.addActions(tools)
+	}
+
+	server, err := tools.Connect(t.Context(), far, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -269,5 +282,73 @@ esac`
 	text, failed = ask(t, session, toolPreviewConsolidation, map[string]any{machinesKey: []string{"-dry-run=false"}})
 	if !failed || !strings.Contains(text, "-dry-run=false") {
 		t.Errorf("machine became a flag: %s", text)
+	}
+}
+
+func TestAssistantActions(t *testing.T) {
+	t.Parallel()
+
+	session := connectAssistant(t, "{}", "exit 1", true)
+
+	checkActionHints(t, session)
+}
+
+func checkActionHints(t *testing.T, session *mcp.ClientSession) {
+	t.Helper()
+
+	tools, err := session.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var actions []string
+
+	for _, tool := range tools.Tools {
+		hints := tool.Annotations
+		if hints != nil && !hints.ReadOnlyHint {
+			actions = append(actions, tool.Name)
+
+			if tool.Name == config.Consolidate && (hints.DestructiveHint == nil || !*hints.DestructiveHint) {
+				t.Error("consolidation is destructive")
+			}
+		}
+	}
+
+	if !slices.Equal(
+		actions,
+		[]string{backupName, config.Consolidate, toolNotifyStatus, "replicate", toolTestNotifications, "verify"},
+	) {
+		t.Errorf("actions = %v", actions)
+	}
+}
+
+func TestAssistantConfirmation(t *testing.T) {
+	t.Parallel()
+
+	const script = `case " $* " in
+*" snapshots "*) echo '` + snapshotList + `' ;;
+*" unlock "*|*" forget s1 "*) ;;
+*) echo "unexpected operation: $*" >&2; exit 1 ;;
+esac`
+
+	session := connectAssistant(t, "retention: {last: 1}", script, true)
+
+	input := map[string]any{"confirm": false, "prune": false, machinesKey: []string{webName}}
+
+	text, failed := ask(t, session, config.Consolidate, input)
+	if !failed || !strings.Contains(text, "confirm") {
+		t.Fatalf("unconfirmed deletion: %s", text)
+	}
+
+	input["confirm"] = true
+
+	text, failed = ask(t, session, config.Consolidate, input)
+	if failed || !strings.Contains(text, "s1") || strings.Contains(text, "s2") {
+		t.Errorf("consolidation: %s", text)
+	}
+
+	text, failed = ask(t, session, "verify", map[string]any{"snapshot": "12345678", "all": true})
+	if !failed || !strings.Contains(text, "cannot be combined") {
+		t.Errorf("verification: %s", text)
 	}
 }

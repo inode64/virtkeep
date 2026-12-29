@@ -40,7 +40,7 @@ Commands:
   snapshots [MACHINE...]           show the backups in the repository
   status                           show the last backup of each machine, and fail if one is late
   doctor                           check the configuration, the programs and the machines
-  mcp                              answer the questions of an AI assistant, which cannot change anything
+  mcp                              serve MCP over stdio (read-only unless -allow-write is set)
   completion bash                  print the script that completes the commands in bash
   version                          show the version
 

@@ -1,0 +1,121 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"strconv"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/inode64/virtkeep/internal/config"
+)
+
+const (
+	toolTestNotifications = "test_notifications"
+	toolNotifyStatus      = "notify_status"
+)
+
+var errConfirm = errors.New("review preview_consolidation and set confirm to true to delete backups")
+
+type consolidationInput struct {
+	repositoryInput
+
+	Prune    *bool    `json:"prune,omitempty"    jsonschema:"free unused space after deletion (default true)"`
+	Machines []string `json:"machines,omitempty" jsonschema:"machine names or UUIDs"`
+	Confirm  bool     `json:"confirm"            jsonschema:"approve deletion under current retention"`
+}
+
+type verifyInput struct {
+	repositoryInput
+
+	Snapshot string   `json:"snapshot,omitempty" jsonschema:"check one snapshot by ID or unique prefix"`
+	Read     string   `json:"read,omitempty"     jsonschema:"additionally read this subset of the data such as 5% or 1/7"`
+	Machines []string `json:"machines,omitempty" jsonschema:"names or UUIDs of the machines to check"`
+	All      bool     `json:"all,omitempty"      jsonschema:"check every complete backup of the selected machines"`
+	Restore  bool     `json:"restore,omitempty"  jsonschema:"test restore in the configured working directory"`
+}
+
+type statusInput struct {
+	repositoryInput
+
+	MaxAge string `json:"max_age,omitempty" jsonschema:"default maximum age of a backup such as 26h"`
+}
+
+func (input *verifyInput) options() []string {
+	options := input.repositoryInput.options()
+
+	if input.Snapshot != "" {
+		options = append(options, "-snapshot="+input.Snapshot)
+	}
+
+	if input.Read != "" {
+		options = append(options, "-read="+input.Read)
+	}
+
+	if input.All {
+		options = append(options, "-all")
+	}
+
+	if input.Restore {
+		options = append(options, "-restore")
+	}
+
+	return options
+}
+
+// Actions are registered only when the operator enables them at startup.
+func (s *settings) addActions(server *mcp.Server) {
+	addAction(
+		server,
+		backupName,
+		"Back up the selected machines and report the results. Use preview_backup first.",
+		false,
+		func(ctx context.Context, input backupInput) (any, error) {
+			return s.callCLI(ctx, backupName, input.options(), input.Machines...)
+		},
+	)
+
+	addAction(server, config.Replicate, "Copy pending snapshots to all configured secondary repositories.", false,
+		func(ctx context.Context, input machinesInput) (any, error) {
+			return s.callCLI(ctx, config.Replicate, nil, input.Machines...)
+		})
+
+	addAction(server, config.Verify, "Clean stale locks and verify backups, optionally testing restores.", true,
+		func(ctx context.Context, input verifyInput) (any, error) {
+			return s.callCLI(ctx, config.Verify, input.options(), input.Machines...)
+		})
+
+	addAction(
+		server,
+		config.Consolidate,
+		"Delete snapshots under the current policy. Review preview_consolidation first.",
+		true,
+		func(ctx context.Context, input consolidationInput) (any, error) {
+			if !input.Confirm {
+				return nil, errConfirm
+			}
+
+			options := input.options()
+			if input.Prune != nil {
+				options = append(options, "-prune="+strconv.FormatBool(*input.Prune))
+			}
+
+			return s.callCLI(ctx, config.Consolidate, options, input.Machines...)
+		},
+	)
+
+	addAction(server, toolNotifyStatus, "Check backup age and notify configured channels about late backups.", false,
+		func(ctx context.Context, input statusInput) (any, error) {
+			options := append(input.options(), "-notify")
+			if input.MaxAge != "" {
+				options = append(options, "-max-age="+input.MaxAge)
+			}
+
+			return s.callCLI(ctx, "status", options)
+		})
+
+	addAction(server, toolTestNotifications, "Run doctor and send test messages to the configured channels.", false,
+		func(ctx context.Context, _ noInput) (any, error) {
+			return s.callCLI(ctx, doctorName, []string{"-notify"})
+		})
+}

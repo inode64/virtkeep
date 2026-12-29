@@ -25,7 +25,7 @@ De `spikes/` queda la prueba de escala, que se elimina cuando su fase tenga prue
 Hecho: la copia en un repositorio local o remoto con `version`, `doctor`, `backup` y `restore`, el bloqueo por VM, el
 fichero de configuración con la selección de discos por VM, las consultas `list`, `snapshots` y `status`, logs con el
 UUID de ejecución, avisos de errores y de copias atrasadas (Healthchecks, correo, Slack, Telegram y webhook), la
-definición de la VM restaurada con las rutas nuevas y MCP, solo con consultas.
+definición de la VM restaurada con las rutas nuevas y MCP con consultas por defecto y acciones opcionales.
 
 **Salida:** criterios 1, 7 y 9.
 

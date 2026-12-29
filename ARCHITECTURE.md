@@ -107,11 +107,13 @@ nombres guardados en el repositorio ([ADR 8](docs/adr/0008-identidad-de-vm.md)).
 
 ### Asistentes de IA (`virtkeep mcp`)
 
-Servidor MCP de solo lectura por la entrada y salida estándar, con el SDK oficial. Las consultas `list_machines`,
+Servidor MCP por la entrada y salida estándar, con el SDK oficial. Por defecto solo permite consultas.
+ Las consultas `list_machines`,
 `list_snapshots`, `inspect_snapshot` y `get_status` corresponden a `list`, `snapshots`, `inspect` y `status`.
 `list_repositories` muestra los nombres de los secundarios que admiten las tres consultas sobre copias.
 Cada petición elige su repositorio sin cambiar el de las demás. Para consultar otro equipo se ejecuta por SSH.
-El servidor no abre puertos de red.
+El servidor no abre puertos de red. Las acciones requieren `-allow-write` al arrancar el servidor.
+La CLI y MCP comparten validaciones, selección de VM y política de retención.
 
 ### Recuperación (`internal/recovery`)
 

@@ -231,8 +231,7 @@ varios UUID, elige uno por UUID. La navegación requiere las etiquetas `vm` y `r
 
 ### Asistentes de IA
 
-`virtkeep mcp` permite que un asistente consulte por MCP las VM, los backups y su antigüedad. Solo lee. Por ejemplo, en
-Claude Code:
+`virtkeep mcp` atiende consultas de solo lectura por defecto. Ejemplo para Claude Code
 
 ```sh
 claude mcp add virtkeep -- ssh root@hipervisor virtkeep mcp
@@ -247,6 +246,26 @@ argumentos, como en `virtkeep snapshots -secondary usb`. Omite `secondary` para 
 `{"machines":["web"],"staging":"never","region_size":"2MiB"}`. La segunda admite `secondary`.
 `doctor` comprueba el entorno sin enviar avisos. `get_version` y `get_completion` devuelven la versión y
 el guion de Bash.
+
+#### Operaciones con escritura
+
+Para permitir acciones a un cliente de confianza, inicia el servidor con `virtkeep mcp -allow-write`.
+El cliente actúa con los permisos del servidor. Puede crear y borrar copias. Conserva la configuración,
+el programa de Restic y la conexión a libvirt bajo control del administrador.
+
+| Acción MCP | Orden equivalente |
+| --- | --- |
+| `backup` | `backup` con las opciones de la vista previa |
+| `replicate` | `replicate` a los secundarios configurados |
+| `verify` | `verify` con `snapshot`, `all`, `read` y `restore` opcionales |
+| `consolidate` | `consolidate`, con `prune` activado por defecto |
+| `notify_status` | `status -notify` |
+| `test_notifications` | `doctor -notify` |
+
+Consulta antes `preview_consolidation` con la selección deseada. Para borrar, llama a `consolidate`
+con la misma selección y `"confirm": true`. La política se evalúa de nuevo en el momento de la operación.
+Por ejemplo, `{"machines":["web"],"confirm":true,"prune":false}` aplica la retención de `web` y deja
+la liberación de espacio para más adelante. Al omitir `machines` se usa la selección predeterminada de la CLI.
 
 ### Repositorio
 
