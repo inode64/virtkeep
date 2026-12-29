@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -29,6 +28,13 @@ const (
 type Repository interface {
 	Snapshots(ctx context.Context, tags ...string) ([]restic.Snapshot, error)
 }
+
+// Snapshot results are shared by the catalog, filters and recovery diagnostics.
+const (
+	ResultOK      = "ok"
+	ResultFailed  = "failed"
+	ResultUnknown = "unknown"
+)
 
 // Point is a state of a machine that can be restored, if it is complete.
 type Point struct {
@@ -84,13 +90,8 @@ func Points(ctx context.Context, repository Repository) ([]Point, error) {
 			name = identifier
 		}
 
-		expected, err := strconv.Atoi(snapshot.Tag(restic.FilesTag))
-		if err != nil || expected < 0 {
-			expected = 0
-		}
-
 		point := Point{
-			ExpectedFiles: expected,
+			ExpectedFiles: snapshot.ExpectedFiles(),
 			Time:          snapshot.Time,
 			Snapshot:      snapshot.ID,
 			Machine:       name,
@@ -100,14 +101,14 @@ func Points(ctx context.Context, repository Repository) ([]Point, error) {
 			Full:          isFull(snapshot),
 			Complete:      snapshot.Complete(),
 			Partial:       snapshot.Partial(),
-			Result:        "unknown",
+			Result:        ResultUnknown,
 		}
 
 		switch {
 		case point.Partial:
-			point.Result = "failed"
+			point.Result = ResultFailed
 		case point.identified() && point.Complete:
-			point.Result = "ok"
+			point.Result = ResultOK
 		}
 
 		points = append(points, point)

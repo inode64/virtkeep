@@ -186,12 +186,20 @@ func (s Snapshot) Tag(key string) string {
 	return ""
 }
 
+// ExpectedFiles returns zero when the snapshot has no usable file count.
+func (s Snapshot) ExpectedFiles() int {
+	count, err := strconv.Atoi(s.Tag(FilesTag))
+	if err != nil {
+		return 0
+	}
+
+	return max(0, count)
+}
+
 // Partial reports whether files are missing for certain. A snapshot that was changed by another program can be neither
 // complete nor partial.
 func (s Snapshot) Partial() bool {
-	expected, err := strconv.Atoi(s.Tag(FilesTag))
-
-	return err == nil && s.Summary.Total > 0 && s.Summary.Total < expected
+	return s.Summary.Total > 0 && s.Summary.Total < s.ExpectedFiles()
 }
 
 // Complete reports whether the snapshot contains the number of files announced in its tag.
@@ -199,9 +207,7 @@ func (s Snapshot) Complete() bool {
 	// Even a machine with only empty disks has a manifest and a domain definition.
 	const minimumFiles = 2
 
-	expected, err := strconv.Atoi(s.Tag(FilesTag))
-
-	return err == nil && expected >= minimumFiles && expected == s.Summary.Total
+	return s.Summary.Total >= minimumFiles && s.Summary.Total == s.ExpectedFiles()
 }
 
 // File is a regular file of a snapshot.

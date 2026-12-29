@@ -150,7 +150,7 @@ func (s *settings) snapshots(ctx context.Context, input snapshotsInput) ([]catal
 	selected := catalog.Select(points, input.Machines...)
 	if input.OnlyValid || input.OnlyErrors {
 		selected = slices.DeleteFunc(selected, func(point catalog.Point) bool {
-			return (point.Result == "ok") != input.OnlyValid
+			return (point.Result == catalog.ResultOK) != input.OnlyValid
 		})
 	}
 

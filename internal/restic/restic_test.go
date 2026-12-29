@@ -194,6 +194,21 @@ func TestSnapshots(t *testing.T) {
 	}
 }
 
+func TestUnusableFileCount(t *testing.T) {
+	t.Parallel()
+
+	for _, value := range []string{"", "-1", "unknown", "18446744073709551616"} {
+		var snapshot restic.Snapshot
+
+		snapshot.Tags = []string{restic.Tag(restic.FilesTag, value)}
+		snapshot.Summary.Total = 2
+
+		if snapshot.ExpectedFiles() != 0 || snapshot.Complete() || snapshot.Partial() {
+			t.Errorf("files=%q was trusted or marked for deletion", value)
+		}
+	}
+}
+
 func TestSnapshotNeedsMetadata(t *testing.T) {
 	t.Parallel()
 

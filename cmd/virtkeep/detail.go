@@ -124,7 +124,7 @@ func (s *settings) diagnose(ctx context.Context, points []catalog.Point, snapsho
 	if report.Problem != nil {
 		detail.Diagnosis.Problem = report.Problem.Error()
 		if point.Complete {
-			detail.Result = "failed"
+			detail.Result = catalog.ResultFailed
 		}
 	}
 
