@@ -60,7 +60,7 @@ func openMount(
 		return startMount(ctx, arguments, stdout, stderr)
 	}
 
-	point, err := values.recoveryPoint(ctx, before, selection.explicit())
+	point, err := values.recoveryPoint(ctx, before, selection)
 	if err != nil {
 		return err
 	}
@@ -70,7 +70,7 @@ func openMount(
 	ctx, cancel := context.WithDeadline(ctx, until)
 	defer cancel()
 
-	return values.browse(ctx, point, stderr, browse.Request{
+	return values.browse(ctx, point, selection.AllowIncomplete, stderr, browse.Request{
 		Machine: point.Machine, Snapshot: point.Snapshot, Directory: values.flags.Arg(1),
 		Raw: *raw, Until: until,
 		FileSystems: *fileSystems, Diagnostics: stderr,
@@ -79,7 +79,7 @@ func openMount(
 }
 
 func (s *settings) browse(
-	ctx context.Context, point catalog.Point, stderr io.Writer, request browse.Request,
+	ctx context.Context, point catalog.Point, allowIncomplete bool, stderr io.Writer, request browse.Request,
 ) error {
 	logger := slog.New(slog.NewTextHandler(stderr, nil)).With("domain", point.Machine, "snapshot", point.Snapshot)
 
@@ -88,7 +88,7 @@ func (s *settings) browse(
 		return fmt.Errorf("locate the destination: %w", err)
 	}
 
-	repository, description, err := s.prepareRecovery(ctx, logger, point)
+	repository, description, err := s.prepareRecovery(ctx, logger, point, allowIncomplete, nil)
 	if err != nil {
 		return fmt.Errorf("browse the backup: %w", err)
 	}

@@ -24,8 +24,9 @@ var errReferenceID = errors.New("invalid snapshot ID in catalog")
 var errMoment = errors.New("expected a date such as 2026-01-31, 2026-01-31 18:30, yesterday, 12h, 2d or 1w")
 
 type selection struct {
-	At     string `json:"at,omitempty"     jsonschema:"local date or time, yesterday, 12h, 2d, 1w or latest"`
-	Latest bool   `json:"latest,omitempty" jsonschema:"use the newest complete backup of this machine instead of at"`
+	At              string `json:"at,omitempty"               jsonschema:"local date/time, yesterday, 12h, 2d or latest"`
+	AllowIncomplete bool   `json:"allow_incomplete,omitempty" jsonschema:"salvage by ID only; restore needs disks"`
+	Latest          bool   `json:"latest,omitempty"           jsonschema:"newest complete backup instead of at"`
 }
 
 func (s *settings) addSelection() *selection {
@@ -36,6 +37,9 @@ func (s *settings) addSelection() *selection {
 		nonEmpty(&choice.At),
 	)
 	s.flags.BoolVar(&choice.Latest, latest, false, "use the last complete backup of the named machine")
+
+	s.flags.BoolVar(&choice.AllowIncomplete, allowIncompleteOption, false,
+		"attempt recovery by explicit snapshot ID despite missing files (restore requires -disk)")
 
 	return &choice
 }
@@ -55,6 +59,10 @@ func (choice selection) appendOptions(options []string) []string {
 }
 
 func (choice selection) cutoff() (time.Time, error) {
+	if choice.AllowIncomplete && choice.explicit() {
+		return time.Time{}, fmt.Errorf("%w: -allow-incomplete requires an ID without -at or -latest", errUsage)
+	}
+
 	if choice.Latest && choice.At != "" {
 		return time.Time{}, fmt.Errorf("%w: -latest and -at cannot be combined", errUsage)
 	}
@@ -125,10 +133,10 @@ func relativeMoment(text string, now time.Time) (time.Time, error) {
 
 // Resolve every reference once, including explicit prefixes. Never pass a moving
 // Restic reference to the separate reads that make up a restoration.
-func (s *settings) recoveryPoint(ctx context.Context, before time.Time, machineOnly bool) (catalog.Point, error) {
+func (s *settings) recoveryPoint(ctx context.Context, before time.Time, choice *selection) (catalog.Point, error) {
 	reference := s.flags.Arg(0)
 
-	byID := s.flags.Name() == restoreCommandName && !machineOnly
+	byID := choice.AllowIncomplete || s.flags.Name() == restoreCommandName && !choice.explicit()
 	if byID && !snapshotID(reference) {
 		return catalog.Point{}, fmt.Errorf("%w: %q is not the identifier of a snapshot", errUsage, reference)
 	}
@@ -141,9 +149,11 @@ func (s *settings) recoveryPoint(ctx context.Context, before time.Time, machineO
 	var point catalog.Point
 
 	switch {
+	case choice.AllowIncomplete:
+		point, err = catalog.LookupSnapshot(points, reference)
 	case byID:
 		point, err = catalog.FindSnapshot(points, reference)
-	case machineOnly:
+	case choice.explicit():
 		point, err = catalog.FindMachine(points, reference, before)
 	default:
 		point, err = catalog.Find(points, reference, before)
@@ -177,6 +187,7 @@ func (s *settings) prepareRecovery(
 	ctx context.Context,
 	logger *slog.Logger,
 	point catalog.Point,
+	allowIncomplete bool, disks []string,
 ) (*restic.Repository, manifest.Manifest, error) {
 	repository, err := s.awaitRepository(ctx, logger)
 	if err != nil {
@@ -184,7 +195,12 @@ func (s *settings) prepareRecovery(
 	}
 
 	report, err := assess(ctx, repository, point)
-	err = errors.Join(err, report.Problem)
+	if err == nil && allowIncomplete {
+		err = s.salvage(point, report, disks)
+	} else {
+		err = errors.Join(err, report.Problem)
+	}
+
 	if err != nil {
 		return nil, manifest.Manifest{}, fmt.Errorf("check snapshot %s: %w", point.Snapshot, err)
 	}

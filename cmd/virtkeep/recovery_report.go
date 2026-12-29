@@ -1,11 +1,13 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"time"
 
 	"github.com/inode64/virtkeep/internal/catalog"
+	"github.com/inode64/virtkeep/internal/recovery"
 )
 
 // Only the recovery report crosses the worker or MCP boundary, never diagnostics from external tools.
@@ -60,4 +62,33 @@ func selectionReport(
 	}
 
 	return report
+}
+
+var errDiskDamage = errors.New("cannot salvage the requested disk")
+
+func (s *settings) salvage(point catalog.Point, assessment recovery.Assessment, disks []string) error {
+	warning := fmt.Sprintf("salvage of %s (catalog: %s); unavailable or invalid regions return I/O errors",
+		point.Snapshot, point.Result)
+	if assessment.Problem != nil {
+		warning += ": " + assessment.Problem.Error()
+
+		if point.Complete {
+			point.Complete, point.Result = false, "failed"
+		}
+	}
+
+	report := recoveryReport{Selected: point, Skipped: nil, Warnings: []string{warning}}
+
+	err := report.send(s.flags.Output())
+	if err != nil {
+		return err
+	}
+
+	for _, name := range disks {
+		if !assessment.Disks[name].Recoverable {
+			return fmt.Errorf("%w: disk %q is missing or damaged; inspect with -allow-incomplete", errDiskDamage, name)
+		}
+	}
+
+	return nil
 }

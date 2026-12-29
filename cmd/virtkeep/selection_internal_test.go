@@ -47,13 +47,15 @@ func TestRestoreSelection(t *testing.T) {
 	t.Parallel()
 
 	const (
-		latestFlag = "-latest"
-		atFlag     = "-at"
-		oldID      = "aaaaaaaa11111111"
-		nextID     = "bbbbbbbb"
+		latestFlag  = "-latest"
+		salvageFlag = "-allow-incomplete"
+		brokenID    = "cccccccc"
+		atFlag      = "-at"
+		oldID       = "aaaaaaaa11111111"
+		nextID      = "bbbbbbbb"
 	)
 
-	list := strings.NewReplacer("s1", oldID, "s2", nextID, "s3", "cccccccc").Replace(snapshotList)
+	list := strings.NewReplacer("s1", oldID, "s2", nextID, "s3", brokenID).Replace(snapshotList)
 	list = strings.Replace(list, "run=r3\",\"files=2", "run=r3\",\"files=3", 1)
 	file := configure(t, "{}")
 	program := fakeProgram(t, "echo '"+list+"'")
@@ -70,7 +72,11 @@ func TestRestoreSelection(t *testing.T) {
 		{oldID, "", []string{latestFlag}},
 		{webName, "", []string{atFlag, "2w", latestFlag}},
 		{oldID, oldID, nil},
-		{"cccccccc", "", nil},
+		{brokenID, "", nil},
+		{brokenID, brokenID, []string{salvageFlag}},
+		{brokenID, "", []string{salvageFlag, latestFlag}},
+		{brokenID, "", []string{salvageFlag, atFlag, yesterday}},
+		{webName, "", []string{salvageFlag}},
 		{oldID[:8], oldID, nil},
 	} {
 		values := newSettings(restoreName, io.Discard)
@@ -87,7 +93,7 @@ func TestRestoreSelection(t *testing.T) {
 		got := ""
 
 		if err == nil {
-			point, pointErr := values.recoveryPoint(t.Context(), before, choice.explicit())
+			point, pointErr := values.recoveryPoint(t.Context(), before, choice)
 			got, err = point.Snapshot, pointErr
 		}
 

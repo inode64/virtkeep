@@ -273,6 +273,8 @@ func restoreCommand(ctx context.Context, arguments []string, stdout, stderr io.W
 	switch {
 	case *format != "" && *format != recovery.FormatRaw && *format != recovery.FormatQCOW2:
 		return fmt.Errorf("%w: the format must be qcow2 or raw", errUsage)
+	case selection.AllowIncomplete && len(*disks) == 0:
+		return fmt.Errorf("%w: -allow-incomplete requires -disk and cannot restore a whole machine", errUsage)
 	case len(*disks) != 0 && (*name != "" || *define):
 		return fmt.Errorf("%w: -name and -define are for a whole machine", errUsage)
 	}
@@ -282,7 +284,7 @@ func restoreCommand(ctx context.Context, arguments []string, stdout, stderr io.W
 		return err
 	}
 
-	point, err := values.recoveryPoint(ctx, before, selection.explicit())
+	point, err := values.recoveryPoint(ctx, before, selection)
 	if err != nil {
 		return err
 	}
@@ -290,7 +292,7 @@ func restoreCommand(ctx context.Context, arguments []string, stdout, stderr io.W
 	snapshot := point.Snapshot
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
 
-	repository, _, err := values.prepareRecovery(ctx, logger, point)
+	repository, _, err := values.prepareRecovery(ctx, logger, point, selection.AllowIncomplete, *disks)
 	if err != nil {
 		return err
 	}

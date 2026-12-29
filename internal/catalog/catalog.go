@@ -42,7 +42,7 @@ type Point struct {
 	Result string `json:"result"`
 	// Full tells how the data was read. Every point is independent in both cases.
 	Full bool `json:"full"`
-	// Complete is false when the backup was interrupted. Such a point is useless.
+	// Complete means the stored file count matches the expected count.
 	Complete bool `json:"complete"`
 	// Partial is true when it is certain that files are missing, so the point can be deleted.
 	Partial       bool `json:"-"`
