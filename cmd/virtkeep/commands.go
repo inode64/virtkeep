@@ -392,16 +392,15 @@ func (s *settings) restoreMachine(
 		s.tellAssistant(incomplete + ": " + part)
 	}
 
-	if !define {
-		if restored.ImplicitTPM {
-			logger.WarnContext(ctx, unattached, "directory", restored.TPM)
-			s.tellAssistant(unattached + ": " + restored.TPM)
-		}
-
-		return nil
+	if define {
+		err = s.define(ctx, restored, logger)
 	}
 
-	err = s.define(ctx, restored, logger)
+	if restored.ImplicitTPM && (!define || err != nil) {
+		logger.WarnContext(ctx, unattached, "directory", restored.TPM)
+		s.tellAssistant(unattached + ": " + restored.TPM)
+	}
+
 	if err != nil {
 		// What took long is done, and the definition can be used by hand.
 		return fmt.Errorf("the files are in %s, but the machine is not defined: %w", request.Directory, err)

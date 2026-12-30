@@ -136,12 +136,12 @@ esac`, true)
 
 	for _, test := range []struct {
 		directory string
-		warnings  []string
+		failure   string
 		define    bool
 	}{
-		{"manual", []string{"virsh define alone will not install"}, false},
+		{"manual", "", false},
 		// The files stay, and they can be defined by hand.
-		{"refused", []string{"the files are in", "/refused, but the machine is not defined: connect to libvirt"}, true},
+		{"refused", "/refused, but the machine is not defined: connect to libvirt", true},
 	} {
 		answer, failed := ask(t, session, restoreCommandName, map[string]any{
 			snapshotField: storedID, "destination": test.directory, "format": recovery.FormatRaw, "define": test.define,
@@ -150,7 +150,9 @@ esac`, true)
 			t.Fatalf("%s: %s", test.directory, answer)
 		}
 
-		for _, warning := range append(test.warnings, "web.kernel", "web.initrd", "web.dtb", "secret that encrypts") {
+		for _, warning := range []string{
+			test.failure, "web.kernel", "web.initrd", "web.dtb", "secret that encrypts", "virsh define alone will not install",
+		} {
 			if !strings.Contains(answer, warning) {
 				t.Errorf("%s: there is no %q in %s", test.directory, warning, answer)
 			}
