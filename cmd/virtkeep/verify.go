@@ -96,7 +96,9 @@ func (s *settings) verify(
 	table := newTable(stdout, "MACHINE", "SNAPSHOT", "TIME", "RESTORED", "DURATION")
 
 	for _, group := range groups {
-		err = s.verifyMachine(ctx, repository, group.points, selection, table)
+		err = verifyMachine(ctx, group.points, selection.all, func(point catalog.Point) error {
+			return s.verifyPoint(ctx, repository, point, selection.restore, table)
+		})
 		if err != nil {
 			failure = errors.Join(failure, fmt.Errorf("%s: %w", group.name, err))
 		}
@@ -141,9 +143,7 @@ func (s *settings) absent(groups []machineBackups) []string {
 }
 
 // verifyMachine keeps checking older backups even when a more recent one is damaged.
-func (s *settings) verifyMachine(
-	ctx context.Context, repository *restic.Repository, points []catalog.Point, selection verification, table *table,
-) error {
+func verifyMachine(ctx context.Context, points []catalog.Point, all bool, verify func(catalog.Point) error) error {
 	var failures []error
 
 	for _, point := range slices.Backward(points) {
@@ -151,10 +151,11 @@ func (s *settings) verifyMachine(
 			continue
 		}
 
-		err := s.verifyPoint(ctx, repository, point, selection.restore, table)
+		err := verify(point)
 		failures = append(failures, err)
 
-		if !selection.all || ctx.Err() != nil {
+		// After an interruption that no backup has noticed yet, the next one fails: it must not look inspected.
+		if !all || err != nil && ctx.Err() != nil {
 			break
 		}
 	}

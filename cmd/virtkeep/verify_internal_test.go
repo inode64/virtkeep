@@ -1,11 +1,13 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
 	"testing"
 
+	"github.com/inode64/virtkeep/internal/catalog"
 	"github.com/inode64/virtkeep/internal/config"
 )
 
@@ -38,6 +40,38 @@ func TestVerifyAllContinuesAfterDamage(t *testing.T) {
 	if code != exitFailure || !strings.Contains(output, "inspect the snapshot s2") ||
 		!strings.Contains(output, "inspect the snapshot s1") || strings.Contains(output, "inspect the snapshot s3") {
 		t.Errorf("code %d, expected both complete snapshots and no incomplete one:\n%s", code, output)
+	}
+}
+
+// TestVerifyInterrupted receives the signal when a backup has just passed, before the next one starts.
+func TestVerifyInterrupted(t *testing.T) {
+	t.Parallel()
+
+	var older, partial, newer catalog.Point
+
+	older.Complete, newer.Complete = true, true
+
+	for _, test := range []struct {
+		want   error
+		points []catalog.Point
+		all    bool
+	}{
+		{context.Canceled, []catalog.Point{older, newer}, true},
+		// Nothing was left to inspect.
+		{nil, []catalog.Point{partial, newer}, true},
+		{nil, []catalog.Point{older, newer}, false},
+	} {
+		ctx, cancel := context.WithCancel(t.Context())
+
+		err := verifyMachine(ctx, test.points, test.all, func(catalog.Point) error {
+			// The commands of Restic also fail at once after the signal.
+			defer cancel()
+
+			return ctx.Err()
+		})
+		if !errors.Is(err, test.want) {
+			t.Errorf("%d backups, all %t: %v, want %v", len(test.points), test.all, err, test.want)
+		}
 	}
 }
 
