@@ -44,3 +44,5 @@ This will be the first published version. Until now virtkeep was built from its 
   repository that somebody changed, a link could show other data of the backup instead.
 - `restore -define` now says where the restored files are when it cannot connect to libvirt, and warns that a later
   `virsh define` does not install the TPM when the machine could not be defined.
+- `backup` now backs up the machines in the order of the configuration or of the command line, and the time of each one
+  (`elapsed`) starts with its turn. The order was random.

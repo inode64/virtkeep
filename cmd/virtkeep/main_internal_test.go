@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -605,5 +606,40 @@ func TestReporterRetry(t *testing.T) {
 	if !errors.Is(err, errNoAnswer) || !strings.Contains(log.String(), "domain=web run="+retry.String()) ||
 		strings.Contains(log.String(), first.String()) {
 		t.Errorf("retry: %v, %s", err, &log)
+	}
+}
+
+// TestInOrder has machines that keep working after they get their turn, and one that fails before.
+func TestInOrder(t *testing.T) {
+	t.Parallel()
+
+	const count, failed = 50, 7
+
+	var (
+		mutex sync.Mutex
+		turns []int
+	)
+
+	finished := make(chan struct{})
+
+	inOrder(count, func(index int, entered func()) {
+		mutex.Lock()
+
+		turns = append(turns, index)
+		if len(turns) == count {
+			close(finished)
+		}
+		mutex.Unlock()
+
+		if index == failed {
+			return
+		}
+
+		entered()
+		<-finished
+	})
+
+	if len(turns) != count || !slices.IsSorted(turns) {
+		t.Errorf("the machines took their turns in the order %v", turns)
 	}
 }

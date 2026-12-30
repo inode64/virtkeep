@@ -191,7 +191,7 @@ func (l *lab) backup() *job.Backup {
 func (l *lab) request() job.Request {
 	return job.Request{
 		Machine: l.name, Disks: hypervisor.DiskSelection{}, Run: uuid.New(), Freeze: job.FreezeNever, Started: nil,
-		PoweredOff: job.PoweredOffFail, Compare: false,
+		Entered: nil, PoweredOff: job.PoweredOffFail, Compare: false,
 	}
 }
 

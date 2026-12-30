@@ -169,9 +169,9 @@ del hipervisor necesitan un FULL a la vez, y por eso el límite de FULL simultá
 incrementales.
 
 Los límites son `parallel` y `parallel_full`, los dos 1 por defecto, y valen dentro de una ejecución de `virtkeep
-backup`. Una VM que espera su turno para un FULL deja su sitio a las demás y, si solo está encendida para su copia, se
-apaga mientras tanto. El tiempo de espera no cuenta para `timeout`, y Healthchecks recibe el inicio cuando la lectura va
-a empezar.
+backup`. Las VM toman turno en el orden de la configuración o de la línea de órdenes. Una VM que espera su turno para un
+FULL deja su sitio a las demás y, si solo está encendida para su copia, se apaga mientras tanto. El tiempo de espera no
+cuenta para `timeout`, y Healthchecks recibe el inicio cuando la lectura va a empezar.
 
 **Contraste periódico.** Una región mal capturada se heredaría en todos los snapshots siguientes. Cada cierto tiempo
 (`compare_every`, desactivado por defecto) o con `virtkeep backup -compare`, un incremental lee la VM entera:

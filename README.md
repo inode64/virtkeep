@@ -206,8 +206,8 @@ For a local copy that survives a network outage, use a local repository and `vir
 
 `virtkeep backup -dry-run` shows the region size and the staging policy of each machine. During the backup, the log says
 if the temporary file was used (`staged`), the bytes written to it (`temporary_bytes`) and the time from the start of
-the reading to the end of the capture (`since_read_start`). The time of each machine (`elapsed`) includes the wait for
-its turn. The freeze of the guest is measured apart.
+the reading to the end of the capture (`since_read_start`). The time of each machine (`elapsed`) starts with its
+turn, and the machines take their turns in the order of the configuration. The freeze of the guest is measured apart.
 
 ```yaml
 backup:

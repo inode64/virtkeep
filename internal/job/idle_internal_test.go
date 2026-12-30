@@ -188,7 +188,7 @@ func TestOmittedRunStartsNothing(t *testing.T) {
 
 		_, err := backup.Run(t.Context(), Request{
 			Machine: "b", PoweredOff: PoweredOffStart, Freeze: FreezeNever, Run: uuid.New(),
-			Started: nil, Disks: hypervisor.DiskSelection{}, Compare: false,
+			Started: nil, Entered: nil, Disks: hypervisor.DiskSelection{}, Compare: false,
 		})
 		if !errors.Is(err, ErrBusy) {
 			t.Errorf("error = %v, want ErrBusy", err)
@@ -260,7 +260,7 @@ func TestReconnectsAfterWaiting(t *testing.T) {
 	}
 }
 
-// runAll starts a backup of each machine every second, and waits for all of them.
+// runAll starts a backup of each machine when the one before has its turn, and waits for all of them.
 func runAll(t *testing.T, machines Hypervisor, directory string, slots *Slots, names []string) {
 	t.Helper()
 
@@ -270,16 +270,18 @@ func runAll(t *testing.T, machines Hypervisor, directory string, slots *Slots, n
 	var wait sync.WaitGroup
 
 	for _, name := range names {
+		entered := make(chan struct{})
+
 		wait.Go(func() {
 			_, err := backup.Run(t.Context(), Request{
 				Machine: name, PoweredOff: PoweredOffStart, Freeze: FreezeNever, Run: uuid.New(),
-				Started: nil, Disks: hypervisor.DiskSelection{}, Compare: false,
+				Started: nil, Entered: func() { close(entered) }, Disks: hypervisor.DiskSelection{}, Compare: false,
 			})
 			if !errors.Is(err, errFake) {
 				t.Errorf("machine %s: %v", name, err)
 			}
 		})
-		synctest.Sleep(time.Second)
+		<-entered
 	}
 
 	wait.Wait()

@@ -106,6 +106,8 @@ type Request struct {
 	// Started is called when the machine is about to be read, after waiting for other backups. It can be nil, and it is
 	// called again if an incremental backup turns out to be impossible.
 	Started func(ctx context.Context, run uuid.UUID)
+	// Entered is called when the backup gets its turn, so that the next one can ask for its own. It can be nil.
+	Entered func()
 	Machine string
 	Freeze  Freeze
 	// PoweredOff is the policy for a machine that is off.
@@ -137,6 +139,10 @@ func (b *Backup) Run(ctx context.Context, request Request) (Result, error) {
 		return Result{}, err
 	}
 	defer b.Slots.leave()
+
+	if request.Entered != nil {
+		request.Entered()
+	}
 
 	logger := b.Logger.With("domain", request.Machine)
 	labeled := *b

@@ -205,7 +205,8 @@ Para una copia local que sobreviva a un corte de red, usa un repositorio local y
 `virtkeep backup -dry-run` indica el tamaño de región y la política de staging de cada VM. Durante la copia,
 el registro indica si se usó el temporal (`staged`), los bytes que se escribieron en él (`temporary_bytes`) y
 el tiempo desde el inicio de la lectura hasta el cierre de la captura (`since_read_start`). El tiempo de
-cada VM (`elapsed`) incluye la espera de turno. La congelación del invitado se mide por separado.
+cada VM (`elapsed`) empieza con su turno, y las VM toman turno en el orden de la configuración. La congelación
+del invitado se mide por separado.
 
 ```yaml
 backup:

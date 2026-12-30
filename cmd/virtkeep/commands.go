@@ -88,26 +88,43 @@ func backupCommand(ctx context.Context, arguments []string, stdout, stderr io.Wr
 	outputs := make([]error, len(machines))
 	slots := job.NewSlots(values.Backup.Parallel, values.Backup.ParallelFull)
 
+	inOrder(len(machines), func(index int, entered func()) {
+		machine := machines[index]
+
+		result, err := values.backUp(ctx, machine, slots, entered, stderr)
+		if err != nil {
+			failures[index] = err
+
+			return
+		}
+
+		// Without anybody to read it, the backup is stored just the same.
+		outputs[index] = write(stdout, "%s %s %s read=%d files=%d\n",
+			machine.Name, result.SnapshotID, readKind(result.Full), result.Read, result.Files)
+	})
+
+	return errors.Join(values.summarize(ctx, machines, failures), errors.Join(outputs...))
+}
+
+// inOrder works on all the machines at the same time, but each one only begins when the one before has its turn.
+// Otherwise they would take their turns in any order.
+func inOrder(count int, work func(index int, entered func())) {
 	var wait sync.WaitGroup
 
-	for index, machine := range machines {
+	for index := range count {
+		turn := make(chan struct{})
+		entered := sync.OnceFunc(func() { close(turn) })
+
 		wait.Go(func() {
-			result, err := values.backUp(ctx, machine, slots, stderr)
-			if err != nil {
-				failures[index] = err
+			defer entered()
 
-				return
-			}
-
-			// Without anybody to read it, the backup is stored just the same.
-			outputs[index] = write(stdout, "%s %s %s read=%d files=%d\n",
-				machine.Name, result.SnapshotID, readKind(result.Full), result.Read, result.Files)
+			work(index, entered)
 		})
+
+		<-turn
 	}
 
 	wait.Wait()
-
-	return errors.Join(values.summarize(ctx, machines, failures), errors.Join(outputs...))
 }
 
 func (s *settings) backupMachines() []config.Machine {
@@ -168,18 +185,20 @@ func (s *settings) summarize(ctx context.Context, machines []config.Machine, fai
 
 // backUp makes the backup of a machine and reports it to its check.
 func (s *settings) backUp(
-	ctx context.Context, machine config.Machine, slots *job.Slots, stderr io.Writer,
+	ctx context.Context, machine config.Machine, slots *job.Slots, entered func(), stderr io.Writer,
 ) (job.Result, error) {
 	reports := newReporter(machine.Healthchecks, stderr, slog.String("domain", machine.Name))
 
-	result, err := s.runBackup(ctx, machine, slots, reports)
+	result, err := s.runBackup(ctx, machine, slots, entered, reports)
+	// If it failed before its turn, the next machine does not have to wait for the report.
+	entered()
 
 	return result, reports.finish(ctx, err)
 }
 
 // runBackup uses its own connection, so that a restart of libvirt only affects one machine.
 func (s *settings) runBackup(
-	ctx context.Context, machine config.Machine, slots *job.Slots, reports *reporter,
+	ctx context.Context, machine config.Machine, slots *job.Slots, entered func(), reports *reporter,
 ) (job.Result, error) {
 	started := time.Now()
 
@@ -203,6 +222,11 @@ func (s *settings) runBackup(
 
 	result, err := backup.Run(ctx, job.Request{
 		Machine: machine.Name, Disks: machine.Disks, Run: reports.run, Started: reports.start,
+		Entered: func() {
+			started = time.Now()
+
+			entered()
+		},
 		Freeze: cmp.Or(machine.Freeze, s.Backup.Freeze), PoweredOff: s.poweredOff(machine), Compare: s.compare,
 	})
 
