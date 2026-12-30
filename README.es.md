@@ -517,8 +517,9 @@ virtkeep mcp -allow-write -recovery-root /srv/recuperacion
 | `mount` | `{"machine":"deadbeef","directory":"consulta","allow_incomplete":true,"raw":true}` |
 | `restore` | `{"snapshot":"deadbeef","destination":"rescate.raw","allow_incomplete":true,"disks":["vda"]}` |
 
-Las respuestas de recuperación incluyen `selected`, `skipped` y `warnings` junto a `output`. Para el rescate,
-`allow_incomplete` aplica las mismas restricciones que en la CLI.
+Las respuestas de recuperación incluyen `selected`, `skipped` y `warnings` junto a `output`. Los avisos dicen también
+qué le falta a la VM restaurada o qué sigue cogiendo del anfitrión original. Para el rescate, `allow_incomplete`
+aplica las mismas restricciones que en la CLI.
 
 En `restore` elige `snapshot` o bien `machine` con `at` o `latest: true`. Para `mount` y `browse` puedes omitir
 ambos selectores. `at` admite los mismos valores que en la CLI.

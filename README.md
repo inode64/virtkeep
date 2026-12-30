@@ -508,8 +508,9 @@ virtkeep mcp -allow-write -recovery-root /srv/recovery
 | `mount` | `{"machine":"deadbeef","directory":"files","allow_incomplete":true,"raw":true}` |
 | `restore` | `{"snapshot":"deadbeef","destination":"rescue.raw","allow_incomplete":true,"disks":["vda"]}` |
 
-The answers of the recovery include `selected`, `skipped` and `warnings` next to `output`. For the rescue,
-`allow_incomplete` applies the same restrictions as on the command line.
+The answers of the recovery include `selected`, `skipped` and `warnings` next to `output`. The warnings also say what
+the restored machine does not have, or still takes from the original host. For the rescue, `allow_incomplete` applies
+the same restrictions as on the command line.
 
 In `restore`, choose `snapshot`, or `machine` with `at` or `latest: true`. For `mount` and `browse` you can leave both
 selectors out. `at` accepts the same values as on the command line.

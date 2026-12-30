@@ -40,6 +40,13 @@ func (report recoveryReport) send(output io.Writer) error {
 	return nil
 }
 
+// tellAssistant adds a warning that the command has logged, because an assistant does not see the log.
+func (s *settings) tellAssistant(warning string) {
+	if sink, ok := s.flags.Output().(*recoveryOutput); ok {
+		sink.report.Warnings = append(sink.report.Warnings, warning)
+	}
+}
+
 func selectionReport(
 	points []catalog.Point,
 	selected catalog.Point,

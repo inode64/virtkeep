@@ -37,3 +37,5 @@ This will be the first published version. Until now virtkeep was built from its 
 - `verify -all` now fails when it is interrupted between two backups, instead of reporting success for the rest.
 - An empty `libvirt.socket`, `libvirt.tpm_directory` or `backup.directory`, or a `local:` repository without a path, is
   now an error, also in the options. The TPM of a restored machine could end in the current directory.
+- An assistant that restores a machine now receives the warnings about the parts that the backup does not have, such as
+  the boot files, and about a TPM that `virsh define` does not install.

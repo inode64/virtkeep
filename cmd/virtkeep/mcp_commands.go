@@ -123,6 +123,9 @@ func (s *settings) callCLI(ctx context.Context, name string, options []string, a
 			err = errors.Join(err, failed.reasons)
 		}
 
+		// A restore that could not define the machine leaves its files, which can still be used.
+		err = errors.Join(err, diagnostics.report.send(&output))
+
 		if output.Len() != 0 {
 			return nil, fmt.Errorf("%w\n%s", err, output.String())
 		}

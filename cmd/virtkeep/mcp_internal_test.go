@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json/v2"
 	"io"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -48,9 +49,18 @@ func connectAssistant(t *testing.T, configuration, script string, write bool) *m
 	near, far := mcp.NewInMemoryTransports()
 
 	tools := values.mcpServer()
+
 	if write {
+		root := t.TempDir()
+
+		// With some umasks, the group could write in it.
+		err = os.Chmod(root, 0o700) //nolint:gosec // It is a directory.
+		if err != nil {
+			t.Fatal(err)
+		}
+
 		values.addActions(tools)
-		values.addRecovery(tools, t.TempDir())
+		values.addRecovery(tools, root)
 	}
 
 	server, err := tools.Connect(t.Context(), far, nil)

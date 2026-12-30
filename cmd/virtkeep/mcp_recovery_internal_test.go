@@ -1,10 +1,16 @@
 package main
 
 import (
+	"archive/tar"
+	"bytes"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/inode64/virtkeep/internal/recovery"
 )
 
 func TestRecoveryBoundary(t *testing.T) {
@@ -73,6 +79,82 @@ func TestFailedMountLeavesNothing(t *testing.T) {
 	left, err := os.ReadDir(root)
 	if err != nil || len(left) != 1 || left[0].Name() != "old" {
 		t.Errorf("the recovery directory has %v, %v", left, err)
+	}
+}
+
+// archive writes what restic dump gives for a directory.
+func archive(t *testing.T, files map[string]string) string {
+	t.Helper()
+
+	var content bytes.Buffer
+
+	writer := tar.NewWriter(&content)
+
+	for name, text := range files {
+		var header tar.Header
+
+		header.Name, header.Typeflag, header.Mode, header.Size = name, tar.TypeReg, 0o600, int64(len(text))
+
+		err := writer.WriteHeader(&header)
+		if err == nil {
+			_, err = io.WriteString(writer, text)
+		}
+
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	path := filepath.Join(t.TempDir(), "archive.tar")
+
+	err := errors.Join(writer.Close(), os.WriteFile(path, content.Bytes(), 0o600))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return path
+}
+
+// TestRestoreWarnsTheAssistant restores a machine that needs files of the original host. An assistant sees no log.
+func TestRestoreWarnsTheAssistant(t *testing.T) {
+	t.Parallel()
+
+	state := archive(t, map[string]string{
+		"meta/tpm/tpm2/state": "secret",
+		"meta/domain.xml": `<domain type='kvm'><name>web</name><uuid>12345678-1000-4000-8000-0123456789ab</uuid>
+<os><type>hvm</type><kernel>/boot/web.kernel</kernel><initrd>/boot/web.initrd</initrd><dtb>/boot/web.dtb</dtb></os>
+<devices><disk type='file' device='disk'><source file='/old.raw'/><target dev='vda'/></disk>
+<tpm><backend type='emulator'><encryption secret='12345678-3000-4000-8000-0123456789ab'/></backend></tpm>
+</devices></domain>`,
+	})
+	session := connectAssistant(t, "libvirt: {socket: /nonexistent}", `case "$*" in
+*"cat config"*) ;;
+*dump*/meta) cat `+state+` ;;
+*dump*/disks*) cat `+archive(t, nil)+` ;;
+*) exec `+storedBackup(t, 2, `"files=2"`)+` "$@" ;;
+esac`, true)
+
+	for _, test := range []struct {
+		directory string
+		warnings  []string
+		define    bool
+	}{
+		{"manual", []string{"virsh define alone will not install"}, false},
+		// The files stay, and they can be defined by hand.
+		{"refused", []string{"connect to libvirt"}, true},
+	} {
+		answer, failed := ask(t, session, restoreCommandName, map[string]any{
+			snapshotField: storedID, "destination": test.directory, "format": recovery.FormatRaw, "define": test.define,
+		})
+		if failed != test.define {
+			t.Fatalf("%s: %s", test.directory, answer)
+		}
+
+		for _, warning := range append(test.warnings, "web.kernel", "web.initrd", "web.dtb", "secret that encrypts") {
+			if !strings.Contains(answer, warning) {
+				t.Errorf("%s: there is no %q in %s", test.directory, warning, answer)
+			}
+		}
 	}
 }
 

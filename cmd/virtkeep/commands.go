@@ -381,14 +381,21 @@ func (s *settings) restoreMachine(
 		return fmt.Errorf("write the machine: %w", err)
 	}
 
+	const (
+		incomplete = "the restored machine does not have a part of the original"
+		unattached = "virsh define alone will not install the restored TPM state. " +
+			"Install it before starting the VM or restore with -define"
+	)
+
 	for _, part := range restored.Missing {
-		logger.WarnContext(ctx, "the restored machine does not have a part of the original", "part", part)
+		logger.WarnContext(ctx, incomplete, "part", part)
+		s.tellAssistant(incomplete + ": " + part)
 	}
 
 	if !define {
 		if restored.ImplicitTPM {
-			logger.WarnContext(ctx, "virsh define alone will not install the restored TPM state. "+
-				"Install it before starting the VM or restore with -define", "directory", restored.TPM)
+			logger.WarnContext(ctx, unattached, "directory", restored.TPM)
+			s.tellAssistant(unattached + ": " + restored.TPM)
 		}
 
 		return nil
