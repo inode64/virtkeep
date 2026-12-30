@@ -41,3 +41,4 @@ This will be the first published version. Until now virtkeep was built from its 
   the boot files, and about a TPM that `virsh define` does not install.
 - `mount` and `browse` with `-allow-incomplete` now give an I/O error for a region that is not a regular file. In a
   repository that somebody changed, a link could show other data of the backup instead.
+- `restore -define` now says where the restored files are when it cannot connect to libvirt.

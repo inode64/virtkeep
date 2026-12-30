@@ -401,6 +401,16 @@ func (s *settings) restoreMachine(
 		return nil
 	}
 
+	err = s.define(ctx, restored, logger)
+	if err != nil {
+		// What took long is done, and the definition can be used by hand.
+		return fmt.Errorf("the files are in %s, but the machine is not defined: %w", request.Directory, err)
+	}
+
+	return nil
+}
+
+func (s *settings) define(ctx context.Context, restored recovery.Restored, logger *slog.Logger) error {
 	client, err := s.connect()
 	if err != nil {
 		return err
@@ -410,12 +420,7 @@ func (s *settings) restoreMachine(
 
 	disconnect(ctx, client, logger)
 
-	if err != nil {
-		// What took long is done, and the definition can be used by hand.
-		return fmt.Errorf("the files are in %s, but the machine is not defined: %w", request.Directory, err)
-	}
-
-	return nil
+	return err
 }
 
 func write(output io.Writer, format string, values ...any) error {

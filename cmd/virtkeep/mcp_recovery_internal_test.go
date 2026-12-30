@@ -141,7 +141,7 @@ esac`, true)
 	}{
 		{"manual", []string{"virsh define alone will not install"}, false},
 		// The files stay, and they can be defined by hand.
-		{"refused", []string{"connect to libvirt"}, true},
+		{"refused", []string{"the files are in", "/refused, but the machine is not defined: connect to libvirt"}, true},
 	} {
 		answer, failed := ask(t, session, restoreCommandName, map[string]any{
 			snapshotField: storedID, "destination": test.directory, "format": recovery.FormatRaw, "define": test.define,
