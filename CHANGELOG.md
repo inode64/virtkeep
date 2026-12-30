@@ -23,3 +23,4 @@ This will be the first published version. Until now virtkeep was built from its 
 - HTTP notification failures now use local descriptions to keep private URLs out of error messages.
 - A null retention count or salvage window now stops the command before repository access. Omit the rule or
   set an explicit zero to disable it.
+- `virtkeep mount` now reports why it failed even when the output of Restic is not valid UTF-8.

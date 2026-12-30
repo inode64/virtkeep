@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"strings"
 	"syscall"
+	"unicode/utf8"
 
 	"github.com/inode64/virtkeep/internal/browse"
 )
@@ -45,11 +47,14 @@ func serveMount(ctx context.Context, arguments []string, stdout, _ io.Writer) er
 
 	err := openMount(ctx, mountName, arguments, io.Discard, diagnostics, ready)
 	if err != nil {
+		// It can have the output of restic cut in the middle of a character, and JSON does not accept that.
+		failure := strings.ToValidUTF8(err.Error(), string(utf8.RuneError))
+
 		return errors.Join(
 			err,
 			json.MarshalEncode(
 				encoder,
-				mountResult{Report: diagnostics.report, Session: browse.Session{}, Failure: err.Error()},
+				mountResult{Report: diagnostics.report, Session: browse.Session{}, Failure: failure},
 			),
 		)
 	}
