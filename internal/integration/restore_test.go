@@ -5,6 +5,7 @@ package integration_test
 import (
 	"bytes"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -119,6 +120,50 @@ func TestLockedRepository(t *testing.T) {
 	}
 
 	opened.end(syscall.SIGINT)
+}
+
+// TestVerifyWaits checks the repository during a backup of another program.
+func TestVerifyWaits(t *testing.T) {
+	t.Parallel()
+
+	machine := newLab(t)
+	machine.run(machine.backup())
+
+	// The program has to be alive, because verify removes the locks of the others.
+	other := machine.process("restic", "backup", "--stdin")
+	input, err := other.StdinPipe()
+	check(t, err)
+	check(t, other.Start())
+
+	_, err = io.WriteString(input, "content")
+	check(t, err)
+
+	for deadline := time.Now().Add(readyLimit); ; time.Sleep(pollPeriod) {
+		locks, lockErr := machine.repository.Locks(t.Context())
+		check(t, lockErr)
+
+		if len(locks) != 0 {
+			break
+		}
+
+		if time.Now().After(deadline) {
+			t.Fatal("the other program did not lock the repository")
+		}
+	}
+
+	time.AfterFunc(unlockTime, func() {
+		closeErr := input.Close()
+		if closeErr != nil {
+			t.Error(closeErr)
+		}
+	})
+
+	output, err := machine.process(program(), "verify", configFlag, machine.localConfig()).CombinedOutput()
+	if err != nil || !strings.Contains(string(output), waitMessage) {
+		t.Errorf("verify: %v\n%s", err, output)
+	}
+
+	check(t, other.Wait())
 }
 
 // TestReadOnlyRepository checks that doctor does not accept a repository where the backups cannot be written.

@@ -56,6 +56,8 @@ func maintenance(t *testing.T, command, configuration string, arguments ...strin
 
 const (
 	list    = "snapshots --json --tag virtkeep\n"
+	locks   = "list locks --no-lock\n"
+	prune   = locks + "prune\n"
 	keepOne = "retention: {last: 1}"
 )
 
@@ -128,19 +130,19 @@ func TestConsolidate(t *testing.T) {
 	testMaintenance(t, map[string]maintenanceCase{
 		"keep recent partial backups": {
 			configuration: "retention: {last: 1, keep_incomplete: 1000000h}", arguments: nil, code: 0,
-			calls: "unlock\n" + list + "forget s1 s4\nprune\n", output: "s1",
+			calls: "unlock\n" + list + "forget s1 s4\n" + prune, output: "s1",
 		},
 		"already replicated": {
 			configuration: keepOne + "\nsecondaries: {daily: {repository: /copy}}", arguments: nil, code: 0,
-			calls: "unlock\n" + list + list + "forget s3 s1 s4\nprune\n", output: "pending=0",
+			calls: "unlock\n" + list + list + "forget s3 s1 s4\n" + prune, output: "pending=0",
 		},
 		"explicitly empty machine list": {
 			configuration: keepOne + "\nmachines: []", arguments: nil, code: 0,
-			calls: "unlock\n" + list + "forget s3 s1 s4\nprune\n", output: "s3",
+			calls: "unlock\n" + list + "forget s3 s1 s4\n" + prune, output: "s3",
 		},
 		"every machine": {
 			configuration: keepOne, arguments: nil, code: 0,
-			calls: "unlock\n" + list + "forget s3 s1 s4\nprune\n", output: "s3",
+			calls: "unlock\n" + list + "forget s3 s1 s4\n" + prune, output: "s3",
 		},
 		// The other machine belongs to another host.
 		"configured machines": {
@@ -154,11 +156,11 @@ func TestConsolidate(t *testing.T) {
 		},
 		"one machine": {
 			configuration: keepOne + "\nmachines: [{name: web}]", arguments: []string{"u2"}, code: 0,
-			calls: "unlock\n" + list + "forget s4\nprune\n", output: "s4",
+			calls: "unlock\n" + list + "forget s4\n" + prune, output: "s4",
 		},
 		"foreign UUID with a configured name": {
 			configuration: "retention: {last: 30}\nmachines: [{name: db, retention: {last: 1}}]",
-			arguments:     []string{"u2"}, code: 0, calls: "unlock\n" + list + "prune\n", output: "kept=2",
+			arguments:     []string{"u2"}, code: 0, calls: "unlock\n" + list + prune, output: "kept=2",
 		},
 		"foreign UUID without general retention": {
 			configuration: "machines: [{name: db, retention: {last: 1}}]",
@@ -170,7 +172,7 @@ func TestConsolidate(t *testing.T) {
 		},
 		"nothing to delete": {
 			configuration: "retention: {last: 5}", arguments: []string{"db"}, code: 0,
-			calls: "unlock\n" + list + "prune\n", output: "kept=2",
+			calls: "unlock\n" + list + prune, output: "kept=2",
 		},
 		"without retention": {
 			configuration: "machines: [{name: web}]", arguments: nil, code: exitFailure,
@@ -212,11 +214,11 @@ func TestSelection(t *testing.T) {
 	testMaintenance(t, map[string]maintenanceCase{
 		"a machine that keeps everything": {
 			configuration: keepOne + "\nmachines: [{name: web, retention: {last: 0}}]", arguments: nil, code: 0,
-			calls: "unlock\n" + list + "prune\n", output: "keeping every backup",
+			calls: "unlock\n" + list + prune, output: "keeping every backup",
 		},
 		"retention under an earlier name": {
 			configuration: "machines: [{name: site, retention: {last: 1}}]", arguments: nil, code: 0,
-			calls: "unlock\n" + list + "forget s3 s1\nprune\n", output: "domain=site",
+			calls: "unlock\n" + list + "forget s3 s1\n" + prune, output: "domain=site",
 		},
 		"two configured names for one machine": {
 			configuration: keepOne + "\nmachines: [{name: site}, {name: web}]", arguments: nil, code: exitFailure,
@@ -235,4 +237,24 @@ func TestSelection(t *testing.T) {
 			calls: "unlock\n" + list, output: `no backups of these machines: [\"missing\"]`,
 		},
 	})
+}
+
+// TestRepositoryInUse runs the commands that wait for the other programs, which restic does not tell.
+func TestRepositoryInUse(t *testing.T) {
+	t.Parallel()
+
+	file := configure(t, "libvirt: {socket: /nonexistent}\n"+keepOne)
+
+	for _, command := range []string{config.Consolidate, config.Verify} {
+		for script, warned := range map[string]bool{"echo 1a; echo 2b": true, ":": false, "exit 1": false} {
+			program := fakeProgram(t, `case "$*" in *snapshots*) echo '[]' ;; *"list locks"*) `+script+" ;; esac\n")
+
+			var stderr bytes.Buffer
+
+			code := run(t.Context(), []string{command, configOption, file, resticOption, program}, io.Discard, &stderr)
+			if code != 0 || strings.Contains(stderr.String(), " limit=30m0s locks=2\n") != warned {
+				t.Errorf("%s with %q: code %d, output:\n%s", command, script, code, &stderr)
+			}
+		}
+	}
 }

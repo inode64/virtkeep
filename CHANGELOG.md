@@ -48,3 +48,5 @@ This will be the first published version. Until now virtkeep was built from its 
   (`elapsed`) starts with its turn. The order was random.
 - A backup that takes more than a minute now says how much it has read and how long is left. At the end, the log shows the
   bytes that changed, the ones that were read and the ones that were stored.
+- `verify` and `consolidate` now warn that they wait when another program is using the repository, such as a backup or a
+  mount. They could seem to do nothing for up to half an hour.

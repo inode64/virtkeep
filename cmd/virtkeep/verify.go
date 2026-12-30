@@ -75,6 +75,7 @@ func (s *settings) verify(
 		return err
 	}
 
+	warnInUse(ctx, repository, logger)
 	logger.InfoContext(ctx, "checking the repository", "read", subset)
 
 	// The backups can be good although something else in the repository is not.

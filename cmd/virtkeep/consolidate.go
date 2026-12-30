@@ -82,6 +82,7 @@ func (s *settings) consolidate(ctx context.Context, logger *slog.Logger, prune b
 		return err
 	}
 
+	warnInUse(ctx, repository, logger)
 	logger.InfoContext(ctx, "freeing the space")
 
 	pruneErr := repository.Prune(ctx)
@@ -102,6 +103,17 @@ func (s *settings) unlock(ctx context.Context) (*restic.Repository, error) {
 	}
 
 	return repository, nil
+}
+
+// warnInUse precedes a command that needs the whole repository for itself. Restic does not tell that it waits for the
+// others to end.
+func warnInUse(ctx context.Context, repository *restic.Repository, logger *slog.Logger) {
+	// If this fails, the next command fails too and tells the reason.
+	locks, err := repository.Locks(ctx)
+	if err == nil && len(locks) != 0 {
+		logger.WarnContext(ctx, "waiting for the repository, which other programs are using", "limit", lockLimit,
+			"locks", len(locks))
+	}
 }
 
 // excess returns the backups to delete. The function opens the repositories.

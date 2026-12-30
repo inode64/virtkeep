@@ -352,6 +352,13 @@ func (r *Repository) Unlock(ctx context.Context) error {
 	return err
 }
 
+// Locks returns the identifiers of the locks of the programs that are using the repository.
+func (r *Repository) Locks(ctx context.Context) ([]string, error) {
+	output, err := r.output(ctx, "list", "locks", "--no-lock")
+
+	return strings.Fields(string(output)), err
+}
+
 // Prune frees the space that no snapshot uses. Meanwhile nobody else can use the repository.
 func (r *Repository) Prune(ctx context.Context) error {
 	_, err := r.output(ctx, "prune")
