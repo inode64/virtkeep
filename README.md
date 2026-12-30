@@ -209,6 +209,10 @@ if the temporary file was used (`staged`), the bytes written to it (`temporary_b
 the reading to the end of the capture (`since_read_start`). The time of each machine (`elapsed`) starts with its
 turn, and the machines take their turns in the order of the configuration. The freeze of the guest is measured apart.
 
+A backup that takes minutes says every minute how many files it has read and estimates how long is left. At the end,
+the log compares what changed in the machine (`changed_bytes`) with what had to be read (`read_bytes`) and what was
+added to the repository (`stored_bytes`). If much more is read than changed, a smaller `region_size` can help.
+
 ```yaml
 backup:
   region_size: 4MiB

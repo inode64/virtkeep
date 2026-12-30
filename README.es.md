@@ -208,6 +208,10 @@ el tiempo desde el inicio de la lectura hasta el cierre de la captura (`since_re
 cada VM (`elapsed`) empieza con su turno, y las VM toman turno en el orden de la configuración. La congelación
 del invitado se mide por separado.
 
+Una copia que dura minutos indica cada minuto cuántos ficheros ha leído y estima cuánto falta. Al final, el
+registro compara lo que cambió en la VM (`changed_bytes`) con lo que hubo que leer (`read_bytes`) y lo que se
+añadió al repositorio (`stored_bytes`). Si se lee mucho más de lo que cambió, puede ayudar una `region_size` menor.
+
 ```yaml
 backup:
   region_size: 4MiB

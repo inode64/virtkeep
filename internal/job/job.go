@@ -129,7 +129,13 @@ type Result struct {
 	// Files is the number of files of the snapshot, and Read how many of them had to be read.
 	Files int
 	Read  int
-	Full  bool
+	// bytes is the size of the files that were read. Few of them can have changed: with scattered writes, each region
+	// is read whole.
+	bytes   uint64
+	changed uint64
+	// stored is what the backup added to the repository.
+	stored uint64
+	Full   bool
 }
 
 // Run makes a full or an incremental backup, whichever can be proved correct.
@@ -427,7 +433,8 @@ func (b *Backup) attempt(
 	b.confirm(cleanup, domain, prior)
 
 	b.Logger.InfoContext(ctx, "the backup is stored", "snapshot", result.SnapshotID, "files", result.Files,
-		"read", result.Read, "duration", time.Since(started).Round(time.Millisecond))
+		"read", result.Read, "changed_bytes", result.changed, "read_bytes", result.bytes, "stored_bytes", result.stored,
+		"duration", time.Since(started).Round(time.Millisecond))
 
 	return result, "", b.compare(ctx, base, result)
 }

@@ -1,6 +1,7 @@
 package job
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -9,8 +10,10 @@ import (
 	"math"
 	"os/exec"
 	"slices"
+	"strings"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 	"uuid"
 
@@ -125,7 +128,7 @@ func testSnapshot(run string, total int) restic.Snapshot {
 		Host:    "",
 		Parent:  "",
 		Tags:    []string{catalog.ProductTag, catalog.RunTag + "=" + run, "files=3", "image-vda=" + testImage},
-		Summary: restic.Summary{SnapshotID: "", Changed: 0, Unmodified: 0, Total: total},
+		Summary: restic.Summary{SnapshotID: "", Changed: 0, Unmodified: 0, Total: total, Stored: 0},
 	}
 }
 
@@ -367,6 +370,11 @@ func TestPlanReusesOnlyStoredCleanRegions(t *testing.T) {
 		t.Fatalf("planned %d files with %d reads, want 3 and 2", len(tree.files), tree.read)
 	}
 
+	// The last region is shorter than the others.
+	if tree.changed != 16 || tree.size() != testRegion+5 {
+		t.Errorf("%d bytes changed and %d would be read, want 16 and %d", tree.changed, tree.size(), testRegion+5)
+	}
+
 	if file := tree.files[0]; file.Content != nil || !file.ModTime.Equal(stored) {
 		t.Errorf("the clean region would be read: %+v", file)
 	}
@@ -392,6 +400,42 @@ func TestPlanReusesOnlyStoredCleanRegions(t *testing.T) {
 	}
 }
 
+// TestReportProgress reads one of ten files every 30 seconds, after a minute without reading anything.
+func TestReportProgress(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		var output bytes.Buffer
+
+		backup, _ := testBackup(nil, nil)
+		backup.Logger = slog.New(slog.NewTextHandler(&output, nil))
+
+		started := time.Now()
+		stop := backup.reportProgress(t.Context(), 10, func() int {
+			return int((time.Since(started) - time.Minute) / (30 * time.Second))
+		})
+
+		synctest.Sleep(3*time.Minute + time.Second)
+		stop()
+		synctest.Sleep(time.Hour)
+
+		var lines []string
+
+		for line := range strings.Lines(output.String()) {
+			_, line, _ = strings.Cut(strings.TrimSpace(line), " level=INFO ")
+			lines = append(lines, line)
+		}
+
+		want := []string{
+			`msg="storing the machine" read=0 of=10`,
+			`msg="storing the machine" read=2 of=10 remaining=8m0s`,
+			`msg="storing the machine" read=4 of=10 remaining=4m30s`,
+		}
+		if !slices.Equal(lines, want) {
+			t.Errorf("the progress was:\n%s", &output)
+		}
+	})
+}
+
 func TestVerify(t *testing.T) {
 	t.Parallel()
 
@@ -402,6 +446,7 @@ func TestVerify(t *testing.T) {
 		clean:    nil,
 		appeared: nil,
 		read:     1,
+		changed:  0,
 	}
 
 	cases := []struct {
@@ -416,7 +461,7 @@ func TestVerify(t *testing.T) {
 
 	for index, test := range cases {
 		summary := restic.Summary{
-			SnapshotID: "", Changed: 0, Unmodified: test.unmodified, Total: test.total,
+			SnapshotID: "", Changed: 0, Unmodified: test.unmodified, Total: test.total, Stored: 0,
 		}
 
 		err := verify(summary, tree, test.read)

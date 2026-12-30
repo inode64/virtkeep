@@ -17,7 +17,7 @@ import (
 
 const report = `{"message_type":"status","percent_done":0.5}
 {"message_type":"summary","files_new":1,"files_changed":2,"files_unmodified":3,"total_files_processed":6,` +
-	`"snapshot_id":"abc"}
+	`"data_added":900,"data_added_packed":400,"snapshot_id":"abc"}
 `
 
 // fake returns a repository whose command prints a fixed output and records its arguments.
@@ -102,7 +102,7 @@ func TestBackupArguments(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := restic.Summary{SnapshotID: "abc", Changed: 2, Unmodified: 3, Total: 6}
+	want := restic.Summary{SnapshotID: "abc", Changed: 2, Unmodified: 3, Total: 6, Stored: 400}
 	if summary != want {
 		t.Errorf("summary = %+v, want %+v", summary, want)
 	}

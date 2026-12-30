@@ -44,6 +44,17 @@ type Map struct {
 	Dirty []region.Extent
 }
 
+// Changed returns how many bytes were written since the checkpoint.
+func (m Map) Changed() uint64 {
+	var size uint64
+
+	for _, extent := range m.Dirty {
+		size += extent.Length
+	}
+
+	return size
+}
+
 // Source reads one exported disk. It is safe for concurrent use.
 type Source struct {
 	conn       *nbd.Conn

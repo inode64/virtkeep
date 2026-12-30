@@ -44,6 +44,7 @@ func TestCompare(t *testing.T) {
 		clean:    make(map[string]struct{}),
 		appeared: nil,
 		read:     0,
+		changed:  0,
 	}
 	source := fakeDisk{size: layout.DiskSize, content: capture.Map{
 		// Nobody wrote to the second region, although now it seems to be empty.

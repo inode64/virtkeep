@@ -155,6 +155,12 @@ func TestMachineStaging(t *testing.T) {
 			!strings.Contains(string(output), "since_read_start=") || !strings.Contains(string(output), "elapsed=") {
 			t.Errorf("missing capture or backup timings:\n%s", output)
 		}
+
+		changed := fmt.Sprintf(" changed_bytes=%d ", block)
+		if step.want == kindIncremental && !strings.Contains(string(output), changed) ||
+			strings.Contains(string(output), " stored_bytes=0 ") {
+			t.Errorf("wrong sizes:\n%s", output)
+		}
 	}
 }
 

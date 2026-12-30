@@ -81,6 +81,7 @@ func TestStage(t *testing.T) {
 	tree := plan{
 		cache:    backup.stagingFile(t.TempDir()),
 		read:     2,
+		changed:  0,
 		disks:    nil,
 		clean:    nil,
 		appeared: nil,
@@ -104,6 +105,10 @@ func TestStage(t *testing.T) {
 				t.Errorf("file %d = %q, %v, want %q", index, got, readErr, want)
 			}
 		}
+	}
+
+	if size := tree.size(); size != uint64(len("first")+len("second!")) {
+		t.Errorf("the size after the copy is %d", size)
 	}
 
 	if tree.files[1].Content != nil || tree.files[1].Staged != nil || reads != 2 {
@@ -130,7 +135,7 @@ func TestStageStops(t *testing.T) {
 	_, err := backup.stage(ctx, &plan{
 		cache: backup.stagingFile(t.TempDir()),
 		clean: nil, appeared: nil,
-		read: 1, disks: nil, files: []regionfs.File{content("changed", "x", &reads)},
+		read: 1, changed: 0, disks: nil, files: []regionfs.File{content("changed", "x", &reads)},
 	})
 	if !errors.Is(err, errFake) || reads != 0 {
 		t.Errorf("error = %v after %d reads", err, reads)

@@ -46,3 +46,5 @@ This will be the first published version. Until now virtkeep was built from its 
   `virsh define` does not install the TPM when the machine could not be defined.
 - `backup` now backs up the machines in the order of the configuration or of the command line, and the time of each one
   (`elapsed`) starts with its turn. The order was random.
+- A backup that takes more than a minute now says how much it has read and how long is left. At the end, the log shows the
+  bytes that changed, the ones that were read and the ones that were stored.

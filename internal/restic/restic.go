@@ -159,6 +159,8 @@ type Summary struct {
 	Changed    int `json:"files_changed"`
 	Unmodified int `json:"files_unmodified"`
 	Total      int `json:"total_files_processed"`
+	// Stored is what the backup added to the repository, once compressed.
+	Stored uint64 `json:"data_added_packed"`
 }
 
 // Snapshot is a snapshot of the repository.

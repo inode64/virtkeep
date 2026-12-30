@@ -42,7 +42,7 @@ func snapshot(id, name, machine, parent string, hours, total int) restic.Snapsho
 			catalog.ProductTag, catalog.DomainTag + "=" + machine, catalog.NameTag + "=" + name,
 			catalog.RunTag + "=run-" + id, restic.FilesTag + "=3",
 		},
-		Summary: restic.Summary{SnapshotID: "", Changed: 0, Unmodified: 0, Total: total},
+		Summary: restic.Summary{SnapshotID: "", Changed: 0, Unmodified: 0, Total: total, Stored: 0},
 	}
 }
 

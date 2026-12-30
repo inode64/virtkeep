@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"slices"
 	"strconv"
+	"sync"
 	"time"
 	"uuid"
 
@@ -51,9 +52,15 @@ type plan struct {
 	cache    stagingFile
 	// read is the number of files with content.
 	read int
+	// changed is how much was written since the parent, as the hypervisor recorded it.
+	changed uint64
 }
 
-const imageTag = "image-"
+const (
+	imageTag = "image-"
+	// progressPeriod spaces out the messages of a backup that takes hours. A normal incremental one ends before.
+	progressPeriod = time.Minute
+)
 
 // store reads the exported disks, ends the backup job and verifies the resulting snapshot. When it fails, the result
 // only identifies the snapshot to remove, if there is one.
@@ -169,7 +176,7 @@ func (p *plan) size() uint64 {
 	var size uint64
 
 	for _, file := range p.files {
-		if file.Content != nil {
+		if file.Content != nil || file.Staged != nil {
 			size += file.Size
 		}
 	}
@@ -210,12 +217,16 @@ func (b *Backup) upload(
 	}
 
 	started := time.Now()
+	stop := b.reportProgress(ctx, tree.read, mounted.Read)
 	summary, err := b.Repository.Backup(ctx, upload)
+
+	stop()
 	b.Logger.InfoContext(ctx, "restic backup ended", "duration", time.Since(started).Round(time.Millisecond))
 
 	result := Result{
 		SnapshotID: summary.SnapshotID, Full: request.base == nil,
 		Files: len(tree.files), Read: tree.read, clean: tree.clean, appeared: tree.appeared,
+		bytes: tree.size(), changed: tree.changed, stored: summary.Stored,
 	}
 
 	err = errors.Join(err, mounted.Err(), mounted.Close(ctx))
@@ -224,6 +235,42 @@ func (b *Backup) upload(
 	}
 
 	return result, verify(summary, tree, mounted.Read())
+}
+
+// reportProgress says from time to time how many of the files have been read, until the returned function is called.
+func (b *Backup) reportProgress(ctx context.Context, total int, read func() int) func() {
+	var wait sync.WaitGroup
+
+	started, done := time.Now(), make(chan struct{})
+
+	wait.Go(func() {
+		ticker := time.NewTicker(progressPeriod)
+		defer ticker.Stop()
+
+		for {
+			select {
+			case <-done:
+				return
+			case <-ticker.C:
+			}
+
+			count := read()
+			logger := b.Logger.With("read", count, "of", total)
+
+			if count != 0 {
+				// Almost all the files have the same size.
+				remaining := time.Duration(float64(time.Since(started)) * float64(total-count) / float64(count))
+				logger = logger.With("remaining", remaining.Round(time.Second))
+			}
+
+			logger.InfoContext(ctx, "storing the machine")
+		}
+	})
+
+	return func() {
+		close(done)
+		wait.Wait()
+	}
 }
 
 // verify checks that Restic read exactly the planned files and reused the others.
@@ -284,6 +331,7 @@ func (p *plan) addDisk(
 		return err
 	}
 
+	p.changed += content.Changed()
 	data, dirty := layout.Touched(content.Data), layout.Touched(content.Dirty)
 	present := make(region.Set)
 
