@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"syscall"
 
 	"github.com/hanwen/go-fuse/v2/fs"
@@ -18,7 +19,10 @@ import (
 // The largest read that the kernel sends.
 const readSize = 1 << 20
 
-var errSize = errors.New("a region does not have the expected size")
+var (
+	errSize = errors.New("a region does not have the expected size")
+	errKind = errors.New("a region is not a regular file in its own directory")
+)
 
 // image is a disk that is put together from its regions when somebody reads it.
 type image struct {
@@ -102,9 +106,9 @@ func (i *image) fill(buffer []byte, offset uint64) (int, error) {
 
 // load reads from the file of the region. The kernel and restic have their own caches.
 func (i *image) load(part []byte, index, start uint64) error {
-	file, err := os.OpenInRoot(i.directory, region.Path(i.disk.Name, index))
+	file, err := openRegion(i.directory, region.Path(i.disk.Name, index))
 	if err != nil {
-		return fmt.Errorf("open the region: %w", err)
+		return err
 	}
 
 	information, err := file.Stat()
@@ -121,6 +125,52 @@ func (i *image) load(part []byte, index, start uint64) error {
 	}
 
 	return errors.Join(err, file.Close())
+}
+
+func openRegion(directory, path string) (*os.File, error) {
+	root, err := os.OpenRoot(directory)
+	if err != nil {
+		return nil, fmt.Errorf("open the snapshot: %w", err)
+	}
+
+	file, err := openRegular(root, path)
+
+	return file, errors.Join(err, root.Close())
+}
+
+// openRegular only finds what the listing of the snapshot counts, which are regular files. If somebody changed the
+// backup, a link would show another part of it where a region is lost, and a pipe would never answer.
+func openRegular(root *os.Root, path string) (*os.File, error) {
+	name, rest, nested := strings.Cut(path, "/")
+
+	information, err := root.Lstat(name)
+	if err != nil {
+		return nil, fmt.Errorf("find the region: %w", err)
+	}
+
+	if nested != information.IsDir() || !nested && !information.Mode().IsRegular() {
+		return nil, fmt.Errorf("%w: %s", errKind, name)
+	}
+
+	if !nested {
+		var file *os.File
+
+		file, err = root.Open(name)
+		if err != nil {
+			return nil, fmt.Errorf("open the region: %w", err)
+		}
+
+		return file, nil
+	}
+
+	inner, err := root.OpenRoot(name)
+	if err != nil {
+		return nil, fmt.Errorf("open the directory of the region: %w", err)
+	}
+
+	file, err := openRegular(inner, rest)
+
+	return file, errors.Join(err, inner.Close())
 }
 
 // ImageName is the name of the file that ServeImages shows for a disk.

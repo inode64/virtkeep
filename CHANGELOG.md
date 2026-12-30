@@ -39,3 +39,5 @@ This will be the first published version. Until now virtkeep was built from its 
   now an error, also in the options. The TPM of a restored machine could end in the current directory.
 - An assistant that restores a machine now receives the warnings about the parts that the backup does not have, such as
   the boot files, and about a TPM that `virsh define` does not install.
+- `mount` and `browse` with `-allow-incomplete` now give an I/O error for a region that is not a regular file. In a
+  repository that somebody changed, a link could show other data of the backup instead.

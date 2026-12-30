@@ -14,7 +14,8 @@ El catálogo permite elegir entre puntos completos y avisar de los incompletos o
 indicada. La CLI y MCP comprueban después la identidad del manifiesto, la definición, el recuento y las
 rutas y tamaños de las regiones mediante el listado de Restic. Si falla el punto elegido se detienen.
 El [ADR 16](docs/adr/0016-rescate.md) limita el rescate a un ID explícito y a discos concretos en
-`restore`. En el montaje se devuelve `EIO` si falta o tiene tamaño incorrecto una región anunciada.
+`restore`. En el montaje se devuelve `EIO` si falta o tiene tamaño incorrecto una región anunciada, o si no es un
+fichero regular: el listado tampoco cuenta los enlaces, que mostrarían otros datos del snapshot.
 Solo las regiones declaradas de ceros en el manifiesto se leen como ceros.
 
 ## 2. Restaurar un disco

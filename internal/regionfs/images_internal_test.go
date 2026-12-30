@@ -2,9 +2,11 @@ package regionfs
 
 import (
 	"bytes"
+	"errors"
 	"math"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 
 	"github.com/inode64/virtkeep/internal/manifest"
@@ -27,39 +29,56 @@ func TestReadAcrossLargeRegions(t *testing.T) {
 	}
 }
 
-// TestRegionOutsideTheSnapshot reads a backup that somebody has changed so that a region is a link to another file.
-func TestRegionOutsideTheSnapshot(t *testing.T) {
+// TestRegionIsNotAFile reads backups that somebody has changed so that a region is no longer a regular file. The other
+// files have the right size, so only its kind tells that the region is lost.
+func TestRegionIsNotAFile(t *testing.T) {
 	t.Parallel()
 
 	const size = 4
 
-	directory := t.TempDir()
-	secret := filepath.Join(directory, "secret")
-	source := filepath.Join(directory, "snapshot")
-	file := filepath.Join(source, region.Path("vda", 0))
+	path, other := region.Path("vda", 0), region.Path("vdb", 0)
 
-	err := os.WriteFile(secret, []byte("host"), 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
+	// Opening it would wait for somebody who writes.
+	pipe := func(_, location string) error { return syscall.Mkfifo(location, 0o600) }
 
-	err = os.MkdirAll(filepath.Dir(file), 0o700)
-	if err != nil {
-		t.Fatal(err)
-	}
+	for name, test := range map[string]struct {
+		create           func(target, location string) error
+		location, target string
+	}{
+		"link outside":     {os.Symlink, path, "../../../../secret"},
+		"link inside":      {os.Symlink, path, "../../../" + other},
+		"linked directory": {os.Symlink, filepath.Dir(path), "../../" + filepath.Dir(other)},
+		"pipe":             {pipe, path, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	err = os.Symlink(secret, file)
-	if err != nil {
-		t.Fatal(err)
-	}
+			parent := t.TempDir()
+			source := filepath.Join(parent, "snapshot")
+			location := filepath.Join(source, test.location)
 
-	disk := new(image)
-	disk.directory = source
-	disk.disk = manifest.NewDisk("vda", region.Layout{DiskSize: size, RegionSize: size}, region.Set{0: {}})
-	buffer := make([]byte, size)
+			err := errors.Join(
+				os.MkdirAll(filepath.Dir(location), 0o700),
+				os.MkdirAll(filepath.Join(source, filepath.Dir(other)), 0o700),
+				os.WriteFile(filepath.Join(source, other), []byte("good"), 0o600),
+				os.WriteFile(filepath.Join(parent, "secret"), []byte("host"), 0o600),
+				test.create(test.target, location),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
 
-	_, err = disk.fill(buffer, 0)
-	if err == nil || string(buffer) == "host" {
-		t.Errorf("read %q, %v", buffer, err)
+			for disk, want := range map[string]string{"vda": "", "vdb": "good"} {
+				shown := new(image)
+				shown.directory = source
+				shown.disk = manifest.NewDisk(disk, region.Layout{DiskSize: size, RegionSize: size}, region.Set{0: {}})
+				buffer := make([]byte, size)
+
+				count, err := shown.fill(buffer, 0)
+				if (err == nil) != (want != "") || string(buffer[:count]) != want {
+					t.Errorf("%s: read %q, %v", disk, buffer, err)
+				}
+			}
+		})
 	}
 }
