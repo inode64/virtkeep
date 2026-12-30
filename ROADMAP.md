@@ -83,6 +83,11 @@ binario.
 | Selección explícita del fichero, el repositorio y los discos | [ADR 12](docs/adr/0012-seleccion-explicita.md) |
 | Operaciones MCP con escritura | [ADR 14](docs/adr/0014-operaciones-mcp.md) |
 | Control local de montajes | [ADR 13](docs/adr/0013-montajes.md) |
+| Recuperar por fecha o última copia | [ADR 15](docs/adr/0015-seleccion-temporal.md) |
+| Rescate explícito de copias incompletas | [ADR 16](docs/adr/0016-rescate.md) |
 | Series independientes por repositorio rotatorio | [ADR 17](docs/adr/0017-rotacion.md) |
+| Rechazo de una selección de máquinas nula | [ADR 18](docs/adr/0018-seleccion-nula.md) |
+| Validación de las rutas de la línea de órdenes | [ADR 19](docs/adr/0019-rutas-de-la-linea-de-ordenes.md) |
+| Valor obligatorio en cada regla de retención | [ADR 20](docs/adr/0020-valores-de-retencion.md) |
 | `restic mount` como fuente para navegar | Funciona en local; medir en remoto |
 | Montaje de los sistemas de ficheros del invitado | `guestmount`, o el disco como fichero |

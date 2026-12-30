@@ -178,7 +178,8 @@ machines:
 
 Usa los nombres de la columna `DISK` de `virtkeep list`. En el ejemplo, de `web` solo se copia `vda` y de `database`
 se copian todos los discos salvo `vdb`. Si conectas otro disco, entrará en la copia de `database` y quedará fuera
-de la de `web`. Sin listas se copian todos los discos de escritura compatibles.
+de la de `web`. Sin listas se copian todos los discos de escritura, y la copia falla si alguno
+[no es compatible](#límites).
 
 Escribe un nombre por elemento, por ejemplo `include: [vda, vdb]`. Si combinas las dos listas, `exclude` tiene
 prioridad. Un disco excluido puede estar ausente. `include` debe tener al menos un nombre. La copia falla si
@@ -417,7 +418,7 @@ Usa `exclude_machines: [laboratorio]` para silenciar ese aviso. La selección de
 `inspect` acepta un ID o un prefijo único de al menos ocho caracteres y admite `-secondary`. La consulta MCP
 `inspect_snapshot` devuelve el mismo detalle. Los tamaños JSON se expresan en bytes.
 
-`list`, `repositories`, `snapshots`, `inspect` y `status` admiten `-json`.
+`list`, `repositories`, `snapshots`, `inspect`, `status` y `mounts` admiten `-json`.
 Solo necesitan libvirt `doctor`, `backup`, `list`, `restore -define` y
 la consulta `list_machines` de MCP.
 
@@ -496,8 +497,9 @@ la liberación de espacio para más adelante. Al omitir `machines` se usa la sel
 #### Recuperación por MCP
 
 Elige un directorio existente del usuario del servidor, sin permiso de escritura para el grupo ni para otros.
-Por defecto se usa `recovery` dentro de `backup.directory`. Para elegir otro al arrancar el servidor, usa
-`-recovery-root`. Por ejemplo, para un servidor local iniciado como root puedes preparar el destino así.
+Por defecto es `recovery` dentro de `backup.directory`, que hay que crear antes con modo 700. Para elegir otro al
+arrancar el servidor, usa `-recovery-root`. Por ejemplo, para un servidor local iniciado como root puedes preparar el
+destino así.
 
 ```sh
 install -d -m 700 /srv/recuperacion
@@ -595,6 +597,8 @@ No es más rápido. En un repositorio local tarda más y gasta más CPU, casi to
 - [`ROADMAP.md`](ROADMAP.md): fases y criterios de salida.
 
 ## Desarrollo
+
+[`AGENTS.md`](AGENTS.md) tiene las reglas para cambiar el código.
 
 ```sh
 make tools   # instala en bin/ las versiones fijadas en tools/versions.mk

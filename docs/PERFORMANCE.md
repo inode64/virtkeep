@@ -35,7 +35,7 @@ La memoria es la del proceso mayor, que en virtkeep es Restic.
 ronda hace un FULL y dos incrementales con cada uno, y alterna quién va primero.
 
 - Dos discos qcow2 con 1 GiB de datos cada uno, la mitad aleatorios y la otra mitad texto.
-- Antes de cada incremental, 128 MiB de cambios juntos y 256 de 64 KiB repartidos por el primer disco.
+- Antes de cada incremental, 128 MiB de cambios juntos y 256 de 64 KiB repartidos por el segundo disco.
 - Repositorio y copias en el mismo disco local. virtnbdbackup 2.55 con `--compress`, restic 0.20.0, libvirt 12.6.0,
   12 núcleos.
 

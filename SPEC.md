@@ -78,7 +78,7 @@ Cada punto de recuperación es un único snapshot de Restic con todas las region
 sintético, aunque solo se hayan leído los cambios. Borrar cualquier otro snapshot no debe afectarle.
 
 Consolidar es, por tanto, eliminar puntos intermedios según la política de cada VM (últimos N, por hora, diarios,
-semanales, mensuales) y liberar el espacio que solo usaban ellos. No lee la VM ni modifica checkpoints. Se puede
+semanales, mensuales, anuales) y liberar el espacio que solo usaban ellos. No lee la VM ni modifica checkpoints. Se puede
 ejecutar en otra máquina cuando el repositorio es de solo añadir.
 
 ### FR-006 Definición de la VM

@@ -180,7 +180,8 @@ machines:
 
 Use the names of the `DISK` column of `virtkeep list`. In the example, only `vda` of `web` is backed up, and every disk
 of `database` except `vdb`. If you attach another disk, it will enter the backup of `database` and stay out of the one
-of `web`. Without lists, every writable disk that is supported is backed up.
+of `web`. Without lists, every writable disk is backed up, and the backup fails if one of them is
+[not supported](#limits).
 
 Write one name per item, for example `include: [vda, vdb]`. If you combine both lists, `exclude` takes precedence. An
 excluded disk may be absent. `include` needs at least one name. The backup fails if a required disk is missing after
@@ -412,7 +413,7 @@ Use `exclude_machines: [sandbox]` to silence that warning. The selection of back
 `inspect` accepts an ID or a unique prefix of at least eight characters, and `-secondary`. The MCP query
 `inspect_snapshot` returns the same detail. The sizes in JSON are in bytes.
 
-`list`, `repositories`, `snapshots`, `inspect` and `status` accept `-json`. Only `doctor`, `backup`, `list`,
+`list`, `repositories`, `snapshots`, `inspect`, `status` and `mounts` accept `-json`. Only `doctor`, `backup`, `list`,
 `restore -define` and the MCP query `list_machines` need libvirt.
 
 The configured machines belong to this hypervisor. To maintain all machines in the repository from another host,
@@ -487,8 +488,9 @@ later. Without `machines`, the default selection of the command line is used.
 #### Recovery through MCP
 
 Choose an existing directory of the user of the server, without write permission for the group or others. By default
-`recovery` inside `backup.directory` is used. To choose another one when the server starts, use `-recovery-root`. For
-example, for a local server started as root you can prepare the destination like this.
+it is `recovery` inside `backup.directory`, which you must create first with mode 700. To choose another one when the
+server starts, use `-recovery-root`. For example, for a local server started as root you can prepare the destination
+like this.
 
 ```sh
 install -d -m 700 /srv/recovery

@@ -122,6 +122,7 @@ retention:
   daily: 7
   weekly: 4
   monthly: 6
+  # yearly: 2
 
 # Ping addresses of the checks of Healthchecks for the commands that are not about a single machine: consolidate,
 # verify and replicate, such as

@@ -175,7 +175,10 @@ contraseña puede leer las copias de los demás. Por defecto, un repositorio por
 | `snapshots`, `status`, `inspect`, `consolidate -dry-run` y las consultas MCP | Leen con `--no-lock`, sin esperar |
 | `doctor` | Da por bueno el repositorio, porque Restic lo abre antes de mirar los bloqueos, y muestra el que hay |
 | `restore` y `browse` | Avisan y esperan hasta media hora |
+| `mount` | Espera hasta media hora sin avisar, porque el proceso que espera está en segundo plano |
 | `backup`, también con `-dry-run`, `verify`, `replicate` y `consolidate` | Esperan hasta media hora |
+
+Las consultas MCP `preview_backup` y `doctor` son la excepción: hacen lo mismo que `backup -dry-run` y `doctor`.
 
 Leer sin bloqueo es seguro aunque a la vez se borren copias. Restic identifica cada dato por su hash y lo comprueba al
 leerlo: si `prune` borra algo que hacía falta, la orden falla, pero nunca da otro contenido. La lista de copias puede ser
@@ -234,7 +237,7 @@ restic init --repo /mnt/usb/virtkeep --password-file /etc/virtkeep/usb-password 
 ```
 
 En ese caso, activa también `password_file` en `secondaries.usb` antes de ejecutar `virtkeep replicate`.
-`snapshots`, `inspect`, `status`, `browse`, `restore`, `verify` y `consolidate` admiten `-secondary NOMBRE`
+`snapshots`, `inspect`, `status`, `browse`, `mount`, `restore`, `verify` y `consolidate` admiten `-secondary NOMBRE`
 para trabajar con un secundario. Para elegir el principal, omite la opción. Un nombre vacío es un error.
 La retención no se aplica allí hasta que se ejecuta `virtkeep consolidate -secondary NOMBRE`.
 
