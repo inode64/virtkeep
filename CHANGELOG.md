@@ -35,3 +35,5 @@ This will be the first published version. Until now virtkeep was built from its 
 - An assistant now receives the reason of a failed backup, and a failed mount leaves no empty directory.
 - A backup whose machine name is not valid text no longer prevents JSON output. It is listed by its UUID.
 - `verify -all` now fails when it is interrupted between two backups, instead of reporting success for the rest.
+- An empty `libvirt.socket`, `libvirt.tpm_directory` or `backup.directory`, or a `local:` repository without a path, is
+  now an error, also in the options. The TPM of a restored machine could end in the current directory.

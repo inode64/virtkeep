@@ -12,7 +12,7 @@ func TestRotation(t *testing.T) {
 	identifier := strings.Repeat("a", 64)
 	valid := "restic: {repository: /mnt/usb/stock, rotation: {mount: /mnt/usb, ids: [" + identifier + "]}}"
 
-	var settings Config
+	settings := defaults()
 
 	err := settings.decode([]byte(valid))
 	if err != nil || settings.Restic.Rotation == nil || settings.Restic.Rotation.IDs[0] != identifier {
@@ -35,7 +35,7 @@ func TestRotation(t *testing.T) {
 		strings.Replace(valid, "mount: /mnt/usb", "mount: usb", 1),
 		strings.Replace(valid, "restic:", "secondaries:\n  usb:", 1),
 	} {
-		var invalid Config
+		invalid := defaults()
 
 		err := invalid.decode([]byte(text))
 		if !errors.Is(err, errInvalid) {

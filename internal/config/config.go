@@ -213,7 +213,8 @@ func (c *Config) Secondary(name string) (Restic, bool) {
 	return secondary, true
 }
 
-// ValidatePaths rejects relative paths, because the working directory depends on who starts the program.
+// ValidatePaths rejects relative paths, because the working directory depends on who starts the program. An empty one
+// becomes relative as soon as the name of a file is added to it.
 func (c *Config) ValidatePaths() error {
 	return errors.Join(
 		requireAbsolute("libvirt.socket", c.Libvirt.Socket),
@@ -462,7 +463,7 @@ func validateNotifiers(channels map[string]notify.Channel) error {
 }
 
 func requireAbsolute(key, path string) error {
-	if path != "" && !filepath.IsAbs(path) {
+	if !filepath.IsAbs(path) {
 		return fmt.Errorf("%w: %s must be an absolute path", errInvalid, key)
 	}
 
@@ -498,13 +499,15 @@ func (r Restic) validate() error {
 		return fmt.Errorf("%w: password_file and password_command are exclusive", errInvalid)
 	}
 
-	err := requireAbsolute("password_file", r.PasswordFile)
-	if err != nil {
-		return err
+	if r.PasswordFile != "" {
+		err := requireAbsolute("password_file", r.PasswordFile)
+		if err != nil {
+			return err
+		}
 	}
 
 	if path, local := restic.LocalPath(r.Repository); local {
-		err = requireAbsolute("the path of the repository", path)
+		err := requireAbsolute("the path of the repository", path)
 		if err != nil {
 			return err
 		}

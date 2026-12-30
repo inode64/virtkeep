@@ -22,7 +22,7 @@ func TestExampleIsValid(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var got Config
+	got := defaults()
 
 	err = got.decode(data)
 	if err != nil {
@@ -54,10 +54,20 @@ func TestExampleIsValid(t *testing.T) {
 	}
 }
 
+// defaults has the paths that every command sets before it reads the file.
+func defaults() Config {
+	var values Config
+
+	values.Libvirt.Socket, values.Libvirt.TPMDirectory = "/run/socket", "/var/lib/tpm"
+	values.Backup.Directory = "/var/lib/work"
+
+	return values
+}
+
 func TestDecodeKeepsWhatIsNotSet(t *testing.T) {
 	t.Parallel()
 
-	var got Config
+	got := defaults()
 
 	got.Backup.Directory, got.Backup.Timeout = "/default", time.Hour
 
@@ -85,7 +95,7 @@ func TestInvalidDiskSelection(t *testing.T) {
 		"include: [vda, null]", "exclude: [null]", "exclude: null",
 		"exclude: ['vda,vdb']", `exclude: ["vdb\0"]`, "include: [vda;vdb]",
 	} {
-		var got Config
+		got := defaults()
 
 		err := got.decode([]byte("machines: [{name: db, " + option + "}]"))
 		if !errors.Is(err, errInvalid) {
@@ -97,7 +107,7 @@ func TestInvalidDiskSelection(t *testing.T) {
 func TestDiskTargetNames(t *testing.T) {
 	t.Parallel()
 
-	var got Config
+	got := defaults()
 
 	err := got.decode([]byte("machines: [{name: db, include: [ioemu:hda, xvda_1, nvme0n1p2], exclude: [vds]}]"))
 	if err != nil {
@@ -114,7 +124,7 @@ func TestNullMachineSelection(t *testing.T) {
 		"machines: [null]",
 		"machines: [{name: db}, null]",
 	} {
-		var got Config
+		got := defaults()
 
 		err := got.decode([]byte(data))
 		if !errors.Is(err, errInvalid) {
@@ -134,7 +144,7 @@ func TestRetentionValues(t *testing.T) {
 		"retention: {last: 1, daily: 0, keep_incomplete: 0s}":                   nil,
 		"machines: [{name: web, retention: {}}]":                                nil,
 	} {
-		var got Config
+		got := defaults()
 
 		err := got.decode([]byte(data))
 		if !errors.Is(err, want) {
@@ -195,13 +205,29 @@ func TestDecodeRejects(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			var got Config
+			got := defaults()
 
 			err := got.decode([]byte(data))
 			if !errors.Is(err, errInvalid) {
 				t.Errorf("error = %v, want errInvalid", err)
 			}
 		})
+	}
+}
+
+// TestEmptyPaths has paths that would be relative as soon as the name of a file is added to them.
+func TestEmptyPaths(t *testing.T) {
+	t.Parallel()
+
+	for _, data := range []string{
+		"backup: {directory: ''}", "libvirt: {tpm_directory: ''}", "libvirt: {socket: ''}", "restic: {repository: 'local:'}",
+	} {
+		got := defaults()
+
+		err := got.decode([]byte(data))
+		if !errors.Is(err, errInvalid) {
+			t.Errorf("%s: error = %v, want errInvalid", data, err)
+		}
 	}
 }
 
@@ -217,7 +243,7 @@ func TestErrorsDoNotShowCredentials(t *testing.T) {
 		"restic: {environment: {RESTIC_PASSWORD: " + value + "}}",
 		"restic: {environment: {KEY: '" + value + "}}",
 	} {
-		var got Config
+		got := defaults()
 
 		err := got.decode([]byte(data))
 		if err == nil || strings.Contains(err.Error(), value) {
@@ -242,7 +268,7 @@ func TestLoadChecksWhoHasAccess(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		var got Config
+		got := defaults()
 
 		err = got.Load(path)
 		if !errors.Is(err, test.want) {
@@ -314,7 +340,7 @@ func TestSecondary(t *testing.T) {
 
 	const main = "/usr/bin/restic"
 
-	var got Config
+	got := defaults()
 
 	err := got.decode([]byte(`
 restic: {command: ` + main + `, repository: /main, password_file: /p, upload_limit: 1MiB, environment: {A: "1", B: "1"}}

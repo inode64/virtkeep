@@ -341,14 +341,18 @@ backup: {directory: /var/lib/test}
 `} {
 		path := configure(t, contents)
 
-		for _, option := range []string{socketOption, "-tpm-directory", "-directory"} {
+		// An empty path would be relative as soon as the name of a file is added to it.
+		for _, option := range []string{
+			socketOption + "=relative", "-tpm-directory=relative", "-directory=relative",
+			socketOption + "=", "-tpm-directory=", "-directory=",
+		} {
 			values := newSettings(backupName, io.Discard)
 			values.addLibvirt()
 			values.addBackup()
 
-			err := values.parse([]string{configOption, path, option, "relative"})
+			err := values.parse([]string{configOption, path, option})
 			if err == nil || !errors.Is(err, errUsage) || !strings.Contains(err.Error(), "absolute") {
-				t.Errorf("%s relative with %q: got %v, want an absolute path usage error", option, contents, err)
+				t.Errorf("%s with %q: got %v, want an absolute path usage error", option, contents, err)
 			}
 		}
 
