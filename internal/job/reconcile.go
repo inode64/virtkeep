@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -184,7 +183,7 @@ func (b *Backup) load(
 	}
 	base.index(files)
 
-	if snapshot.Tag(restic.FilesTag) != strconv.Itoa(len(files)) {
+	if snapshot.ExpectedFiles() != len(files) {
 		return nil, fmt.Errorf("%w: file count changed", errNoParent)
 	}
 

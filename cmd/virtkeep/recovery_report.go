@@ -73,7 +73,7 @@ func (s *settings) salvage(point catalog.Point, assessment recovery.Assessment, 
 		warning += ": " + assessment.Problem.Error()
 
 		if point.Complete {
-			point.Complete, point.Result = false, "failed"
+			point.Complete, point.Result = false, catalog.ResultFailed
 		}
 	}
 
