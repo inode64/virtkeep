@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -125,8 +126,15 @@ func (s *settings) mcpServer() *mcp.Server {
 	addQuery(server, toolMounts, "List this user's active virtkeep mounts, their snapshots and expiration times.",
 		func(ctx context.Context, _ noInput) (any, error) {
 			sessions, err := browse.Sessions(ctx)
+			answer := map[string]any{"mounts": sessions}
 
-			return map[string]any{"mounts": sessions}, err
+			if errors.Is(err, browse.ErrNoAnswer) {
+				answer["warning"] = err.Error()
+
+				return answer, nil
+			}
+
+			return answer, err
 		})
 
 	s.addRepositoryQueries(server)

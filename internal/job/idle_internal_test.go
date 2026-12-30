@@ -43,6 +43,10 @@ func poweredOff(running ...string) *poweredOffHypervisor {
 	return machines
 }
 
+func (*poweredOffHypervisor) UUID(_ context.Context, name string) (string, error) {
+	return namedDomain(name).UUID.String(), nil
+}
+
 func (*poweredOffHypervisor) Reconnect(context.Context) error { return nil }
 
 func (h *poweredOffHypervisor) Domain(
@@ -121,6 +125,13 @@ func (h *poweredOffHypervisor) BeginBackup(
 	return errFake
 }
 
+func (h *poweredOffHypervisor) isOn(name string) bool {
+	h.mutex.Lock()
+	defer h.mutex.Unlock()
+
+	return h.running[name]
+}
+
 // namedDomain returns a machine whose UUID depends on its name.
 func namedDomain(name string) hypervisor.Domain {
 	domain := testDomain(testDisk)
@@ -155,6 +166,39 @@ func TestMachinesWaitTurnedOff(t *testing.T) {
 		if len(machines.running) != 0 {
 			t.Errorf("these machines are still on: %v", machines.running)
 		}
+	})
+}
+
+// TestOmittedRunStartsNothing finds that another process has the machine, which is off while it waits for its turn.
+func TestOmittedRunStartsNothing(t *testing.T) {
+	t.Parallel()
+
+	directory := t.TempDir()
+
+	synctest.Test(t, func(t *testing.T) {
+		machines := poweredOff()
+
+		var wait sync.WaitGroup
+
+		wait.Go(func() { runAll(t, machines, directory, NewSlots(2, 1), []string{"a", "b"}) })
+		synctest.Sleep(time.Minute)
+
+		backup, _ := testBackup(nil, emptyRepository{Repository: nil})
+		backup.Hypervisor, backup.Directory = machines, directory
+
+		_, err := backup.Run(t.Context(), Request{
+			Machine: "b", PoweredOff: PoweredOffStart, Freeze: FreezeNever, Run: uuid.New(),
+			Started: nil, Disks: hypervisor.DiskSelection{}, Compare: false,
+		})
+		if !errors.Is(err, ErrBusy) {
+			t.Errorf("error = %v, want ErrBusy", err)
+		}
+
+		if machines.isOn("b") {
+			t.Error("the omitted run left the machine on")
+		}
+
+		wait.Wait()
 	})
 }
 

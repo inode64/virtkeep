@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"math"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -95,6 +96,30 @@ const (
 	firstRegion = "abcd"
 	smallDomain = "<domain><devices><disk device='disk'><target dev='vda'/></disk></devices></domain>"
 )
+
+// manifestOnly fails if somebody asks for the content of a disk.
+type manifestOnly struct{ fakeRepository }
+
+func (r manifestOnly) Dump(ctx context.Context, snapshotID, path string, output io.Writer) error {
+	if path != "/"+manifest.Path {
+		return errDump
+	}
+
+	return r.fakeRepository.Dump(ctx, snapshotID, path, output)
+}
+
+// TestDiskWithoutConverter must not read a whole disk to find out at the end that nothing can convert it.
+func TestDiskWithoutConverter(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+
+	request := rawDisk(filepath.Join(t.TempDir(), "disk"))
+	request.Format = recovery.FormatQCOW2
+
+	err := recovery.Disk(t.Context(), manifestOnly{repository(t, nil)}, request)
+	if !errors.Is(err, exec.ErrNotFound) {
+		t.Errorf("error = %v, want the missing program", err)
+	}
+}
 
 func rawDisk(destination string) recovery.DiskRequest {
 	return recovery.DiskRequest{

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/inode64/virtkeep/internal/restic"
 )
@@ -86,7 +87,8 @@ func Points(ctx context.Context, repository Repository) ([]Point, error) {
 		identifier := snapshot.Tag(DomainTag)
 
 		name, err := url.QueryUnescape(snapshot.Tag(NameTag))
-		if err != nil || name == "" {
+		// JSON cannot carry any other text, and one name must not hide every machine.
+		if err != nil || name == "" || !utf8.ValidString(name) {
 			name = identifier
 		}
 

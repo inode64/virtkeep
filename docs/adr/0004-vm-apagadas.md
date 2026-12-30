@@ -24,7 +24,7 @@ marca y sigue como esté.
 No se arranca una VM que tenga:
 
 - **La memoria guardada** (`managedsave`): libvirt la restauraría y borraría el fichero, y al apagarla se perdería.
-- **Dispositivos físicos del anfitrión** (`hostdev`): arrancarla se los quitaría al anfitrión o a otra VM.
+- **Dispositivos físicos del anfitrión** (`hostdev` y discos `nvme`): arrancarla se los quitaría al anfitrión o a otra VM.
 
 ## Consecuencias
 

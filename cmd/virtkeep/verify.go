@@ -25,7 +25,7 @@ type verification struct {
 func verifyCommand(ctx context.Context, arguments []string, stdout, stderr io.Writer) error {
 	values := newSettings(config.Verify, stderr)
 	values.addSecondary()
-	subset := values.flags.String("read", "",
+	subset := values.addText("read",
 		"also read this `part` of the data of the repository, such as 5%, 10G or 1/7, which takes longer")
 
 	var selection verification
@@ -169,7 +169,10 @@ func (s *settings) verifyMachine(
 func (s *settings) verifyPoint(
 	ctx context.Context, repository *restic.Repository, point catalog.Point, restore bool, table *table,
 ) error {
-	_, _, err := recovery.Inspect(ctx, repository, point.Snapshot)
+	// A backup that restore and browse would refuse is not good.
+	report, err := assess(ctx, repository, point)
+
+	err = errors.Join(err, report.Problem)
 	if err != nil {
 		return fmt.Errorf("inspect the snapshot %s: %w", point.Snapshot, err)
 	}

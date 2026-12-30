@@ -248,6 +248,14 @@ func (s *settings) useSecondary(name string) error {
 	return nil
 }
 
+// addText adds an option that changes what the command does, so an empty value is a mistake.
+func (s *settings) addText(name, usage string) *string {
+	text := new(string)
+	s.flags.Func(name, usage, nonEmpty(text))
+
+	return text
+}
+
 // addList adds an option that can be repeated. The options are read twice, before and after the configuration file, but
 // each value counts once.
 func (s *settings) addList(name, usage string) *[]string {
@@ -303,7 +311,8 @@ func (s *settings) parseExactly(count int, arguments []string) error {
 		return err
 	}
 
-	if s.flags.NArg() != count {
+	// The last one is usually a directory, and an empty one would be the current directory.
+	if s.flags.NArg() != count || count != 0 && s.flags.Arg(count-1) == "" {
 		return fmt.Errorf("%w: %s needs %d arguments", errUsage, s.flags.Name(), count)
 	}
 

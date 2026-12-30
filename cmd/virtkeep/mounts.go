@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -10,7 +11,7 @@ import (
 )
 
 func mountsCommand(ctx context.Context, arguments []string, stdout, stderr io.Writer) error {
-	flags := flag.NewFlagSet("mounts", flag.ContinueOnError)
+	flags := flag.NewFlagSet(mountsName, flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	asJSON := flags.Bool("json", false, "print JSON")
 
@@ -24,12 +25,12 @@ func mountsCommand(ctx context.Context, arguments []string, stdout, stderr io.Wr
 	}
 
 	sessions, err := browse.Sessions(ctx)
-	if err != nil {
+	if err != nil && !errors.Is(err, browse.ErrNoAnswer) {
 		return err
 	}
 
 	if *asJSON {
-		return writeJSON(stdout, sessions)
+		return errors.Join(err, writeJSON(stdout, sessions))
 	}
 
 	table := newTable(stdout, "DIRECTORY", "MACHINE", "SNAPSHOT", "MODE", "UNTIL")
@@ -43,7 +44,7 @@ func mountsCommand(ctx context.Context, arguments []string, stdout, stderr io.Wr
 		table.row(session.Directory, session.Machine, session.Snapshot, mode, formatTime(session.Until))
 	}
 
-	return table.flush()
+	return errors.Join(err, table.flush())
 }
 
 func unmountCommand(ctx context.Context, arguments []string, _, stderr io.Writer) error {

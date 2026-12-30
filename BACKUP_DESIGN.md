@@ -236,9 +236,9 @@ libvirt responde «cannot perform disk backup for inactive domain». La polític
 - `start`: virtkeep la arranca en pausa, hace la copia de siempre y la apaga. La serie de incrementales continúa y el
   manifiesto indica `powered-off`.
 
-No se arrancan las que tienen la memoria guardada (`managedsave`) o usan dispositivos físicos del anfitrión. Si alguien
-reanuda la VM durante la copia, virtkeep no la apaga. El [ADR 4](docs/adr/0004-vm-apagadas.md) explica por qué y qué
-efectos tiene en el hipervisor.
+No se arrancan las que tienen la memoria guardada (`managedsave`) o usan dispositivos físicos del anfitrión, incluidos
+los discos `nvme`, ni las que otra ejecución está copiando. Si alguien reanuda la VM durante la copia, virtkeep no la
+apaga. El [ADR 4](docs/adr/0004-vm-apagadas.md) explica por qué y qué efectos tiene en el hipervisor.
 
 ## 8. Freeze y thaw
 

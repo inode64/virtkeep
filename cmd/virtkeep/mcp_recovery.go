@@ -145,11 +145,19 @@ func (s *settings) mountBackup(ctx context.Context, root, command string, input 
 	}
 
 	err = os.Mkdir(directory, 0o700)
+	created := err == nil
+
 	if err != nil && !errors.Is(err, os.ErrExist) {
 		return nil, fmt.Errorf("create the mount point: %w", err)
 	}
 
-	return s.callCLI(ctx, command, options, input.Machine, directory)
+	result, err := s.callCLI(ctx, command, options, input.Machine, directory)
+	if err != nil && created {
+		// Otherwise nothing could be restored later with this name.
+		err = errors.Join(err, os.Remove(directory))
+	}
+
+	return result, err
 }
 
 // The client can name one child of a trusted directory. In particular it cannot use a

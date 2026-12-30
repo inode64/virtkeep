@@ -20,6 +20,7 @@ const (
 	exitUsage   = 2
 
 	browseName         = "browse"
+	mountsName         = "mounts"
 	unmountName        = "unmount"
 	restoreCommandName = "restore"
 	backupName         = "backup"
@@ -115,7 +116,7 @@ func dispatch(ctx context.Context, arguments []string, stdout, stderr io.Writer)
 		browseName:         browseCommand,
 		mountName:          mountCommand,
 		mountWorker:        serveMount,
-		"mounts":           mountsCommand,
+		mountsName:         mountsCommand,
 		unmountName:        unmountCommand,
 		completionName:     completionCommand,
 		doctorName:         doctorCommand,

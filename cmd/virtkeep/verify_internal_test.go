@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -37,6 +38,26 @@ func TestVerifyAllContinuesAfterDamage(t *testing.T) {
 	if code != exitFailure || !strings.Contains(output, "inspect the snapshot s2") ||
 		!strings.Contains(output, "inspect the snapshot s1") || strings.Contains(output, "inspect the snapshot s3") {
 		t.Errorf("code %d, expected both complete snapshots and no incomplete one:\n%s", code, output)
+	}
+}
+
+// TestVerifyCountsFiles has a backup that lost a file, as after "restic repair snapshots": restore refuses it.
+func TestVerifyCountsFiles(t *testing.T) {
+	t.Parallel()
+
+	file := configure(t, "{}")
+
+	for stored, want := range map[int]int{2: 0, 3: exitFailure} {
+		var output strings.Builder
+
+		program := storedBackup(t, stored, fmt.Sprintf(`"files=%d"`, stored))
+
+		code := run(t.Context(), []string{
+			config.Verify, configOption, file, resticOption, program, "-snapshot", storedID,
+		}, &output, &output)
+		if code != want || (code != 0) != strings.Contains(output.String(), errFileCount.Error()) {
+			t.Errorf("%d files: code %d, want %d:\n%s", stored, code, want, &output)
+		}
 	}
 }
 

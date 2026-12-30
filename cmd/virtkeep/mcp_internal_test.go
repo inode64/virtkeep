@@ -295,6 +295,17 @@ func TestAssistantActions(t *testing.T) {
 	checkActionHints(t, session)
 }
 
+func TestAssistantBackupReason(t *testing.T) {
+	t.Parallel()
+
+	session := connectAssistant(t, "libvirt: {socket: /nonexistent}\nmachines: [{name: web}]", "exit 1", true)
+
+	text, failed := ask(t, session, backupName, map[string]any{})
+	if !failed || !strings.Contains(text, "web: connect to libvirt") {
+		t.Errorf("the reason is not in %q", text)
+	}
+}
+
 func checkActionHints(t *testing.T, session *mcp.ClientSession) {
 	t.Helper()
 

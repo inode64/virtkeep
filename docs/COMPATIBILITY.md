@@ -60,6 +60,7 @@ imagen base y otras arquitecturas.
 | CD-ROM, disquete, discos de solo lectura y excluidos | No se copian; consta en el manifiesto |
 | Dispositivos SCSI (`hostdev`) y directorios (`filesystem`) del anfitrión | Igual que los anteriores |
 | Memoria en un fichero (`nvdimm`) y `pstore` | Igual que los anteriores |
+| Núcleo, `initrd` y `dtb` de un arranque directo, y secreto que cifra el TPM | Igual que los anteriores |
 
 ## Comportamiento comprobado de libvirt y QEMU
 

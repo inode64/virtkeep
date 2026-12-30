@@ -108,7 +108,7 @@ func TestRefreshedOwner(t *testing.T) {
 	backup, _ := testBackup(nil, nil)
 	domain := testDomain(testDisk)
 
-	space, err := openWorkspace(t.TempDir(), domain)
+	space, err := openWorkspace(t.TempDir(), domain.UUID.String())
 	if err != nil {
 		t.Fatal(err)
 	}

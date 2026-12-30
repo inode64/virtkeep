@@ -21,7 +21,15 @@ import (
 
 const restoreArguments = 2
 
-var errMachines = errors.New("these machines were not backed up")
+// machinesError only names the machines, because the log has the reasons. An assistant does not see the log.
+type machinesError struct {
+	reasons error
+	names   []string
+}
+
+func (e *machinesError) Error() string {
+	return "these machines were not backed up: " + strings.Join(e.names, ", ")
+}
 
 func versionCommand(stdout io.Writer) error {
 	return write(stdout, "virtkeep %s\n", buildVersion())
@@ -138,13 +146,15 @@ func (w *lockedWriter) Write(data []byte) (int, error) {
 
 func (s *settings) summarize(ctx context.Context, machines []config.Machine, failures []error) error {
 	var (
-		names  []string
-		failed []failure
+		names   []string
+		reasons []error
+		failed  []failure
 	)
 
 	for index, err := range failures {
 		if err != nil {
 			names = append(names, machines[index].Name)
+			reasons = append(reasons, fmt.Errorf("%s: %w", machines[index].Name, err))
 			failed = append(failed, failure{machine: machines[index].Name, err: err})
 		}
 	}
@@ -153,7 +163,7 @@ func (s *settings) summarize(ctx context.Context, machines []config.Machine, fai
 		return nil
 	}
 
-	return errors.Join(fmt.Errorf("%w: %s", errMachines, strings.Join(names, ", ")), s.warnFailures(ctx, failed))
+	return errors.Join(&machinesError{names: names, reasons: errors.Join(reasons...)}, s.warnFailures(ctx, failed))
 }
 
 // backUp makes the backup of a machine and reports it to its check.
@@ -284,7 +294,7 @@ func restoreCommand(ctx context.Context, arguments []string, stdout, stderr io.W
 	values.addLibvirt()
 	format := values.flags.String("format", "",
 		"`format` of the images, qcow2 or raw (default qcow2 for a machine and raw for its disks)")
-	name := values.flags.String("name", "", "give the machine this `name`, and a new UUID and MAC addresses")
+	name := values.addText("name", "give the machine this `name`, and a new UUID and MAC addresses")
 	define := values.flags.Bool("define", false, "define the restored machine in libvirt, without starting it")
 	disks := values.addList("disk",
 		"restore only the disk with this `name`, to a new image; repeat it to write several disks to a new directory")

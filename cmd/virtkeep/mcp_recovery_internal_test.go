@@ -41,6 +41,41 @@ func TestRecoveryBoundary(t *testing.T) {
 	}
 }
 
+// TestFailedMountLeavesNothing keeps the directories that already existed.
+func TestFailedMountLeavesNothing(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+
+	err := os.Mkdir(filepath.Join(root, "old"), 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	values := newSettings("mcp", t.Output())
+
+	err = values.parse([]string{configOption, configure(t, "{}"), resticOption, fakeProgram(t, "exit 1")})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, name := range []string{"new", "old"} {
+		var input mountInput
+
+		input.Machine, input.Directory = webName, name
+
+		_, err = values.mountBackup(t.Context(), root, browseName, input)
+		if err == nil {
+			t.Fatal("it mounted a backup that does not exist")
+		}
+	}
+
+	left, err := os.ReadDir(root)
+	if err != nil || len(left) != 1 || left[0].Name() != "old" {
+		t.Errorf("the recovery directory has %v, %v", left, err)
+	}
+}
+
 func TestRecoveryRootOptions(t *testing.T) {
 	t.Parallel()
 

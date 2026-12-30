@@ -14,7 +14,10 @@ import (
 	"github.com/inode64/virtkeep/internal/restic"
 )
 
-const browseArguments = 2
+const (
+	browseArguments = 2
+	sessionLimit    = 8 * time.Hour
+)
 
 func browseCommand(ctx context.Context, arguments []string, stdout, stderr io.Writer) error {
 	return openMount(ctx, browseName, arguments, stdout, stderr, nil)
@@ -27,13 +30,11 @@ func openMount(
 	stdout, stderr io.Writer,
 	ready func(browse.Session) error,
 ) error {
-	const session = 8 * time.Hour
-
 	values := newSettings(name, stderr)
 	values.addSecondary()
 	selection := values.addSelection()
 	raw := values.flags.Bool("raw", false, "show the disks as image files, and not the files inside them")
-	limit := values.flags.Duration("limit", session,
+	limit := values.flags.Duration("limit", sessionLimit,
 		"end after this `time`, because no backup can be deleted from the repository meanwhile")
 	fileSystems := values.addList("mount", "show only this `file system` of the machine, such as /dev/sda1, or "+
 		"/dev/sda1:/boot to choose its place; it can be repeated")
@@ -43,17 +44,22 @@ func openMount(
 		return err
 	}
 
-	if *raw && len(*fileSystems) != 0 {
+	switch {
+	case *raw && len(*fileSystems) != 0:
 		return fmt.Errorf("%w: -mount and -raw cannot be used together", errUsage)
-	}
-
-	if *limit <= 0 {
+	case *limit <= 0:
 		return fmt.Errorf("%w: the limit must be positive", errUsage)
 	}
 
 	before, err := selection.cutoff()
 	if err != nil {
-		return fmt.Errorf("%w: %w", errUsage, err)
+		return err
+	}
+
+	// The process in the background cannot report a usage error as such.
+	_, err = values.needsID(selection)
+	if err != nil {
+		return err
 	}
 
 	if name == mountName && ready == nil {

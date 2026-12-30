@@ -24,3 +24,13 @@ This will be the first published version. Until now virtkeep was built from its 
 - A null retention count or salvage window now stops the command before repository access. Omit the rule or
   set an explicit zero to disable it.
 - `virtkeep mount` now reports why it failed even when the output of Restic is not valid UTF-8.
+- `virtkeep verify` now fails for a backup with a wrong number of files or another identity, as `restore` does.
+- A REST repository address without a host is now rejected before Restic runs, because Restic would show its password.
+- A backup and a restore now warn about the boot files and the TPM secret that only the original host has.
+- `powered_off: start` no longer starts a machine with `nvme` disks, or one that another run is backing up.
+- An empty directory, `-name` or `-read` is now a usage error instead of the current directory or the default.
+- `mounts` and `unmount` still work when another session is stopped, and warn about it.
+- The free space of the working directory is now right on file systems whose block and fragment sizes differ.
+- `restore` to qcow2 now fails at once when `qemu-img` is missing.
+- An assistant now receives the reason of a failed backup, and a failed mount leaves no empty directory.
+- A backup whose machine name is not valid text no longer prevents JSON output. It is listed by its UUID.

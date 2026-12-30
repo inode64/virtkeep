@@ -143,14 +143,26 @@ func relativeMoment(text string, now time.Time) (time.Time, error) {
 	}
 }
 
+// needsID also rejects a name where only the identifier of a snapshot is safe.
+func (s *settings) needsID(choice *selection) (bool, error) {
+	reference := s.flags.Arg(0)
+
+	byID := choice.AllowIncomplete || s.flags.Name() == restoreCommandName && !choice.explicit()
+	if byID && !snapshotID(reference) {
+		return false, fmt.Errorf("%w: %q is not the identifier of a snapshot", errUsage, reference)
+	}
+
+	return byID, nil
+}
+
 // Resolve every reference once, including explicit prefixes. Never pass a moving
 // Restic reference to the separate reads that make up a restoration.
 func (s *settings) recoveryPoint(ctx context.Context, before time.Time, choice *selection) (catalog.Point, error) {
 	reference := s.flags.Arg(0)
 
-	byID := choice.AllowIncomplete || s.flags.Name() == restoreCommandName && !choice.explicit()
-	if byID && !snapshotID(reference) {
-		return catalog.Point{}, fmt.Errorf("%w: %q is not the identifier of a snapshot", errUsage, reference)
+	byID, err := s.needsID(choice)
+	if err != nil {
+		return catalog.Point{}, err
 	}
 
 	points, err := s.points(ctx)

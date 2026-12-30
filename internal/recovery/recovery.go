@@ -24,6 +24,7 @@ import (
 const (
 	privateMode = 0o700
 	passMode    = 0o711
+	converter   = "qemu-img"
 )
 
 var errContent = errors.New("the snapshot does not match its manifest")
@@ -266,6 +267,12 @@ func create(ctx context.Context, repository Repository, request DiskRequest, dis
 		return createRaw(ctx, repository, request.Snapshot, disk, request.Destination)
 	}
 
+	// Without it, the whole disk would be read for nothing.
+	_, err := exec.LookPath(converter)
+	if err != nil {
+		return fmt.Errorf("convert the image: %w", err)
+	}
+
 	destination, err := filepath.Abs(request.Destination)
 	if err != nil {
 		return fmt.Errorf("locate the image: %w", err)
@@ -304,7 +311,7 @@ func createImage(destination string) (*os.File, error) {
 
 func convert(ctx context.Context, source, destination string) error {
 	//nolint:gosec // Both paths are absolute, so they cannot be taken for options or for another protocol.
-	command := exec.CommandContext(ctx, "qemu-img", "convert", "-f", FormatRaw, "-O", FormatQCOW2, source, destination)
+	command := exec.CommandContext(ctx, converter, "convert", "-f", FormatRaw, "-O", FormatQCOW2, source, destination)
 
 	output, err := command.CombinedOutput()
 	if err != nil {

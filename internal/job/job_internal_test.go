@@ -431,19 +431,19 @@ func TestWorkspaceHasOneOwner(t *testing.T) {
 
 	directory, domain, logger := t.TempDir(), testDomain(testDisk), slog.New(slog.DiscardHandler)
 
-	first, err := openWorkspace(directory, domain)
+	first, err := openWorkspace(directory, domain.UUID.String())
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	_, err = openWorkspace(directory, domain)
+	_, err = openWorkspace(directory, domain.UUID.String())
 	if !errors.Is(err, ErrBusy) {
 		t.Errorf("the second owner got %v, want ErrBusy", err)
 	}
 
 	first.close(t.Context(), logger)
 
-	second, err := openWorkspace(directory, domain)
+	second, err := openWorkspace(directory, domain.UUID.String())
 	if err != nil {
 		t.Fatalf("the lock was not released: %v", err)
 	}
@@ -458,7 +458,7 @@ func TestLockIsReleasedWithCopies(t *testing.T) {
 	backup, _ := testBackup(nil, nil)
 	directory, domain := t.TempDir(), testDomain(testDisk)
 
-	first, err := openWorkspace(directory, domain)
+	first, err := openWorkspace(directory, domain.UUID.String())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -470,7 +470,7 @@ func TestLockIsReleasedWithCopies(t *testing.T) {
 
 	first.close(t.Context(), backup.Logger)
 
-	second, err := openWorkspace(directory, domain)
+	second, err := openWorkspace(directory, domain.UUID.String())
 	if err != nil {
 		t.Errorf("the lock is still held: %v", err)
 	} else {

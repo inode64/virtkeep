@@ -104,6 +104,18 @@ func TestPoints(t *testing.T) {
 	}
 }
 
+// TestNameThatIsNotText has a tag of another program. Printed as JSON, it would hide the backups of every machine.
+func TestNameThatIsNotText(t *testing.T) {
+	t.Parallel()
+
+	points, err := catalog.Points(t.Context(), fakeRepository{err: nil, snapshots: []restic.Snapshot{
+		snapshot("s1", "%FF", webID, "", 1, 3),
+	}})
+	if err != nil || len(points) != 1 || points[0].Machine != webID {
+		t.Errorf("points = %+v, %v, want the UUID as the name", points, err)
+	}
+}
+
 // TestCopiedPoint reads an incremental backup from a secondary repository, where restic does not keep its parent.
 func TestCopiedPoint(t *testing.T) {
 	t.Parallel()

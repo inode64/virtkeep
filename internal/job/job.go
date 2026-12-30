@@ -54,6 +54,7 @@ type Hypervisor interface {
 	Inventory
 
 	Reconnect(ctx context.Context) error
+	UUID(ctx context.Context, name string) (string, error)
 	ActiveBackup(ctx context.Context, domain hypervisor.Domain) (string, error)
 	BeginBackup(ctx context.Context, domain hypervisor.Domain, request hypervisor.BackupRequest) error
 	Busy(ctx context.Context, domain hypervisor.Domain) (bool, error)
@@ -141,26 +142,35 @@ func (b *Backup) Run(ctx context.Context, request Request) (Result, error) {
 	labeled := *b
 	labeled.Logger = logger.With("run", request.Run)
 
+	space, err := labeled.lock(ctx, request.Machine)
+	if err != nil {
+		return Result{}, err
+	}
+	defer func() { space.close(ctx, labeled.Logger) }()
+
 	domain, err := labeled.inspect(ctx, request)
 	if err != nil {
 		return Result{}, err
 	}
 
-	space, err := openWorkspace(b.Directory, domain)
-	if errors.Is(err, ErrBusy) {
-		// The other backup turns off the machine, if that has to be done.
-		return Result{}, err
-	}
-
-	var result Result
-
-	if err == nil {
-		defer func() { space.close(ctx, labeled.Logger) }()
-
-		result, err = labeled.advance(ctx, request, domain, space, logger)
-	}
+	result, err := labeled.advance(ctx, request, domain, space, logger)
 
 	return result, errors.Join(err, labeled.stopIdle(ctx, domain))
+}
+
+// lock reserves the machine before inspect can start it: another run may keep it off while it waits for its turn.
+func (b *Backup) lock(ctx context.Context, machine string) (*workspace, error) {
+	err := b.Hypervisor.Reconnect(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("inspect the domain: %w", err)
+	}
+
+	identifier, err := b.Hypervisor.UUID(ctx, machine)
+	if err != nil {
+		return nil, fmt.Errorf("inspect the domain: %w", err)
+	}
+
+	return openWorkspace(b.Directory, identifier)
 }
 
 // advance continues the series of backups of the machine, or starts another one.

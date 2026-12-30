@@ -4,6 +4,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"io"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -191,22 +192,32 @@ func TestHistoryByResult(t *testing.T) {
 	}
 }
 
-func TestInspectUnknownCount(t *testing.T) {
-	t.Parallel()
+const storedID = "12345678"
 
-	const identifier, unknownResult = "12345678", "unknown"
+// storedBackup has a backup of web that was stored with a number of files, and now has two.
+func storedBackup(t *testing.T, stored int, tags string) string {
+	t.Helper()
 
-	program := fakeProgram(t, `case "$*" in
-*snapshots*) echo '[{"id":"12345678","tags":["virtkeep","vm=12345678-1000-4000-8000-0123456789ab",
-"name=web","run=12345678-2000-4000-8000-0123456789ab"],"summary":{"total_files_processed":2}}]' ;;
+	return fakeProgram(t, `case "$*" in
+*snapshots*) echo '[{"id":"`+storedID+`","time":"2026-01-02T00:00:00Z",
+"tags":["vm=12345678-1000-4000-8000-0123456789ab","name=web","run=12345678-2000-4000-8000-0123456789ab",`+tags+`],
+"summary":{"total_files_processed":`+strconv.Itoa(stored)+`}}]' ;;
+*check*|*unlock*) ;;
 *dump*) echo '{"version":2,"domain_uuid":"12345678-1000-4000-8000-0123456789ab",
 "run":"12345678-2000-4000-8000-0123456789ab","disks":[{"name":"vda","size":0,"region_size":1}]}' ;;
 *ls*) echo '{"type":"file","path":"/meta/manifest.json","size":100}
 {"type":"file","path":"/meta/domain.xml","size":12}' ;;
 *) exit 1 ;;
 esac`)
-	file := configure(t, "{}")
-	args := []string{"inspect", configOption, file, resticOption, program, jsonOption, "-allow-incomplete", identifier}
+}
+
+func TestInspectUnknownCount(t *testing.T) {
+	t.Parallel()
+
+	const unknownResult = "unknown"
+
+	file, program := configure(t, "{}"), storedBackup(t, 2, `"virtkeep"`)
+	args := []string{"inspect", configOption, file, resticOption, program, jsonOption, "-allow-incomplete", storedID}
 
 	var output strings.Builder
 

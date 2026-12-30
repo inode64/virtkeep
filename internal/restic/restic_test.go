@@ -376,6 +376,27 @@ func TestLocal(t *testing.T) {
 }
 
 // TestAddressIsNotShown uses addresses that restic would repeat, with the password, because it cannot read them.
+// TestAddressWithoutHost has the mistakes that restic accepts and then shows with the password.
+func TestAddressWithoutHost(t *testing.T) {
+	t.Parallel()
+
+	program, _ := fakeProgram(t, "[]", "")
+
+	for address, valid := range map[string]bool{
+		"rest:user:secret@backup.example.org/":         false,
+		"rest:https//user:secret@backup.example.org/":  false,
+		"rest:http:/user:secret@backup.example.org/":   false,
+		"rest:https://user:secret@backup.example.org/": true,
+		"rest:http+unix:///run/rest.sock:/web/":        true,
+		"/srv/backup":                                  true,
+	} {
+		_, err := restic.New(program, []string{"RESTIC_REPOSITORY=" + address}).Snapshots(t.Context())
+		if (err == nil) != valid || err != nil && strings.Contains(err.Error(), "secret") {
+			t.Errorf("%s: %v, valid = %t", address, err, valid)
+		}
+	}
+}
+
 func TestAddressIsNotShown(t *testing.T) {
 	t.Parallel()
 

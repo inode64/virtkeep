@@ -17,6 +17,7 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/inode64/virtkeep/internal/config"
 	"github.com/inode64/virtkeep/internal/job"
 	"github.com/inode64/virtkeep/internal/notify"
 )
@@ -209,6 +210,46 @@ func TestEmptyRepositoryOptions(t *testing.T) {
 }
 
 // TestPrecedence checks that the options win over the file, and the file over the default values.
+// TestEmptyArguments has shell variables without a value, which would choose something that nobody asked for.
+func TestEmptyArguments(t *testing.T) {
+	t.Parallel()
+
+	file := configure(t, "{}")
+	target := filepath.Join(t.TempDir(), "x")
+
+	for _, arguments := range [][]string{
+		{browseName, webName, ""},
+		{mountName, webName, ""},
+		{restoreCommandName, "-name", "", storedID, target},
+		{config.Verify, "-read", ""},
+	} {
+		line := slices.Concat(arguments[:1], []string{configOption, file, resticOption, missingFile}, arguments[1:])
+
+		code := run(t.Context(), line, io.Discard, t.Output())
+		if code != exitUsage {
+			t.Errorf("%q ended with %d, want %d", arguments, code, exitUsage)
+		}
+	}
+}
+
+// TestIncompleteNeedsID gives the name of a machine where only a snapshot is safe.
+func TestIncompleteNeedsID(t *testing.T) {
+	t.Parallel()
+
+	const problem = `virtkeep: invalid arguments: "web" is not the identifier of a snapshot`
+
+	file := configure(t, "{}")
+
+	for _, command := range []string{browseName, mountName} {
+		testRuns(t, []runCase{{
+			name: command, stdout: "", stderr: problem, code: exitUsage,
+			arguments: []string{
+				command, configOption, file, resticOption, missingFile, "-allow-incomplete", webName, t.TempDir(),
+			},
+		}})
+	}
+}
+
 func TestPrecedence(t *testing.T) {
 	t.Parallel()
 

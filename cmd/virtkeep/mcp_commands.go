@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -118,6 +119,10 @@ func (s *settings) callCLI(ctx context.Context, name string, options []string, a
 
 	err := dispatch(ctx, line, &output, diagnostics)
 	if err != nil {
+		if failed, found := errors.AsType[*machinesError](err); found {
+			err = errors.Join(err, failed.reasons)
+		}
+
 		if output.Len() != 0 {
 			return nil, fmt.Errorf("%w\n%s", err, output.String())
 		}

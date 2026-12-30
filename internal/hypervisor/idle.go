@@ -26,12 +26,13 @@ var (
 )
 
 type hostDevicesXML struct {
-	XMLName    xml.Name       `xml:"domain"`
-	Devices    []struct{}     `xml:"devices>hostdev"`
-	Interfaces []interfaceXML `xml:"devices>interface"`
+	XMLName    xml.Name   `xml:"domain"`
+	Devices    []struct{} `xml:"devices>hostdev"`
+	Disks      []typedXML `xml:"devices>disk"`
+	Interfaces []typedXML `xml:"devices>interface"`
 }
 
-type interfaceXML struct {
+type typedXML struct {
 	Type string `xml:"type,attr"`
 }
 
@@ -68,8 +69,9 @@ func rejectHostDevices(description string) error {
 		return err
 	}
 
-	physical := func(network interfaceXML) bool { return network.Type == "hostdev" }
-	if len(devices.Devices) != 0 || slices.ContainsFunc(devices.Interfaces, physical) {
+	// Libvirt detaches both from the host: the disk is a PCI device, and not a file.
+	if len(devices.Devices) != 0 || slices.Contains(devices.Interfaces, typedXML{Type: "hostdev"}) ||
+		slices.Contains(devices.Disks, typedXML{Type: "nvme"}) {
 		return fmt.Errorf("%w: %w", ErrNotStartable, errHostDevices)
 	}
 

@@ -117,6 +117,27 @@ func TestRelocate(t *testing.T) {
 	}
 }
 
+// TestHostParts keeps what only the original host has, because the machine does not start without it.
+func TestHostParts(t *testing.T) {
+	t.Parallel()
+
+	const parts = `<kernel>/boot/k</kernel><initrd>/boot/i</initrd><dtb>/boot/d</dtb>`
+
+	definition := strings.NewReplacer("<nvram", parts+"<nvram", "<source type='dir' path='/old/tpm'/>",
+		"<source type='dir' path='/old/tpm'/><encryption secret='x'/>").Replace(original)
+
+	text, missing, err := newLayout("").relocate(definition)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, part := range []string{"/boot/k", "/boot/i", "/boot/d", "secret"} {
+		if !strings.Contains(text, part) || !strings.Contains(strings.Join(missing, "\n"), part) {
+			t.Errorf("%s is not in %q or not in the definition:\n%s", part, missing, text)
+		}
+	}
+}
+
 // TestRelocateRaw checks that a disk that is not qcow2 any more loses the options that libvirt only accepts for it.
 func TestRelocateRaw(t *testing.T) {
 	t.Parallel()

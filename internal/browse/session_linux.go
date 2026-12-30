@@ -25,6 +25,9 @@ const (
 )
 
 var (
+	// ErrNoAnswer reports a session that is stopped or stuck. The answers of the others are still valid.
+	ErrNoAnswer = errors.New("a session does not answer")
+
 	errNotMounted = errors.New("no active virtkeep session on this directory")
 	errNotClosed  = errors.New("the session did not confirm the unmount")
 )
@@ -173,7 +176,8 @@ func discard(client io.Closer) {
 	}
 }
 
-// Sessions lists this user's active mounts, even if the repository has become inaccessible.
+// Sessions lists this user's active mounts, even if the repository has become inaccessible. With ErrNoAnswer, the list
+// has the ones that did answer.
 func Sessions(ctx context.Context) ([]Session, error) {
 	return visitSessions(ctx, "")
 }
@@ -201,23 +205,27 @@ func visitSessions(ctx context.Context, target string) ([]Session, error) {
 		return nil, err
 	}
 
-	parent := os.TempDir()
-
-	entries, err := os.ReadDir(parent)
+	directories, err := workDirectories()
 	if err != nil {
-		return nil, fmt.Errorf("find session sockets: %w", err)
+		return nil, err
 	}
 
-	var result []Session
+	var (
+		result []Session
+		silent error
+	)
 
-	for _, entry := range entries {
-		if !strings.HasPrefix(entry.Name(), workPrefix) || !entry.IsDir() {
+	for _, directory := range directories {
+		session, err := query(ctx, directory, name, target)
+		// Other sessions can be starting, stopping or left behind by a crash.
+		if stale(err) {
 			continue
 		}
 
-		session, err := query(ctx, filepath.Join(parent, entry.Name()), name, target)
-		// Other sessions can be starting, stopping or left behind by a crash.
-		if stale(err) {
+		// A stopped process keeps its socket. It must not hide the other sessions.
+		if errors.Is(err, os.ErrDeadlineExceeded) && !errors.Is(err, errNotClosed) {
+			silent = errors.Join(silent, fmt.Errorf("%w: %s", ErrNoAnswer, directory))
+
 			continue
 		}
 
@@ -237,12 +245,32 @@ func visitSessions(ctx context.Context, target string) ([]Session, error) {
 	}
 
 	if target != "" {
-		return nil, fmt.Errorf("%w: %s", errNotMounted, target)
+		return nil, errors.Join(fmt.Errorf("%w: %s", errNotMounted, target), silent)
 	}
 
 	slices.SortFunc(result, func(left, right Session) int { return cmp.Compare(left.Directory, right.Directory) })
 
-	return result, nil
+	return result, silent
+}
+
+// workDirectories also returns the ones that belong to other users, because names prove nothing.
+func workDirectories() ([]string, error) {
+	parent := os.TempDir()
+
+	entries, err := os.ReadDir(parent)
+	if err != nil {
+		return nil, fmt.Errorf("find session sockets: %w", err)
+	}
+
+	var directories []string
+
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), workPrefix) && entry.IsDir() {
+			directories = append(directories, filepath.Join(parent, entry.Name()))
+		}
+	}
+
+	return directories, nil
 }
 
 func stale(err error) bool {

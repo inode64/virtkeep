@@ -34,6 +34,9 @@ type domainXML struct {
 	ID       string          `xml:"id,attr"`
 	NVRAM    nvramXML        `xml:"os>nvram"`
 	VarStore varStoreXML     `xml:"os>varstore"`
+	Kernel   string          `xml:"os>kernel"`
+	Initrd   string          `xml:"os>initrd"`
+	DTB      string          `xml:"os>dtb"`
 	Disks    []domainDiskXML `xml:"devices>disk"`
 	TPM      []tpmXML        `xml:"devices>tpm>backend"`
 	Labels   []labelXML      `xml:"seclabel"`
@@ -65,8 +68,9 @@ type varStoreXML struct {
 }
 
 type tpmXML struct {
-	Type   string    `xml:"type,attr"`
-	Source sourceXML `xml:"source"`
+	Encryption *struct{} `xml:"encryption"`
+	Type       string    `xml:"type,attr"`
+	Source     sourceXML `xml:"source"`
 }
 
 type sourceXML struct {
@@ -283,6 +287,18 @@ func (d *Domain) omitStorage(definition domainXML) {
 
 	for _, path := range definition.Memory {
 		d.Omitted = append(d.Omitted, "the memory stored in "+path+", because it is not a disk")
+	}
+
+	for _, path := range []string{definition.Kernel, definition.Initrd, definition.DTB} {
+		if path != "" {
+			d.Omitted = append(d.Omitted, "the boot file "+path+", because it is not a disk")
+		}
+	}
+
+	for _, tpm := range definition.TPM {
+		if tpm.Encryption != nil {
+			d.Omitted = append(d.Omitted, "the secret that encrypts the TPM, because only libvirt has it")
+		}
 	}
 
 	if len(definition.Pstore) != 0 {

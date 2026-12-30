@@ -171,11 +171,27 @@ func TestParseOtherStorage(t *testing.T) {
 		"<memory model='nvdimm'><source><path>/x</path></source></memory>":              "/x",
 		"<filesystem type='mount'><source dir='/srv/x'/><target dir='x'/></filesystem>": "/srv/x",
 		"<pstore backend='acpi-erst'><path>/x</path></pstore>":                          "failure log",
+		"<tpm><backend type='emulator'><encryption secret='x'/></backend></tpm>":        "secret",
 	} {
 		domain, err := parseDomain("", devices, "")
 		if err != nil || (len(domain.Omitted) == 1) != (want != "") ||
 			!strings.Contains(strings.Join(domain.Omitted, ""), want) {
 			t.Errorf("%s: omitted %q, %v, want %q", devices, domain.Omitted, err, want)
+		}
+	}
+}
+
+func TestParseBootFiles(t *testing.T) {
+	t.Parallel()
+
+	domain, err := parseDomain("<kernel>/b/k</kernel><initrd>/b/i</initrd><dtb>/b/d</dtb><cmdline>x</cmdline>", "", "")
+	if err != nil || len(domain.Omitted) != 3 {
+		t.Fatalf("omitted %q, %v, want the three files", domain.Omitted, err)
+	}
+
+	for index, path := range []string{"/b/k", "/b/i", "/b/d"} {
+		if !strings.Contains(domain.Omitted[index], path) {
+			t.Errorf("omitted %q, want %s", domain.Omitted[index], path)
 		}
 	}
 }
@@ -488,6 +504,8 @@ func TestRejectHostDevices(t *testing.T) {
 		"<hostdev mode='subsystem'/>":          ErrNotStartable,
 		"<interface type='hostdev'/>":          ErrNotStartable,
 		"<interface type='bridge'/><hostdev/>": ErrNotStartable,
+		"<disk type='file'/>":                  nil,
+		"<disk type='nvme'/>":                  ErrNotStartable,
 	}
 
 	for devices, want := range cases {

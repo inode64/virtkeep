@@ -58,6 +58,7 @@ func (l *layout) relocate(definition string) (string, []string, error) {
 
 	missing = append(missing, removeStorage(root.SelectElement("devices"))...)
 	missing = append(missing, l.moveState(root)...)
+	missing = append(missing, hostParts(root)...)
 
 	// It tells the system of the machine that it went back in time, so it must be new.
 	if generation := root.SelectElement("genid"); generation != nil {
@@ -215,6 +216,23 @@ func (l *layout) moveState(root *etree.Element) []string {
 		source.CreateAttr("path", location)
 	} else {
 		l.implicitTPM = l.tpm
+	}
+
+	return missing
+}
+
+// hostParts returns what the definition still takes from the original host, because nothing in the backup replaces it.
+func hostParts(root *etree.Element) []string {
+	var missing []string
+
+	for _, name := range []string{"kernel", "initrd", "dtb"} {
+		if file := root.FindElement("os/" + name); file != nil {
+			missing = append(missing, "the boot file "+file.Text()+", which the definition still uses")
+		}
+	}
+
+	if root.FindElement("devices/tpm/backend[@type='emulator']/encryption") != nil {
+		missing = append(missing, "the libvirt secret that encrypts the TPM, which the definition still uses")
 	}
 
 	return missing

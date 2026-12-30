@@ -29,8 +29,9 @@ type workspace struct {
 	path string
 }
 
-func openWorkspace(base string, domain hypervisor.Domain) (*workspace, error) {
-	space := &workspace{path: filepath.Join(base, domain.UUID.String()), lock: nil}
+// openWorkspace does not create the directories for QEMU, because clean does it before each attempt.
+func openWorkspace(base, identifier string) (*workspace, error) {
+	space := &workspace{path: filepath.Join(base, identifier), lock: nil}
 
 	err := workdir.Create(base)
 	if err != nil {
@@ -54,11 +55,6 @@ func openWorkspace(base string, domain hypervisor.Domain) (*workspace, error) {
 
 	if err != nil {
 		return nil, errors.Join(err, space.lock.Close())
-	}
-
-	err = space.prepare(domain.Owner)
-	if err != nil {
-		return nil, errors.Join(err, workdir.Unlock(space.lock))
 	}
 
 	return space, nil

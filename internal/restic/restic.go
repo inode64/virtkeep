@@ -467,8 +467,9 @@ func (r *Repository) checkAddress() error {
 		return nil
 	}
 
-	_, err := url.Parse(address)
-	if err != nil {
+	parsed, err := url.Parse(address)
+	// Without a host, restic takes the user and the password for a part of the path. Only a local socket has none.
+	if err != nil || parsed.Host == "" && parsed.Scheme != "http+unix" {
 		return errAddress
 	}
 

@@ -69,11 +69,12 @@ func Free(path string) (uint64, error) {
 		return 0, fmt.Errorf("check the free space of %s: %w", path, err)
 	}
 
-	if stat.Bsize <= 0 {
+	// Bsize is only the preferred size of a transfer, and some file systems report another one.
+	if stat.Frsize <= 0 {
 		return 0, fmt.Errorf("check the free space of %s: %w", path, errBlockSize)
 	}
 
-	return stat.Bavail * uint64(stat.Bsize), nil
+	return stat.Bavail * uint64(stat.Frsize), nil
 }
 
 // Lock locks an open file or directory until Unlock, or fails at once with ErrLocked.

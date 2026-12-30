@@ -49,6 +49,8 @@ los discos de una copia son del mismo instante y sirven juntos.
   fichero) se quita de la definición y se avisa.
 - Los directorios que el anfitrión comparte con la VM no están en el backup, pero siguen en la definición: una copia
   arrancada en el mismo equipo usa los mismos que la original.
+- El núcleo, el `initrd` y el `dtb` de un arranque directo y el secreto de libvirt que cifra el TPM también siguen en la
+  definición, y se avisa: en otro equipo hay que llevarlos aparte para que la VM arranque.
 - Con `-format raw` se quitan también las opciones que libvirt solo admite en qcow2.
 - `-name NOMBRE` da a la VM otro nombre, UUID, direcciones MAC y CID de vsock, para probar la copia junto a la original.
   El `genid` cambia siempre, porque el invitado vuelve a un instante anterior.
@@ -84,7 +86,8 @@ repositorio ──► restic mount ──► <disco>.raw ──► sistema de fi
 Al cerrar el terminal o perder la conexión también se desmonta todo, salvo que se use `nohup`: entonces la sesión sigue.
 
 Con `mount`, otra instancia del mismo binario se separa del terminal y confirma que la copia está disponible.
-`mounts` y `unmount` consultan la sesión por un socket temporal. Ver el [ADR 13](docs/adr/0013-montajes.md).
+`mounts` y `unmount` consultan la sesión por un socket temporal. Si una está detenida, por ejemplo con Ctrl+Z, avisan de
+ella y atienden a las demás. Ver el [ADR 13](docs/adr/0013-montajes.md).
 
 Los procesos auxiliares no reciben el Ctrl+C del terminal; si lo recibieran, morirían antes de que se desmontase lo que
 sirven.
