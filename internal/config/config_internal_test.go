@@ -219,15 +219,17 @@ func TestDecodeRejects(t *testing.T) {
 func TestEmptyPaths(t *testing.T) {
 	t.Parallel()
 
-	for _, data := range []string{
-		"backup: {directory: ''}", "libvirt: {tpm_directory: ''}", "libvirt: {socket: ''}", "restic: {repository: 'local:'}",
-	} {
-		got := defaults()
+	got, want := defaults(), defaults()
 
-		err := got.decode([]byte(data))
-		if !errors.Is(err, errInvalid) {
-			t.Errorf("%s: error = %v, want errInvalid", data, err)
-		}
+	err := got.decode([]byte("libvirt: {socket: '', tpm_directory: ''}\nbackup: {directory: ''}"))
+	if err != nil || got.Libvirt != want.Libvirt || got.Backup.Directory != want.Backup.Directory {
+		t.Errorf("libvirt = %+v, directory = %q, %v", got.Libvirt, got.Backup.Directory, err)
+	}
+
+	// This one has no default.
+	err = got.decode([]byte("restic: {repository: 'local:'}"))
+	if !errors.Is(err, errInvalid) {
+		t.Errorf("repository without a path: error = %v, want errInvalid", err)
 	}
 }
 

@@ -242,10 +242,17 @@ func read(file *os.File) ([]byte, error) {
 }
 
 func (c *Config) decode(data []byte) error {
+	libvirt, directory := c.Libvirt, c.Backup.Directory
+
 	err := yaml.Load(data, c, yaml.WithKnownFields())
 	if err != nil {
 		return fmt.Errorf("%w: %w", errInvalid, err)
 	}
+
+	// An empty path keeps the default, as a key without a value does.
+	c.Libvirt.Socket = cmp.Or(c.Libvirt.Socket, libvirt.Socket)
+	c.Libvirt.TPMDirectory = cmp.Or(c.Libvirt.TPMDirectory, libvirt.TPMDirectory)
+	c.Backup.Directory = cmp.Or(c.Backup.Directory, directory)
 
 	err = requireValues(data)
 	if err != nil {

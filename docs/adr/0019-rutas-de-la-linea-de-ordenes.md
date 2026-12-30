@@ -14,8 +14,8 @@ el socket de libvirt o el directorio del TPM.
 
 Aplicar la misma validación de rutas a la primera lectura de las opciones y al fichero.
 Las rutas relativas en `-socket`, `-tpm-directory` y `-directory` son errores de uso.
-Una ruta vacía también lo es, en las opciones y en el fichero: al añadirle el UUID de la VM
-queda una ruta relativa al directorio actual.
+Una ruta vacía también lo es: al añadirle el UUID de la VM queda una ruta relativa al directorio
+actual. En el fichero, una ruta vacía conserva la predeterminada, igual que una clave sin valor.
 
 ## Consecuencias
 
