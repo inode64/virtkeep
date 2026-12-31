@@ -229,6 +229,8 @@ func TestConsolidateWithoutReader(t *testing.T) {
 func TestSelection(t *testing.T) {
 	t.Parallel()
 
+	const missingName = "missing"
+
 	testMaintenance(t, map[string]maintenanceCase{
 		"a machine that keeps everything": {
 			configuration: keepOne + "\nmachines: [{name: web, retention: {last: 0}}]", arguments: nil, code: 0,
@@ -237,6 +239,19 @@ func TestSelection(t *testing.T) {
 		"retention under an earlier name": {
 			configuration: "machines: [{name: site, retention: {last: 1}}]", arguments: nil, code: 0,
 			calls: "unlock\n" + list + "forget s3 s1\n" + prune, output: "domain=site",
+		},
+		"configured name, latest name and UUID select one history": {
+			configuration: "machines: [{name: site, retention: {last: 1}}]",
+			arguments:     []string{webName, "site", "u1", webName}, code: 0,
+			calls: "unlock\n" + list + "forget s3 s1\n" + prune, output: "domain=site",
+		},
+		"missing names keep argument order and repetitions": {
+			configuration: keepOne, arguments: []string{"z", webName, "a", "z"}, code: exitFailure,
+			calls: "unlock\n" + list, output: `no backups of these machines: ["z" "a" "z"]`,
+		},
+		"ambiguous name takes precedence over a missing one": {
+			configuration: keepOne, arguments: []string{missingName, "mail", "u3"}, code: exitFailure,
+			calls: "unlock\n" + list, output: "u3 and u4 are called mail",
 		},
 		"two configured names for one machine": {
 			configuration: keepOne + "\nmachines: [{name: site}, {name: web}]", arguments: nil, code: exitFailure,
@@ -251,7 +266,7 @@ func TestSelection(t *testing.T) {
 			calls: "unlock\n" + list, output: `no backups of these machines made by this host: [\"db\"]`,
 		},
 		"unknown machine": {
-			configuration: keepOne, arguments: []string{webName, "missing"}, code: exitFailure,
+			configuration: keepOne, arguments: []string{webName, missingName}, code: exitFailure,
 			calls: "unlock\n" + list, output: `no backups of these machines: [\"missing\"]`,
 		},
 	})

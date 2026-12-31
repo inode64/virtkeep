@@ -244,11 +244,6 @@ func (s *settings) selected(ctx context.Context, repository catalog.Repository) 
 		return nil, fmt.Errorf("%w made by this host: %q", errNoBackups, s.absent(nil))
 	}
 
-	err = requireNames(groups, s.flags.Args())
-	if err != nil {
-		return nil, err
-	}
-
 	return groups, nil
 }
 
@@ -259,6 +254,11 @@ func selectMachines(
 	names, err := localNames(expected)
 	if err != nil {
 		return nil, err
+	}
+
+	matches := make(map[string][]string, len(arguments))
+	for _, name := range arguments {
+		matches[name] = nil
 	}
 
 	var groups []machineBackups
@@ -273,7 +273,7 @@ func selectMachines(
 
 		group := machineBackups{name: cmp.Or(local, last.Machine), local: local, points: history}
 		if len(arguments) != 0 {
-			if !slices.ContainsFunc(arguments, group.matches) {
+			if !group.recordMatches(matches) {
 				continue
 			}
 		} else if len(expected) != 0 && local == "" {
@@ -281,6 +281,11 @@ func selectMachines(
 		}
 
 		groups = append(groups, group)
+	}
+
+	err = requireNames(matches, arguments)
+	if err != nil {
+		return nil, err
 	}
 
 	return groups, nil
@@ -307,18 +312,11 @@ func localNames(expected []catalog.Expected) (map[string]string, error) {
 
 // requireNames demands one machine for each name. Several hosts can use the same repository and have different
 // machines with the same name.
-func requireNames(groups []machineBackups, names []string) error {
+func requireNames(matches map[string][]string, names []string) error {
 	var absent []string
 
 	for _, name := range names {
-		var found []string
-
-		for _, group := range groups {
-			if group.matches(name) {
-				found = append(found, group.latest().UUID)
-			}
-		}
-
+		found := matches[name]
 		switch len(found) {
 		case 0:
 			absent = append(absent, name)
@@ -344,8 +342,25 @@ type machineBackups struct {
 
 func (m machineBackups) latest() catalog.Point { return m.points[len(m.points)-1] }
 
-func (m machineBackups) matches(name string) bool {
-	return name == m.name || m.latest().Matches(name)
+func (m machineBackups) recordMatches(matches map[string][]string) bool {
+	last := m.latest()
+	matched := false
+
+	for _, name := range [...]string{m.name, last.Machine, last.UUID} {
+		found, requested := matches[name]
+		if !requested {
+			continue
+		}
+
+		// The configured name, the recorded name and the UUID can coincide within one history.
+		if len(found) == 0 || found[len(found)-1] != last.UUID {
+			matches[name] = append(found, last.UUID)
+		}
+
+		matched = true
+	}
+
+	return matched
 }
 
 func writePoints(output io.Writer, points []catalog.Point) error {
