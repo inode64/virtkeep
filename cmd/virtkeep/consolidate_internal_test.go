@@ -55,10 +55,11 @@ func maintenance(t *testing.T, command, configuration string, arguments ...strin
 }
 
 const (
-	list    = "snapshots --json --tag virtkeep\n"
-	locks   = "list locks --no-lock\n"
-	prune   = locks + "prune\n"
-	keepOne = "retention: {last: 1}"
+	list        = "snapshots --json --tag virtkeep\n"
+	locks       = "list locks --no-lock\n"
+	prune       = locks + "prune\n"
+	keepOne     = "retention: {last: 1}"
+	missingName = "missing"
 )
 
 type maintenanceCase struct {
@@ -229,8 +230,6 @@ func TestConsolidateWithoutReader(t *testing.T) {
 func TestSelection(t *testing.T) {
 	t.Parallel()
 
-	const missingName = "missing"
-
 	testMaintenance(t, map[string]maintenanceCase{
 		"a machine that keeps everything": {
 			configuration: keepOne + "\nmachines: [{name: web, retention: {last: 0}}]", arguments: nil, code: 0,
@@ -278,7 +277,7 @@ func TestRepositoryInUse(t *testing.T) {
 
 	file := configure(t, "libvirt: {socket: /nonexistent}\n"+keepOne)
 
-	for _, command := range []string{config.Consolidate, config.Verify} {
+	for _, command := range []string{config.Consolidate, config.Prune, config.Verify} {
 		for script, warned := range map[string]bool{"echo 1a; echo 2b": true, ":": false, "exit 1": false} {
 			program := fakeProgram(t, `case "$*" in *snapshots*) echo '[]' ;; *"list locks"*) `+script+" ;; esac\n")
 
@@ -290,4 +289,59 @@ func TestRepositoryInUse(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestPrune(t *testing.T) {
+	t.Parallel()
+
+	t.Run("primary", func(t *testing.T) {
+		t.Parallel()
+
+		code, calls, output := maintenance(t, config.Prune, "")
+		if code != 0 || calls != "unlock\n"+prune || !strings.Contains(output, "freeing the space") {
+			t.Errorf("code = %d, calls:\n%s\noutput:\n%s", code, calls, output)
+		}
+	})
+
+	t.Run("secondary", func(t *testing.T) {
+		t.Parallel()
+
+		code, calls, output := maintenance(
+			t,
+			config.Prune,
+			"secondaries: {usb: {repository: /copy}}",
+			secondaryOption,
+			usbSecondary,
+		)
+		if code != 0 || calls != "unlock\n"+prune || !strings.Contains(output, "freeing the space") {
+			t.Errorf("code = %d, calls:\n%s\noutput:\n%s", code, calls, output)
+		}
+	})
+
+	t.Run("rejects positional arguments", func(t *testing.T) {
+		t.Parallel()
+
+		var stderr bytes.Buffer
+
+		code := run(t.Context(), []string{config.Prune, configOption, configure(t, "{}"), webName}, io.Discard, &stderr)
+		if code != exitUsage || !strings.Contains(stderr.String(), "needs 0 arguments") {
+			t.Errorf("code = %d, stderr = %q", code, stderr.String())
+		}
+	})
+
+	t.Run("rejects unknown secondary", func(t *testing.T) {
+		t.Parallel()
+
+		var stderr bytes.Buffer
+
+		code := run(
+			t.Context(),
+			[]string{config.Prune, configOption, configure(t, "{}"), secondaryOption, missingName},
+			io.Discard,
+			&stderr,
+		)
+		if code != exitUsage || !strings.Contains(stderr.String(), "no secondary") {
+			t.Errorf("code = %d, stderr = %q", code, stderr.String())
+		}
+	})
 }

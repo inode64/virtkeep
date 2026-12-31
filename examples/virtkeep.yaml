@@ -152,7 +152,7 @@ retention:
   # yearly: 2
 
 # Ping addresses of the checks of Healthchecks for the commands that are not about a single machine: consolidate,
-# verify and replicate, such as
+# prune, verify and replicate, such as
 # consolidate: https://healthchecks.example.org/ping/00000000-0000-0000-0000-000000000000
 healthchecks: {}
 

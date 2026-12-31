@@ -578,13 +578,14 @@ func (c *Config) validateRetention() error {
 // The names of the commands that can have a check.
 const (
 	Consolidate = "consolidate"
+	Prune       = "prune"
 	Verify      = "verify"
 	Replicate   = "replicate"
 )
 
 func validateChecks(checks map[string]string) error {
 	for command, address := range checks {
-		if !slices.Contains([]string{Consolidate, Verify, Replicate}, command) {
+		if !slices.Contains([]string{Consolidate, Prune, Verify, Replicate}, command) {
 			return fmt.Errorf("%w: healthchecks has an unknown command, %s", errInvalid, command)
 		}
 

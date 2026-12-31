@@ -325,6 +325,7 @@ virtkeep inspect 1a2b3c4d  # consistency obtained, disks and omissions of a back
 virtkeep status         # check the age of each machine's last complete backup
 virtkeep status -json -max-age 26h  # set the default age limit for this check
 virtkeep consolidate    # delete the backups that the retention does not keep; accepts -dry-run
+virtkeep prune          # free unused space in the repository (also accepts -secondary)
 virtkeep replicate      # copy to the secondary repositories what they lack
 virtkeep replicate -secondary usb  # copy only to that secondary repository
 virtkeep replicate -parallel 2     # copy to up to two secondary repositories at once
@@ -559,8 +560,8 @@ choose one by UUID. Browsing needs the `vm` and `run` tags of the snapshot.
 ### Notifications
 
 - Each machine can have a `healthchecks` address that receives the start, result and end of the backup log.
-  The top-level `healthchecks` section holds separate addresses for `consolidate`, `verify` and `replicate`.
-- The channels in `notifiers` receive failures of backups and of those three maintenance tasks by email, Slack,
+  The top-level `healthchecks` section holds separate addresses for `consolidate`, `prune`, `verify` and `replicate`.
+- The channels in `notifiers` receive failures of backups and of those maintenance tasks by email, Slack,
   Telegram or webhook. Run `virtkeep status -notify` to report machines with late or missing backups, or a failure
   to check their age. Each run that finds a problem sends a new alert.
 
@@ -616,6 +617,7 @@ connection to libvirt under the control of the administrator.
 | `replicate` | `replicate` to configured secondary repositories, with optional `secondary` and `parallel` |
 | `verify` | `verify` (`machines`, `secondary`, `all_secondaries`, `parallel`, `snapshot`, `all`, `read`, `restore`) |
 | `consolidate` | `consolidate`, with `prune` on by default |
+| `prune` | `prune` to reclaim space after deferred deletions, with optional `secondary` |
 | `mount` | `mount` in the background, answers when the mount is ready |
 | `browse` | `browse` until the request is cancelled, it is unmounted or the limit is reached |
 | `unmount` | `unmount` to close a session by its directory |

@@ -255,9 +255,9 @@ restic init --repo /mnt/usb/virtkeep --password-file /etc/virtkeep/usb-password 
 ```
 
 En ese caso, activa también `password_file` en `secondaries.usb` antes de ejecutar `virtkeep replicate`.
-`snapshots`, `inspect`, `status`, `browse`, `mount`, `restore`, `verify` y `consolidate` admiten `-secondary NOMBRE`
-para trabajar con un secundario. Para elegir el principal, omite la opción. Un nombre vacío es un error.
-La retención no se aplica allí hasta que se ejecuta `virtkeep consolidate -secondary NOMBRE`.
+`snapshots`, `inspect`, `status`, `browse`, `mount`, `restore`, `verify`, `consolidate` y `prune` admiten
+`-secondary NOMBRE` para trabajar con un secundario. Para elegir el principal, omite la opción. Un nombre vacío
+es un error. La retención no se aplica allí hasta que se ejecuta `virtkeep consolidate -secondary NOMBRE`.
 
 Límites de `restic copy`:
 
@@ -279,7 +279,7 @@ Cada snapshot ya es un FULL sintético. `virtkeep consolidate` borra puntos del 
 3. Borrar por identificador los incompletos y los que sobran, hasta mil en cada `restic forget`: el sistema limita los
    argumentos de un programa.
 4. Liberar el espacio con `restic prune`. Bloquea el repositorio y es lo más costoso: con `-prune=false` se deja para
-   otro momento.
+   otro momento y se ejecuta después por separado con `virtkeep prune` (con `-secondary` opcional).
 
 Reglas:
 

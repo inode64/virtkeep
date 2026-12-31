@@ -506,3 +506,14 @@ secondaries:
 		t.Error("it found a repository that is not configured")
 	}
 }
+
+func TestHealthchecksPrune(t *testing.T) {
+	t.Parallel()
+
+	got := defaults()
+
+	err := got.decode([]byte("healthchecks: {prune: 'https://hc.example.org/ping/0000'}\n"))
+	if err != nil {
+		t.Fatalf("prune healthcheck rejected: %v", err)
+	}
+}

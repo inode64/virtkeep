@@ -134,6 +134,20 @@ func (s *settings) addActions(server *mcp.Server) {
 		},
 	)
 
+	s.addMaintenanceActions(server)
+}
+
+func (s *settings) addMaintenanceActions(server *mcp.Server) {
+	addAction(
+		server,
+		config.Prune,
+		"Free unused space in the primary repository or a named secondary repository.",
+		true,
+		func(ctx context.Context, input repositoryInput) (any, error) {
+			return s.callCLI(ctx, config.Prune, input.options())
+		},
+	)
+
 	addAction(server, toolNotifyStatus, "Check backup age and notify configured channels about late backups.", false,
 		func(ctx context.Context, input statusInput) (any, error) {
 			options := append(input.options(), "-notify")

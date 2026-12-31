@@ -45,7 +45,7 @@ secondaries:
 		t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}
 
-	for _, arg := range []string{"", "missing"} {
+	for _, arg := range []string{"", missingName} {
 		code = run(
 			t.Context(),
 			[]string{config.Replicate, configOption, file, resticOption, program, "-secondary=" + arg},

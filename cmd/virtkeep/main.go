@@ -36,6 +36,7 @@ const (
 Commands:
   backup [MACHINE...]              make a full or an incremental backup of each machine
   consolidate [MACHINE...]         delete the backups that the retention does not keep, and free their space
+  prune                            free unused space in the repository after deferred deletions
   verify [MACHINE...]              check the repository and selected backups (the last of each machine by default)
   replicate [MACHINE...]           copy to the secondary repositories the backups that they do not have
   browse MACHINE DIRECTORY         show the files of the last backup of a machine, or of another one, until Ctrl+C
@@ -133,6 +134,7 @@ func dispatch(ctx context.Context, arguments []string, stdout, stderr io.Writer)
 		snapshotsName:      snapshotsCommand,
 		statusName:         statusCommand,
 		config.Consolidate: consolidateCommand,
+		config.Prune:       pruneCommand,
 		config.Replicate:   replicateCommand,
 		config.Verify:      verifyCommand,
 	}[name]

@@ -85,3 +85,5 @@ This will be the first published version. Until now virtkeep was built from its 
   configured secondary repository.
 - Added `-parallel` to `virtkeep replicate` and `virtkeep verify` (and `-all-secondaries` to `verify`, plus
   matching MCP options) to process multiple secondary repositories concurrently with deterministic output.
+- Added standalone `virtkeep prune` command (with `-secondary`, `healthchecks.prune` and MCP `prune` action)
+  to reclaim repository space separately after `consolidate -prune=false`.

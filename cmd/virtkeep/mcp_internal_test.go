@@ -244,7 +244,7 @@ esac`)
 		}
 	}
 
-	for _, name := range []string{"", "missing"} {
+	for _, name := range []string{"", missingName} {
 		text, failed = ask(t, session, toolInspect, map[string]string{secondaryKey: name, "snapshot": "12345678"})
 		if !failed || !strings.Contains(text, "no secondary") {
 			t.Errorf("inspect on %q = %s", name, text)
@@ -405,6 +405,7 @@ func checkActionHints(t *testing.T, session *mcp.ClientSession) {
 			config.Consolidate,
 			mountName,
 			toolNotifyStatus,
+			config.Prune,
 			config.Replicate,
 			restoreCommandName,
 			toolTestNotifications,
@@ -477,5 +478,10 @@ esac`
 	text, failed = ask(t, session, "verify", map[string]any{"snapshot": "12345678", "all": true})
 	if !failed || !strings.Contains(text, "cannot be combined") {
 		t.Errorf("verification: %s", text)
+	}
+
+	text, failed = ask(t, session, config.Prune, map[string]any{secondaryKey: nil})
+	if !failed || !strings.Contains(text, secondaryKey) {
+		t.Errorf("prune with null secondary: %s", text)
 	}
 }

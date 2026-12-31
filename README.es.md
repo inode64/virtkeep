@@ -329,6 +329,7 @@ virtkeep inspect 1a2b3c4d  # consistencia obtenida, discos y omisiones de una co
 virtkeep status         # comprueba la antigüedad de la última copia completa de cada VM
 virtkeep status -json -max-age 26h  # fija el límite general para esta consulta
 virtkeep consolidate    # borra las copias que la retención no conserva; admite -dry-run
+virtkeep prune          # libera espacio sin usar en el repositorio (admite -secondary)
 virtkeep replicate      # copia a los repositorios secundarios lo que les falte
 virtkeep replicate -secondary usb  # copia solo a ese repositorio secundario
 virtkeep replicate -parallel 2     # copia a varios repositorios secundarios a la vez
@@ -565,9 +566,9 @@ varios UUID, elige uno por UUID. La navegación requiere las etiquetas `vm` y `r
 ### Avisos
 
 - Cada VM puede tener una dirección en `healthchecks` que recibe el inicio, el resultado y el final del log de la
-  copia. La sección `healthchecks` de la raíz admite direcciones independientes para `consolidate`, `verify` y
+  copia. La sección `healthchecks` de la raíz admite direcciones independientes para `consolidate`, `prune`, `verify` y
   `replicate`.
-- Los canales de `notifiers` reciben los fallos de las copias y de esas tres tareas de mantenimiento por correo,
+- Los canales de `notifiers` reciben los fallos de las copias y de esas tareas de mantenimiento por correo,
   Slack, Telegram o webhook. Ejecuta `virtkeep status -notify` para avisar si hay VM sin copias o con copias atrasadas,
   o si falla la consulta de antigüedad. Cada ejecución que encuentra un problema vuelve a avisar.
 
@@ -626,6 +627,7 @@ el programa de Restic y la conexión a libvirt bajo control del administrador.
 | `replicate` | `replicate` a secundarios configurados, con `secondary` y `parallel` opcionales |
 | `verify` | `verify` con `machines`, `secondary`, `all_secondaries`, `parallel`, `snapshot`, `all`, `read`, `restore` |
 | `consolidate` | `consolidate`, con `prune` activado por defecto |
+| `prune` | `prune` para liberar espacio tras borrados aplazados, con `secondary` opcional |
 | `mount` | `mount` en segundo plano, responde cuando el montaje está listo |
 | `browse` | `browse` hasta cancelar la petición, desmontar o alcanzar el límite |
 | `unmount` | `unmount` para cerrar una sesión por su directorio |

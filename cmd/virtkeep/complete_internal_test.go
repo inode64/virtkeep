@@ -11,6 +11,8 @@ import (
 func TestCompletionOffersWhatTheHelpNames(t *testing.T) {
 	t.Parallel()
 
+	const secondaryNames = "offsite usb"
+
 	file := configure(t, "machines: [{name: web}, {name: database}]\n"+
 		"secondaries: {usb: {repository: /usb}, offsite: {repository: /offsite}}\n")
 
@@ -22,7 +24,9 @@ func TestCompletionOffersWhatTheHelpNames(t *testing.T) {
 		{"completion bash ", ""},
 		{"replicate -", "-config -parallel -restic -secondary"},
 		{"replicate --", "--config --parallel --restic --secondary"},
-		{"replicate -config FILE -secondary ", "offsite usb"},
+		{"replicate -config FILE -secondary ", secondaryNames},
+		{"prune -", "-config -restic -secondary"},
+		{"prune -config FILE -secondary ", secondaryNames},
 		{"status -config ", ""},
 		{"status ", "-config -json -max-age -notify -restic -secondary"},
 		{"restore -", "-allow-incomplete -at -config -connect -define -disk -format -latest -meta-only -name " +
@@ -44,7 +48,7 @@ func TestCompletionOffersWhatTheHelpNames(t *testing.T) {
 		{"mounts -", jsonOption},
 		{"unm", "unmount"},
 		{"browse -config FILE web ", ""},
-		{"status -config FILE -secondary ", "offsite usb"},
+		{"status -config FILE -secondary ", secondaryNames},
 		{"status --config FILE -secondary=u", "-secondary=usb"},
 		{"backup -config FILE -secondary=", ""},
 	} {

@@ -37,6 +37,7 @@ virtkeep decide por VM si se puede continuar con un incremental o hace falta un 
 | --- | --- |
 | `backup` | FULL o incremental, según corresponda |
 | `consolidate` | Aplicar la retención y liberar espacio, solo sobre el repositorio |
+| `prune` | Liberar el espacio no utilizado del repositorio tras borrados aplazados |
 | `list` | Ver las VM del hipervisor y qué discos se pueden copiar |
 | `repositories` | Identificar los repositorios y la protección de copias pendientes |
 | `snapshots`, `status` | Listar puntos y comprobar la antigüedad de las copias |

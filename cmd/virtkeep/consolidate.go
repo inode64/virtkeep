@@ -83,15 +83,39 @@ func (s *settings) consolidate(ctx context.Context, logger *slog.Logger, prune b
 		return err
 	}
 
+	return errors.Join(err, pruneRepository(ctx, repository, logger))
+}
+
+// pruneCommand frees unused space in the repository after deferred deletions.
+func pruneCommand(ctx context.Context, arguments []string, _, stderr io.Writer) error {
+	values := newSettings(config.Prune, stderr)
+	values.addSecondary()
+
+	err := values.parseExactly(0, arguments)
+	if err != nil {
+		return err
+	}
+
+	return values.maintain(ctx, config.Prune, stderr, func(ctx context.Context, logger *slog.Logger) error {
+		repository, unlockErr := values.unlock(ctx)
+		if unlockErr != nil {
+			return unlockErr
+		}
+
+		return pruneRepository(ctx, repository, logger)
+	})
+}
+
+func pruneRepository(ctx context.Context, repository *restic.Repository, logger *slog.Logger) error {
 	warnInUse(ctx, repository, logger)
 	logger.InfoContext(ctx, "freeing the space")
 
-	pruneErr := repository.Prune(ctx)
-	if pruneErr != nil {
-		return errors.Join(err, fmt.Errorf("free the space: %w", pruneErr))
+	err := repository.Prune(ctx)
+	if err != nil {
+		return fmt.Errorf("free the space: %w", err)
 	}
 
-	return err
+	return nil
 }
 
 // unlock returns the repository without the locks of the programs that no longer exist.
