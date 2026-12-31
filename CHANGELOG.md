@@ -65,3 +65,6 @@ This will be the first published version. Until now virtkeep was built from its 
   snapshots in the primary repository or apply retention to all machines. Omit unused selectors.
 - `status` and MCP `get_status` now reject two configured names for the same local UUID. Previously,
   one backup could make both entries look current. After a rename, keep only the current name in `machines`.
+- Conflicting snapshot tags no longer let their order decide whether a backup can be deleted or used
+  as an incremental parent. Use `virtkeep snapshots -json -only-errors` to find points with conflicting
+  file counts or ambiguous VM or run IDs.

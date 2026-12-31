@@ -12,6 +12,8 @@
 
 ### Selección y rescate
 
+Para identificar un punto se exige un único valor de `vm` y de `run`, incluso al pedir el rescate por ID
+([ADR 27](docs/adr/0027-etiquetas-contradictorias.md)).
 El catálogo permite elegir entre puntos completos y avisar de los incompletos omitidos hasta la fecha
 indicada. La CLI y MCP comprueban después la identidad del manifiesto, la definición, el recuento y las
 rutas y tamaños de las regiones mediante el listado de Restic. Si falla el punto elegido se detienen.

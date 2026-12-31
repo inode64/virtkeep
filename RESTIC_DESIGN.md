@@ -138,6 +138,12 @@ del dominio, incluso si todos los discos están vacíos. Antes de usarlo como pa
 `restic ls --json` contra su manifiesto; es la misma lectura que da las fechas de las regiones. Antes de montar o
 restaurar se comprueba la estructura y al restaurar se vuelven a comprobar las regiones mientras se escriben.
 
+Si una clave tiene [valores contradictorios](docs/adr/0027-etiquetas-contradictorias.md), se descartan
+todos sus valores. Por ejemplo, con `files=3` y `files=4` el resultado es `unknown` en cualquier orden.
+La consolidación conserva el punto y la réplica lo omite. Si se contradicen `vm` o `run`, el punto queda
+fuera del historial de cada VM. Se puede localizar con `virtkeep snapshots -json -only-errors` sin filtros
+de máquina ni `-latest`.
+
 Un snapshot incompleto queda fuera de la selección automática y nunca sirve de padre. Solo se admite
 para diagnóstico y rescate explícito por ID según el [ADR 16](docs/adr/0016-rescate.md).
 
@@ -304,6 +310,8 @@ Reglas:
   anteriores. Si libvirt no proporciona el UUID, se busca el nombre entre las copias de este hipervisor. Si pertenece
   a varios UUID o dos nombres configurados eligen la misma VM, la orden falla antes de borrar.
 - Con nombres en la orden, se aplica a esas VM sean de quien sean. Si dos tienen el mismo nombre hay que usar su UUID.
+  La selección reconoce el nombre local configurado, el del último punto y el UUID. Aunque se indiquen varios
+  de ellos, la política se aplica una sola vez por historial.
   La política propia solo se aplica al UUID configurado en este hipervisor. Los demás usan la retención general.
 - Con `retention: {}` en una VM no se borra nada de ella. Sin ningún valor es un error, no la retención general.
 - Cada regla declarada necesita un valor en la política general y en las de cada VM. Una cantidad o un plazo

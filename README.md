@@ -387,6 +387,17 @@ means that the machine and the run are identified and the number of files matche
 files are missing, and `unknown` that the available data cannot confirm it. A failure that produced no snapshot
 leaves no entry in the catalog.
 
+To check the whole repository for problems, start without a machine name or `-latest`.
+
+```sh
+virtkeep snapshots -json -only-errors
+```
+
+Check `snapshot`, `result`, `uuid` and `run` in each row. Filtering by machine or using `-latest` skips
+points without an unambiguous VM and run ID. Even `inspect -allow-incomplete` needs both IDs.
+Conflicting `files` tags give `unknown`. Consolidation keeps that point and it cannot serve as an
+incremental parent. Identical repetitions of a tag are harmless.
+
 In `status`, `LATEST POINT` and `RESULT` (`latest_time` and `latest_result` in JSON) describe the newest recorded
 point. `STATE`, age and snapshot ID refer to the last complete backup. For example, a recent complete backup
 followed by a partial one can give `state=ok` and `latest_result=failed` together.
@@ -516,6 +527,11 @@ virtkeep snapshots -json site web
 
 If both names belong to the same local UUID, keep the `web` entry with the intended backup and retention
 settings. Run `virtkeep status -json` again. The earlier snapshots keep their original names.
+
+For `consolidate`, `replicate` and `verify`, use the configured local name, the name in the latest point
+or the VM UUID. Several arguments for one VM select its history once. If a name matches several VMs,
+use the UUID to choose one. With a retention policy, preview deletions with
+`virtkeep consolidate -dry-run` and the same machine arguments.
 
 `snapshots` and the MCP query `list_snapshots` search the history of every UUID that has used the requested name.
 MCP returns up to 50 points by default. The CLI has no such limit.

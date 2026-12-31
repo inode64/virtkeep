@@ -211,6 +211,10 @@ pasó, sin guardar nada más. Al empezar, con la VM bloqueada:
 | C1 → C2 | Falta, está incompleto o ha perdido datos | Fusionar C2 con C1. Si falla, FULL antes de borrarlos |
 | Cualquiera | El repositorio no responde | Terminar con error sin modificar los checkpoints |
 
+El filtro de Restic por `vm` puede devolver un snapshot con dos UUID diferentes. Se comprueba que el UUID
+sea inequívoco y coincida con el dominio. Un conflicto en `vm`, `run` o `files` descarta ese candidato
+como padre. Si no queda otro válido, se hace un FULL ([ADR 27](docs/adr/0027-etiquetas-contradictorias.md)).
+
 Si el snapshot está completo pero el tamaño de región, los discos o su identidad impiden continuar, se conserva
 el checkpoint hasta verificar el FULL. También se respeta la
 [fecha del último punto fiable](docs/adr/0007-fecha-de-captura.md).

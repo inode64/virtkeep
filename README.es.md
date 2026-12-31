@@ -392,6 +392,17 @@ La columna `RESULT` de `snapshots` y el campo `result` de JSON y MCP describen c
 `failed` indica que faltan archivos y `unknown` que los datos disponibles no permiten confirmarlo.
 Un fallo sin snapshot no deja ninguna entrada en el catálogo.
 
+Para buscar problemas en todo el repositorio, empieza sin indicar una VM ni usar `-latest`.
+
+```sh
+virtkeep snapshots -json -only-errors
+```
+
+Revisa `snapshot`, `result`, `uuid` y `run` en cada fila. Al filtrar por VM o usar `-latest` se omiten los
+puntos que carecen de un identificador inequívoco de VM o de ejecución. Incluso `inspect -allow-incomplete`
+necesita ambos. Dos valores distintos de `files` dan el resultado `unknown`. La consolidación conserva ese
+punto y se descarta como padre de incrementales. Repetir una etiqueta con el mismo valor es válido.
+
 En `status`, `LATEST POINT` y `RESULT` (`latest_time` y `latest_result` en JSON) describen el punto más reciente
 registrado. `STATE`, la antigüedad y el ID corresponden a la última copia completa. Por ejemplo, si tras una copia
 completa reciente se guarda una parcial, pueden aparecer a la vez `state=ok` y `latest_result=failed`.
@@ -521,6 +532,11 @@ virtkeep snapshots -json site web
 
 Si ambos nombres corresponden al mismo UUID local, conserva la entrada de `web` con las opciones de copia
 y retención que quieras aplicar. Repite `virtkeep status -json`. Los snapshots anteriores conservan sus nombres.
+
+En `consolidate`, `replicate` y `verify` puedes usar el nombre configurado localmente, el del último punto
+o el UUID de la VM. Varios argumentos para una misma VM seleccionan su historial una sola vez. Si el nombre
+corresponde a varias VM, usa el UUID para elegir una. Si hay una política de retención, comprueba qué
+se borraría con `virtkeep consolidate -dry-run` y los mismos argumentos de máquina.
 
 `snapshots` y la consulta MCP `list_snapshots` buscan en el historial de todos los UUID que han usado el nombre
 solicitado. MCP devuelve hasta 50 puntos por defecto. La CLI no tiene ese límite.
