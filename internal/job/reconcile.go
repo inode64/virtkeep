@@ -142,14 +142,17 @@ func (b *Backup) findParent(ctx context.Context, domain hypervisor.Domain) (hist
 }
 
 func (b *Backup) snapshots(ctx context.Context, domain hypervisor.Domain) ([]restic.Snapshot, error) {
-	snapshots, err := b.Repository.Snapshots(
-		ctx, catalog.ProductTag, restic.Tag(catalog.DomainTag, domain.UUID.String()),
-	)
+	identifier := domain.UUID.String()
+
+	snapshots, err := b.Repository.Snapshots(ctx, catalog.ProductTag, restic.Tag(catalog.DomainTag, identifier))
 	if err != nil {
 		return nil, fmt.Errorf("list the snapshots of the domain: %w", err)
 	}
 
-	return snapshots, nil
+	// Restic matches the requested tag even when another tag names a different VM.
+	return slices.DeleteFunc(snapshots, func(snapshot restic.Snapshot) bool {
+		return snapshot.Tag(catalog.DomainTag) != identifier
+	}), nil
 }
 
 // load returns the backup of a checkpoint, or errNoParent if it is missing, incomplete or damaged.

@@ -31,6 +31,7 @@ const (
 	testSize   = 45
 	testDisk   = "vda"
 	testImage  = "original"
+	testUUID   = "11111111-1111-4111-8111-111111111111"
 	older      = "virtkeep-1"
 	newer      = "virtkeep-2"
 )
@@ -117,7 +118,7 @@ func (fakeDisk) ReadAt(buffer []byte, offset uint64) error {
 func testDomain(disks ...string) hypervisor.Domain {
 	var domain hypervisor.Domain
 
-	domain.Name, domain.UUID, domain.Disks = "vm", uuid.New(), disks
+	domain.Name, domain.UUID, domain.Disks = "vm", uuid.MustParse(testUUID), disks
 	domain.Images = map[string]string{testDisk: testImage}
 
 	return domain
@@ -125,11 +126,14 @@ func testDomain(disks ...string) hypervisor.Domain {
 
 func testSnapshot(run string, total int) restic.Snapshot {
 	return restic.Snapshot{
-		ID:      "snapshot-" + run,
-		Time:    time.Unix(0, 0),
-		Host:    "",
-		Parent:  "",
-		Tags:    []string{catalog.ProductTag, catalog.RunTag + "=" + run, "files=3", "image-vda=" + testImage},
+		ID:     "snapshot-" + run,
+		Time:   time.Unix(0, 0),
+		Host:   "",
+		Parent: "",
+		Tags: []string{
+			catalog.ProductTag, catalog.DomainTag + "=" + testUUID, catalog.RunTag + "=" + run,
+			"files=3", "image-vda=" + testImage,
+		},
 		Summary: restic.Summary{SnapshotID: "", Changed: 0, Unmodified: 0, Total: total, Stored: 0},
 	}
 }
@@ -550,6 +554,21 @@ func TestParentWithoutMatchingImage(t *testing.T) {
 		if err != nil || base == nil || base.fullReason != "cannot confirm image identity for "+testDisk ||
 			!slices.Equal(machine.checkpoints, []string{older}) {
 			t.Errorf("image %q: parent %+v, %v, checkpoints %v", identity, base, err, machine.checkpoints)
+		}
+	}
+}
+
+func TestConflictingParentTagsRequireFull(t *testing.T) {
+	t.Parallel()
+
+	for _, extra := range []string{"vm=other", "run=other", "files=4", "image-vda=other"} {
+		snapshot := testSnapshot("1", 3)
+		snapshot.Tags = append(snapshot.Tags, extra)
+		backup, _ := testBackup([]string{older}, testRepository(t, snapshot))
+
+		got, err := backup.Preview(t.Context(), testDomain(testDisk), false)
+		if err != nil || !got.Full {
+			t.Errorf("with %q, expected a full backup, got %+v, %v", extra, got, err)
 		}
 	}
 }

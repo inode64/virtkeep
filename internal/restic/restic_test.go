@@ -194,6 +194,30 @@ func TestSnapshots(t *testing.T) {
 	}
 }
 
+func TestConflictingFileCounts(t *testing.T) {
+	t.Parallel()
+
+	const correct = "files=3"
+
+	var snapshot restic.Snapshot
+
+	snapshot.Summary.Total = 3
+
+	for _, other := range []string{"4", "", "invalid"} {
+		for _, tags := range [][]string{{correct, "files=" + other}, {"files=" + other, correct}} {
+			snapshot.Tags = tags
+			if snapshot.ExpectedFiles() != 0 || snapshot.Complete() || snapshot.Partial() {
+				t.Errorf("conflicting counts %q were trusted or marked for deletion", tags)
+			}
+		}
+	}
+
+	snapshot.Tags = []string{correct, "other=4", correct}
+	if !snapshot.Complete() {
+		t.Error("identical counts were treated as a conflict")
+	}
+}
+
 func TestUnusableFileCount(t *testing.T) {
 	t.Parallel()
 

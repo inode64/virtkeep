@@ -177,15 +177,26 @@ type Snapshot struct {
 // Tag returns the tag that keeps a value under a key.
 func Tag(key, value string) string { return key + "=" + value }
 
-// Tag returns the value that a tag of the snapshot keeps under a key.
+// Tag returns the value of a key, or an empty string if it is absent or ambiguous.
 func (s Snapshot) Tag(key string) string {
+	prefix := Tag(key, "")
+	value, seen := "", false
+
 	for _, tag := range s.Tags {
-		if value, found := strings.CutPrefix(tag, Tag(key, "")); found {
-			return value
+		current, found := strings.CutPrefix(tag, prefix)
+		if !found {
+			continue
 		}
+
+		// Tag order must never decide whether a backup can be deleted or used as a parent.
+		if seen && current != value {
+			return ""
+		}
+
+		value, seen = current, true
 	}
 
-	return ""
+	return value
 }
 
 // ExpectedFiles returns zero when the snapshot has no usable file count.

@@ -129,6 +129,31 @@ func TestCopiedPoint(t *testing.T) {
 	}
 }
 
+func TestConflictingTagsDoNotDisplaceTheLastBackup(t *testing.T) {
+	t.Parallel()
+
+	for _, extra := range []string{"files=4", "vm=" + databaseID, "run=other"} {
+		first := snapshot("s1", "web", webID, "", 1, 3)
+		next := snapshot("s2", "web", webID, "", 2, 3)
+		next.Tags = append(next.Tags, extra)
+
+		points, err := catalog.Points(t.Context(), fakeRepository{err: nil, snapshots: []restic.Snapshot{first, next}})
+		if err != nil || len(points) != 2 || points[1].Result != catalog.ResultUnknown {
+			t.Errorf("with %q, want an unknown result: %+v, %v", extra, points, err)
+		}
+
+		var policy retention.Policy
+
+		policy.Last = 1
+
+		for _, history := range catalog.Machines(points) {
+			if excess := policy.Excess(history, at(3)); len(excess) != 0 {
+				t.Errorf("with %q, would delete %v", extra, excess)
+			}
+		}
+	}
+}
+
 func TestCheck(t *testing.T) {
 	t.Parallel()
 

@@ -95,6 +95,25 @@ func TestContinuousBackups(t *testing.T) {
 	machine.verify(t, snapshots[survivor], expected[survivor])
 }
 
+func TestConflictingDomainTag(t *testing.T) {
+	t.Parallel()
+
+	machine := newLab(t)
+	backup := machine.backup()
+
+	machine.write("vda", 0, regionSize, 1)
+	first := machine.run(backup)
+	machine.command("restic", "tag", "--add", "vm=other", first.SnapshotID)
+	machine.write("vdb", 0, block, 2)
+
+	result := machine.run(backup)
+	if !result.Full {
+		t.Error("continued from a snapshot with conflicting VM identities")
+	}
+
+	machine.verify(t, result.SnapshotID, machine.digests())
+}
+
 func TestIncrementalWithoutChangesReadsNoRegions(t *testing.T) {
 	t.Parallel()
 
