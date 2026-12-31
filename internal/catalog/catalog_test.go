@@ -496,6 +496,27 @@ func TestHistory(t *testing.T) {
 	}
 }
 
+func TestLatestAtRangeBoundaries(t *testing.T) {
+	t.Parallel()
+
+	points := samplePoints(t)
+	points[3].Time = points[2].Time
+
+	// A later entry without a run cannot displace the database, even at the same time.
+	unknown := points[1]
+	unknown.Time, unknown.Run = points[3].Time, ""
+	points = append(points, unknown)
+
+	after := points[2]
+	after.Time = at(4)
+	points = append(points, after)
+
+	got := catalog.History(points, at(2), at(3), true)
+	if !slices.Equal(got, []catalog.Point{points[1], points[3]}) {
+		t.Errorf("latest including the last tied entry: %+v", got)
+	}
+}
+
 func TestUnknownResult(t *testing.T) {
 	t.Parallel()
 
