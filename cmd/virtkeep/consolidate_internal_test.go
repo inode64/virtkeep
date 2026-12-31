@@ -89,6 +89,7 @@ func TestConsolidateRejectsNullSelectionBeforeRestic(t *testing.T) {
 
 	for key, data := range map[string]string{
 		"machines":        keepOne + "\nmachines:\n  # - name: db\n",
+		"secondaries":     keepOne + "\nsecondaries:\n  # usb: {repository: /copy}\n",
 		"daily":           "retention: {last: 1, daily: null}",
 		"keep_incomplete": "machines: [{name: web, retention: {last: 1, keep_incomplete: null}}]",
 	} {
@@ -124,14 +125,10 @@ func checkRejectedBeforeRestic(t *testing.T, data, key string) {
 	}
 }
 
-func TestConsolidate(t *testing.T) {
+func TestConsolidateSecondaries(t *testing.T) {
 	t.Parallel()
 
 	testMaintenance(t, map[string]maintenanceCase{
-		"keep recent partial backups": {
-			configuration: "retention: {last: 1, keep_incomplete: 1000000h}", arguments: nil, code: 0,
-			calls: "unlock\n" + list + "forget s1 s4\n" + prune, output: "s1",
-		},
 		"already replicated": {
 			configuration: keepOne + "\nsecondaries: {daily: {repository: /copy}}", arguments: nil, code: 0,
 			calls: "unlock\n" + list + list + "forget s3 s1 s4\n" + prune, output: "pending=0",
@@ -139,6 +136,21 @@ func TestConsolidate(t *testing.T) {
 		"unprotected secondary is not queried": {
 			configuration: keepOne + "\nsecondaries: {usb: {repository: /copy, protect_pending: false}}",
 			arguments:     nil, code: 0, calls: "unlock\n" + list + "forget s3 s1 s4\n" + prune, output: "pending=0",
+		},
+		"explicitly empty secondaries": {
+			configuration: keepOne + "\nsecondaries: {}", arguments: nil, code: 0,
+			calls: "unlock\n" + list + "forget s3 s1 s4\n" + prune, output: "s3",
+		},
+	})
+}
+
+func TestConsolidate(t *testing.T) {
+	t.Parallel()
+
+	testMaintenance(t, map[string]maintenanceCase{
+		"keep recent partial backups": {
+			configuration: "retention: {last: 1, keep_incomplete: 1000000h}", arguments: nil, code: 0,
+			calls: "unlock\n" + list + "forget s1 s4\n" + prune, output: "s1",
 		},
 		"explicitly empty machine list": {
 			configuration: keepOne + "\nmachines: []", arguments: nil, code: 0,

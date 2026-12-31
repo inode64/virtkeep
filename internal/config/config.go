@@ -313,13 +313,15 @@ func (c *Config) decode(data []byte) error {
 // A key followed only by comments decodes like an absent key. That could delete wanted backups or copy extra disks.
 func requireValues(data []byte) error {
 	var written struct {
-		Restic    map[string]any   `yaml:"restic"`
-		Retention map[string]any   `yaml:"retention"`
-		Machines  []map[string]any `yaml:"machines"`
+		Restic      map[string]any   `yaml:"restic"`
+		Retention   map[string]any   `yaml:"retention"`
+		Secondaries map[string]any   `yaml:"secondaries"`
+		Machines    []map[string]any `yaml:"machines"`
 	}
 
-	// An omitted list intentionally selects all machines for maintenance. A null value must not.
+	// Omission keeps these collections empty. An explicit null clears them to nil.
 	written.Machines = []map[string]any{}
+	written.Secondaries = map[string]any{}
 
 	err := yaml.Load(data, &written)
 	if err != nil {
@@ -328,6 +330,13 @@ func requireValues(data []byte) error {
 
 	if value, found := written.Restic["rotation"]; found && value == nil {
 		return fmt.Errorf("%w: rotation needs a mount and authorized repository IDs", errInvalid)
+	}
+
+	if written.Secondaries == nil {
+		return fmt.Errorf(
+			"%w: secondaries has no value: omit the key or write {} for no secondary repositories",
+			errInvalid,
+		)
 	}
 
 	err = requireRetentionValues(written.Retention)

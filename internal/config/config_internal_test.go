@@ -222,6 +222,8 @@ func TestDecodeRejects(t *testing.T) {
 		"valueless retention":   "retention: {last: 1}\nmachines:\n  - name: web\n    retention:\n    # last: 9\n",
 		"unknown period":        "retention: {minutely: 1}",
 		"unnamed secondary":     "secondaries: {'': {repository: /copies}}",
+		"null secondaries":      "secondaries: null",
+		"null secondary":        "secondaries: {usb: null}",
 		"empty secondary":       "secondaries: {offsite: {password_file: /p}}",
 		"relative secondary":    "secondaries: {offsite: {repository: copies}}",
 		"unknown command":       "healthchecks: {backup: 'https://hc.example.org/ping/x'}",
