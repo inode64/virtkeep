@@ -165,6 +165,18 @@ type Restored struct {
 // Machine writes the disks, the definition, the UEFI variables and the TPM of a snapshot to a new directory. The
 // definition refers to the new files; the original one is kept next to it.
 func Machine(ctx context.Context, repository Repository, request MachineRequest) (Restored, error) {
+	return restoreMachine(ctx, repository, request, true)
+}
+
+// Metadata writes only the definition, manifest, UEFI variables and TPM of a snapshot to a new directory, without
+// restoring any disks.
+func Metadata(ctx context.Context, repository Repository, request MachineRequest) (Restored, error) {
+	return restoreMachine(ctx, repository, request, false)
+}
+
+func restoreMachine(
+	ctx context.Context, repository Repository, request MachineRequest, withDisks bool,
+) (Restored, error) {
 	directory, err := filepath.Abs(request.Directory)
 	if err != nil {
 		return Restored{}, fmt.Errorf("locate the destination: %w", err)
@@ -180,7 +192,7 @@ func Machine(ctx context.Context, repository Repository, request MachineRequest)
 	var restored Restored
 
 	err = inNewDirectory(directory, func() error {
-		restored, err = fillDirectory(ctx, repository, request, description)
+		restored, err = fillDirectory(ctx, repository, request, description, withDisks)
 
 		return err
 	})
@@ -192,7 +204,7 @@ func Machine(ctx context.Context, repository Repository, request MachineRequest)
 }
 
 func fillDirectory(
-	ctx context.Context, repository Repository, request MachineRequest, description manifest.Manifest,
+	ctx context.Context, repository Repository, request MachineRequest, description manifest.Manifest, withDisks bool,
 ) (Restored, error) {
 	names := make([]string, 0, len(description.Disks))
 
@@ -200,11 +212,13 @@ func fillDirectory(
 		names = append(names, disk.Name)
 	}
 
-	err := createAll(ctx, repository, DisksRequest{
-		Snapshot: request.Snapshot, Disks: names, Directory: request.Directory, Format: request.Format,
-	}, description.Disks)
-	if err != nil {
-		return Restored{}, err
+	if withDisks {
+		err := createAll(ctx, repository, DisksRequest{
+			Snapshot: request.Snapshot, Disks: names, Directory: request.Directory, Format: request.Format,
+		}, description.Disks)
+		if err != nil {
+			return Restored{}, err
+		}
 	}
 
 	root, err := os.OpenRoot(request.Directory)

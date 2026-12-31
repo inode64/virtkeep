@@ -349,6 +349,7 @@ virtkeep restore -latest web /srv/ultima           # última copia completa de e
 virtkeep restore -at "2026-01-31 18:30" web /srv/anterior
 virtkeep restore -at yesterday -disk vda web /srv/ayer.raw
 virtkeep restore 1a2b3c4d /srv/web                 # escribe la VM en un directorio nuevo; con -define, la da de alta
+virtkeep restore -meta-only 1a2b3c4d /srv/web-meta # solo XML, manifiesto, NVRAM y TPM, sin discos
 virtkeep restore -disk vda 1a2b3c4d /srv/vda.raw   # solo un disco
 virtkeep restore -disk vda -format qcow2 1a2b3c4d /srv/vda.qcow2
 ```
@@ -625,7 +626,7 @@ el programa de Restic y la conexión a libvirt bajo control del administrador.
 | `mount` | `mount` en segundo plano, responde cuando el montaje está listo |
 | `browse` | `browse` hasta cancelar la petición, desmontar o alcanzar el límite |
 | `unmount` | `unmount` para cerrar una sesión por su directorio |
-| `restore` | `restore` de la VM o los discos, con `format`, `name` y `define` opcionales |
+| `restore` | `restore` de la VM, metadatos (`meta_only`) o discos, con `format`, `name` y `define` opcionales |
 | `notify_status` | `status -notify` |
 | `test_notifications` | `doctor -notify` |
 

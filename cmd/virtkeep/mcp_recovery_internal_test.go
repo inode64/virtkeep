@@ -182,6 +182,13 @@ esac`, true)
 			}
 		}
 	}
+
+	metaOnly, failed := ask(t, session, restoreCommandName, map[string]any{
+		snapshotField: storedID, "destination": "meta-only", "meta_only": true,
+	})
+	if failed || !strings.Contains(metaOnly, "meta-only") {
+		t.Errorf("meta-only restore failed: %s", metaOnly)
+	}
 }
 
 func TestRecoveryRootOptions(t *testing.T) {

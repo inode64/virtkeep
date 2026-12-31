@@ -24,7 +24,7 @@ func TestCompletionOffersWhatTheHelpNames(t *testing.T) {
 		{"replicate --", "--config --restic"},
 		{"status -config ", ""},
 		{"status ", "-config -json -max-age -notify -restic -secondary"},
-		{"restore -", "-allow-incomplete -at -config -connect -define -disk -format -latest -name " +
+		{"restore -", "-allow-incomplete -at -config -connect -define -disk -format -latest -meta-only -name " +
 			"-restic -secondary -socket -tpm-directory"},
 		{"restore -latest -config FILE w", webName},
 		{"restore -at ", "latest yesterday"},

@@ -52,6 +52,8 @@ los discos de una copia son del mismo instante y sirven juntos.
 
 `virtkeep restore <snapshot> <directorio>` crea un directorio con las imágenes `<disco>.qcow2`, `domain.xml`,
 `domain.original.xml` y `manifest.json`. También recupera `nvram.fd` y `tpm/` si se guardaron en la copia.
+Con `-meta-only` (o `meta_only: true` en MCP) se restauran únicamente esos metadatos sin descargar ni escribir
+ningún disco; es incompatible con `-disk` y `-define`.
 En MCP se omite `disks` para recuperar la VM entera. Si falla la restauración, se borra el directorio.
 La opción `-define` necesita libvirt y se ejecuta una vez restaurados los ficheros.
 

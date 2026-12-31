@@ -51,13 +51,14 @@ type restoreInput struct {
 	repositoryInput
 	selection
 
-	Snapshot    flagText `json:"snapshot,omitempty" jsonschema:"snapshot ID instead of machine and at or latest"`
-	Machine     flagText `json:"machine,omitempty"  jsonschema:"machine name or UUID, requires at or latest"`
-	Destination string   `json:"destination"        jsonschema:"new file or directory under the recovery root"`
-	Format      flagText `json:"format,omitempty"   jsonschema:"raw or qcow2"`
-	Name        flagText `json:"name,omitempty"     jsonschema:"new name of the recovered machine"`
-	Disks       diskList `json:"disks,omitempty"    jsonschema:"one or more disk names; omit for the entire machine"`
-	Define      bool     `json:"define,omitempty"   jsonschema:"register the VM in libvirt without starting it"`
+	Snapshot    flagText `json:"snapshot,omitempty"  jsonschema:"snapshot ID instead of machine and at or latest"`
+	Machine     flagText `json:"machine,omitempty"   jsonschema:"machine name or UUID, requires at or latest"`
+	Destination string   `json:"destination"         jsonschema:"new file or directory under the recovery root"`
+	Format      flagText `json:"format,omitempty"    jsonschema:"raw or qcow2"`
+	Name        flagText `json:"name,omitempty"      jsonschema:"new name of the recovered machine"`
+	Disks       diskList `json:"disks,omitempty"     jsonschema:"one or more disk names; omit for the entire machine"`
+	Define      bool     `json:"define,omitempty"    jsonschema:"register the VM in libvirt without starting it"`
+	MetaOnly    bool     `json:"meta_only,omitempty" jsonschema:"restore only XML, manifest, NVRAM and TPM without disks"`
 }
 
 type mountInput struct {
@@ -87,6 +88,31 @@ func (input restoreInput) reference() (string, error) {
 	return "", errReference
 }
 
+func (input restoreInput) restoreOptions() []string {
+	options := input.appendOptions(input.options())
+	if input.Format != "" {
+		options = append(options, "-format="+string(input.Format))
+	}
+
+	if input.Name != "" {
+		options = append(options, "-name="+string(input.Name))
+	}
+
+	if input.Define {
+		options = append(options, "-define")
+	}
+
+	if input.MetaOnly {
+		options = append(options, "-meta-only")
+	}
+
+	for _, disk := range input.Disks {
+		options = append(options, "-disk="+disk)
+	}
+
+	return options
+}
+
 func (s *settings) addRecovery(server *mcp.Server, root string) {
 	addAction(server, restoreCommandName, "Restore a snapshot to a new destination. Optionally define the VM.", false,
 		func(ctx context.Context, input restoreInput) (any, error) {
@@ -100,24 +126,7 @@ func (s *settings) addRecovery(server *mcp.Server, root string) {
 				return nil, err
 			}
 
-			options := input.appendOptions(input.options())
-			if input.Format != "" {
-				options = append(options, "-format="+string(input.Format))
-			}
-
-			if input.Name != "" {
-				options = append(options, "-name="+string(input.Name))
-			}
-
-			if input.Define {
-				options = append(options, "-define")
-			}
-
-			for _, disk := range input.Disks {
-				options = append(options, "-disk="+disk)
-			}
-
-			return s.callCLI(ctx, restoreCommandName, options, reference, destination)
+			return s.callCLI(ctx, restoreCommandName, input.restoreOptions(), reference, destination)
 		})
 
 	addAction(server, mountName, "Mount a backup read-only in the background. Use unmount to release its lock.", false,

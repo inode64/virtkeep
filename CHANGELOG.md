@@ -79,3 +79,5 @@ This will be the first published version. Until now virtkeep was built from its 
   `<title>`, `<description>` or `<metadata>`), while preserving per-VM overrides in `machines`.
 - Added local pre/post-backup hooks (`hooks.pre` and `hooks.post` under `backup` or per machine), invoked directly
   without a shell, with `RESTIC_*` variables stripped and `post` guaranteed to run after `pre` succeeds.
+- Added `virtkeep restore -meta-only` (and MCP `meta_only: true`) to restore only the domain XML, manifest,
+  UEFI NVRAM and TPM state without downloading or writing disk images.

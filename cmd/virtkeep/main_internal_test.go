@@ -145,6 +145,16 @@ func TestRunRestore(t *testing.T) {
 			arguments: []string{restoreCommandName, configOption, empty, "-disk=a", "-disk=b", "-define", "x", "y"},
 			code:      exitUsage,
 		},
+		{
+			name: "meta-only rejects disks", stdout: "", stderr: "cannot be combined",
+			arguments: []string{restoreCommandName, configOption, empty, "-meta-only", "-disk=vda", storedID, "y"},
+			code:      exitUsage,
+		},
+		{
+			name: "meta-only rejects define", stdout: "", stderr: "cannot be combined",
+			arguments: []string{restoreCommandName, configOption, empty, "-meta-only", "-define", storedID, "y"},
+			code:      exitUsage,
+		},
 	})
 }
 

@@ -345,6 +345,7 @@ virtkeep restore -latest web /srv/latest           # last complete backup of thi
 virtkeep restore -at "2026-01-31 18:30" web /srv/previous
 virtkeep restore -at yesterday -disk vda web /srv/yesterday.raw
 virtkeep restore 1a2b3c4d /srv/web                 # write the machine to a new directory; -define also defines it
+virtkeep restore -meta-only 1a2b3c4d /srv/web-meta # write only XML, manifest, NVRAM and TPM, without disks
 virtkeep restore -disk vda 1a2b3c4d /srv/vda.raw   # only one disk
 virtkeep restore -disk vda -format qcow2 1a2b3c4d /srv/vda.qcow2
 ```
@@ -615,7 +616,7 @@ connection to libvirt under the control of the administrator.
 | `mount` | `mount` in the background, answers when the mount is ready |
 | `browse` | `browse` until the request is cancelled, it is unmounted or the limit is reached |
 | `unmount` | `unmount` to close a session by its directory |
-| `restore` | `restore` of the machine or the disks, with optional `format`, `name` and `define` |
+| `restore` | `restore` of the machine, metadata (`meta_only`) or disks, with optional `format`, `name` and `define` |
 | `notify_status` | `status -notify` |
 | `test_notifications` | `doctor -notify` |
 

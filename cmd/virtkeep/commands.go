@@ -303,6 +303,8 @@ func restoreCommand(ctx context.Context, arguments []string, stdout, stderr io.W
 		"`format` of the images, qcow2 or raw (default qcow2 for a machine and raw for its disks)")
 	name := values.addText("name", "give the machine this `name`, and a new UUID and MAC addresses")
 	define := values.flags.Bool("define", false, "define the restored machine in libvirt, without starting it")
+	metaOnly := values.flags.Bool("meta-only", false,
+		"restore only the metadata (domain XML, manifest, NVRAM and TPM), without disks")
 	disks := values.addList("disk",
 		"restore only the disk with this `name`, to a new image; repeat it to write several disks to a new directory")
 
@@ -311,13 +313,9 @@ func restoreCommand(ctx context.Context, arguments []string, stdout, stderr io.W
 		return err
 	}
 
-	switch {
-	case *format != "" && *format != recovery.FormatRaw && *format != recovery.FormatQCOW2:
-		return fmt.Errorf("%w: the format must be qcow2 or raw", errUsage)
-	case selection.AllowIncomplete && len(*disks) == 0:
-		return fmt.Errorf("%w: -allow-incomplete requires -disk and cannot restore a whole machine", errUsage)
-	case len(*disks) != 0 && (*name != "" || *define):
-		return fmt.Errorf("%w: -name and -define are for a whole machine", errUsage)
+	err = validateRestoreOptions(*format, *name, *define, *metaOnly, *disks, selection.AllowIncomplete)
+	if err != nil {
+		return err
 	}
 
 	before, err := selection.cutoff()
@@ -347,7 +345,7 @@ func restoreCommand(ctx context.Context, arguments []string, stdout, stderr io.W
 	} else {
 		err = values.restoreMachine(ctx, repository, recovery.MachineRequest{
 			Snapshot: snapshot, Directory: destination, Format: cmp.Or(*format, recovery.FormatQCOW2), Name: *name,
-		}, *define, logger)
+		}, *define, *metaOnly, logger)
 	}
 
 	if err != nil {
@@ -355,6 +353,23 @@ func restoreCommand(ctx context.Context, arguments []string, stdout, stderr io.W
 	}
 
 	return write(stdout, "%s\n", destination)
+}
+
+func validateRestoreOptions(format, name string, define, metaOnly bool, disks []string, allowIncomplete bool) error {
+	switch {
+	case format != "" && format != recovery.FormatRaw && format != recovery.FormatQCOW2:
+		return fmt.Errorf("%w: the format must be qcow2 or raw", errUsage)
+	case allowIncomplete && len(disks) == 0:
+		return fmt.Errorf("%w: -allow-incomplete requires -disk and cannot restore a whole machine", errUsage)
+	case metaOnly && len(disks) != 0:
+		return fmt.Errorf("%w: -meta-only cannot be combined with -disk", errUsage)
+	case metaOnly && define:
+		return fmt.Errorf("%w: -meta-only cannot be combined with -define", errUsage)
+	case len(disks) != 0 && (name != "" || define):
+		return fmt.Errorf("%w: -name and -define are for a whole machine", errUsage)
+	default:
+		return nil
+	}
 }
 
 // restoreDisks writes a single disk to the destination itself, and several to a directory.
@@ -380,10 +395,20 @@ func (s *settings) restoreMachine(
 	ctx context.Context,
 	repository recovery.Repository,
 	request recovery.MachineRequest,
-	define bool,
+	define, metaOnly bool,
 	logger *slog.Logger,
 ) error {
-	restored, err := recovery.Machine(ctx, repository, request)
+	var (
+		restored recovery.Restored
+		err      error
+	)
+
+	if metaOnly {
+		restored, err = recovery.Metadata(ctx, repository, request)
+	} else {
+		restored, err = recovery.Machine(ctx, repository, request)
+	}
+
 	if err != nil {
 		return fmt.Errorf("write the machine: %w", err)
 	}

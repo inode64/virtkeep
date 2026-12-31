@@ -517,3 +517,57 @@ func TestDiagnoseInterleavedDisks(t *testing.T) {
 		t.Errorf("disks = %+v, problem = %v", report.Disks, report.Problem)
 	}
 }
+
+type noDisksRepository struct{ fakeRepository }
+
+func (r noDisksRepository) Dump(ctx context.Context, snapshotID, path string, output io.Writer) error {
+	if strings.HasPrefix(path, "/"+region.Root) {
+		return errDump
+	}
+
+	return r.fakeRepository.Dump(ctx, snapshotID, path, output)
+}
+
+func TestMetadata(t *testing.T) {
+	t.Parallel()
+
+	source := noDisksRepository{
+		repository(
+			t,
+			nil,
+			entry{manifest.DomainPath, smallDomain},
+			entry{manifest.Path, `{"version":2}`},
+			entry{manifest.FirmwarePath, "nvram-data"},
+			entry{manifest.TPMPath + "/tpm2/state", "tpm-secret"},
+		),
+	}
+	directory := filepath.Join(t.TempDir(), "meta")
+
+	request := rawMachine(directory)
+	request.Format = recovery.FormatQCOW2
+	request.Name = "clone"
+
+	restored, err := recovery.Metadata(t.Context(), source, request)
+	if err != nil {
+		t.Fatalf("Metadata failed: %v", err)
+	}
+
+	if !strings.Contains(restored.Definition, "<name>clone</name>") ||
+		!strings.Contains(restored.Definition, "vda.qcow2") {
+		t.Errorf("adapted definition = %s", restored.Definition)
+	}
+
+	for _, name := range []string{
+		manifest.DomainFile, "domain.original.xml", "manifest.json", manifest.FirmwareFile, "tpm/tpm2/state",
+	} {
+		_, statErr := os.Stat(filepath.Join(directory, name))
+		if statErr != nil {
+			t.Errorf("missing restored metadata %s: %v", name, statErr)
+		}
+	}
+
+	_, statErr := os.Stat(filepath.Join(directory, "vda.qcow2"))
+	if !errors.Is(statErr, os.ErrNotExist) {
+		t.Errorf("disk image should not be created: %v", statErr)
+	}
+}
