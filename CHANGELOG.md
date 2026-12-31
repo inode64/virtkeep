@@ -63,3 +63,5 @@ This will be the first published version. Until now virtkeep was built from its 
   Omit `disks` to restore the whole machine. Both the CLI and MCP now reject an empty image format.
 - MCP rejects `null` in `secondary` and `machines`. Previously, a confirmed consolidation could delete
   snapshots in the primary repository or apply retention to all machines. Omit unused selectors.
+- `status` and MCP `get_status` now reject two configured names for the same local UUID. Previously,
+  one backup could make both entries look current. After a rename, keep only the current name in `machines`.

@@ -400,6 +400,8 @@ completa reciente se guarda una parcial, pueden aparecer a la vez `state=ok` y `
 última copia completa supera el límite de antigüedad o se adelanta más de una hora al reloj (`late`).
 El límite predeterminado es de 26 horas. `-max-age` sustituye a `backup.max_age` en esa consulta.
 Si la VM tiene un `max_age` positivo, prevalece sobre ambos.
+Si dos nombres configurados corresponden al mismo UUID, `status -json` termina con código 1 y deja vacía
+la salida estándar. Consulta la salida de error para ver los dos nombres y el UUID.
 
 Para recuperar, usa `-latest` (equivale a `-at latest`) o `-at` con una fecha u hora límite incluida.
 Se elige la última copia completa hasta ese momento, incluso si es de un día anterior. Una fecha sin hora
@@ -491,6 +493,10 @@ del conjunto del repositorio. Para leer todos los datos de una copia completa, u
 con su identificador o un prefijo único de al menos ocho caracteres. Al usar `-snapshot`, omite los nombres
 de VM y `-all`. La prueba usa por defecto `backup.directory` y borra los temporales sin arrancar la copia.
 
+Sin nombres de VM ni ID de snapshot, `verify` enumera por orden de configuración las VM sin copias de este
+hipervisor y comprueba las demás. También falla si una VM solo tiene copias incompletas.
+Con `-all`, si una copia está dañada, `verify` sigue comprobando las copias completas anteriores.
+
 `list`, `repositories`, `snapshots`, `inspect`, `status` y `mounts` admiten `-json`.
 
 `doctor`, `backup` (también con `-dry-run`), `list` y `restore -define` necesitan el libvirt local.
@@ -501,10 +507,20 @@ equipo, omite `machines` o escribe `machines: []`. Esto se aplica a `consolidate
 sin selección explícita. Dejar solo comentarios bajo `machines:` o un elemento de la lista vacío es un error.
 Usa `virtkeep consolidate -dry-run` para comprobar qué copias eliminaría la política.
 
-Si cambias el nombre de una VM, actualízalo también en `machines`. Estas cuatro órdenes usan el UUID de
-libvirt para incluir las copias anteriores, incluso si la VM está apagada. Cuando libvirt no proporciona el
-UUID, virtkeep busca el nombre en las copias de este equipo. Si lo han usado varios UUID, la orden se detiene.
-Si el nombre nuevo nunca ha aparecido en esas copias, `status` indica `never` hasta poder identificar la VM.
+Si cambias el nombre de una VM, sustituye el anterior en `machines`. Deja una sola entrada por VM.
+Estas cuatro órdenes usan el UUID de libvirt para incluir las copias anteriores, incluso si la VM está apagada.
+Cuando libvirt no proporciona el UUID, virtkeep busca el nombre en las copias de este equipo.
+Si esa búsqueda encuentra varios UUID, la orden se detiene. Si no encuentra ninguno, `status` indica `never`.
+
+Por ejemplo, tras cambiar el nombre de `site` a `web`, compara `host`, `machine` y `uuid` en el historial.
+Esta consulta funciona aunque ambos nombres sigan en la configuración.
+
+```sh
+virtkeep snapshots -json site web
+```
+
+Si ambos nombres corresponden al mismo UUID local, conserva la entrada de `web` con las opciones de copia
+y retención que quieras aplicar. Repite `virtkeep status -json`. Los snapshots anteriores conservan sus nombres.
 
 `snapshots` y la consulta MCP `list_snapshots` buscan en el historial de todos los UUID que han usado el nombre
 solicitado. MCP devuelve hasta 50 puntos por defecto. La CLI no tiene ese límite.
@@ -551,7 +567,7 @@ positivo para cambiar esa cantidad. Para diagnosticar una copia parcial usa
 
 En `get_status`, usa `{"max_age":"26h"}` para fijar el límite general de antigüedad. Revisa `state` y
 `latest_result` en cada elemento de `machines`. Una consulta MCP correcta puede devolver VM en estado
-`late` o `never`.
+`late` o `never`. Dos nombres configurados para un mismo UUID local producen un error de herramienta.
 
 `preview_backup` y `preview_consolidation` ejecutan las vistas previas de `backup` y `consolidate` con
 `-dry-run`. Aceptan una lista `machines`. La primera admite las políticas de copia, por ejemplo

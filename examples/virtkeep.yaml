@@ -90,6 +90,7 @@ backup:
 # With no names, "virtkeep backup" follows this list in order. With names it uses each one once,
 # in argument order. An unlisted machine uses the general settings and all its writable disks.
 # By default, consolidate, replicate, verify and status use this list for backups made by this host.
+# Keep one entry per VM. After a rename, replace the old name so both entries cannot point to the same UUID.
 # To maintain all machines in the repository, omit the key or write "machines: []".
 # A key with only comments below it or a blank item after a dash is an error.
 machines:

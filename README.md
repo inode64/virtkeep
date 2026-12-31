@@ -395,6 +395,8 @@ followed by a partial one can give `state=ok` and `latest_result=failed` togethe
 or its last complete backup exceeds the age limit or is more than one hour ahead of the clock (`late`).
 The default limit is 26 hours. `-max-age` overrides `backup.max_age` for this invocation. A machine's own
 positive `max_age` takes precedence over both.
+If two configured names resolve to the same UUID, `status -json` exits with code 1 and leaves standard
+output empty. Check standard error for both names and the UUID.
 
 To recover, use `-latest` (the same as `-at latest`) or `-at` with a date or time, which is included. The last complete
 backup up to that moment is chosen, even if it is from an earlier day. A date without a time includes the whole day.
@@ -486,6 +488,10 @@ with its ID or a unique prefix of at least eight characters. Omit machine names 
 `-snapshot`. The trial restore uses `backup.directory` by default and deletes the temporary files without
 booting the copy.
 
+With no machine names or snapshot ID, `verify` lists machines without a backup from this host in
+configuration order and still checks the others. A machine with only incomplete backups also fails
+verification. With `-all`, a damaged backup does not stop the checks of older complete backups.
+
 `list`, `repositories`, `snapshots`, `inspect`, `status` and `mounts` accept `-json`.
 
 `doctor`, `backup` (including `-dry-run`), `list` and `restore -define` need local libvirt.
@@ -496,10 +502,20 @@ omit `machines` or write `machines: []`. This applies to `consolidate`, `replica
 an explicit selection. Leaving just comments under `machines:` or a blank list item is an error.
 Run `virtkeep consolidate -dry-run` to check which snapshots the policy would delete.
 
-If you rename a machine, update `machines` too. These four commands use the UUID from libvirt to include
-earlier backups, even if the machine is off. When libvirt cannot supply the UUID, virtkeep looks for the name
-in backups made by this host. If several UUIDs used that name, the command stops. If the new name has never
-appeared in those backups, `status` reports `never` until it can identify the machine.
+If you rename a machine, replace its old name in `machines`. Keep just one entry per VM.
+These four commands use the UUID from libvirt to include earlier backups, even if the machine is off.
+When libvirt cannot supply the UUID, virtkeep looks for the name in backups made by this host.
+If that search finds several UUIDs, the command stops. If it finds none, `status` reports `never`.
+
+For example, after renaming `site` to `web`, compare `host`, `machine` and `uuid` in the saved history.
+This query works even if both names are still configured.
+
+```sh
+virtkeep snapshots -json site web
+```
+
+If both names belong to the same local UUID, keep the `web` entry with the intended backup and retention
+settings. Run `virtkeep status -json` again. The earlier snapshots keep their original names.
 
 `snapshots` and the MCP query `list_snapshots` search the history of every UUID that has used the requested name.
 MCP returns up to 50 points by default. The CLI has no such limit.
@@ -543,6 +559,7 @@ To diagnose a partial backup, use `inspect_snapshot` with `{"snapshot":"deadbeef
 
 With `get_status`, pass `{"max_age":"26h"}` to set the default age limit. Check each entry in `machines` for
 `state` and `latest_result`. A successful MCP query can return machines in the `late` or `never` state.
+Two configured names for one local UUID cause a tool error.
 
 `preview_backup` and `preview_consolidation` run the previews of `backup` and `consolidate` with `-dry-run`. They accept
 a list of `machines`. The first one accepts the backup policies, for example

@@ -112,6 +112,8 @@ la etiqueta `vm`; el nombre que tenían al copiarlas está en `name`. Si varios 
 configurada solo cuenta en `status` las copias hechas desde su propio hipervisor, porque otra puede llamarse igual.
 Para asociar las VM de la configuración con su historial, la CLI consulta el UUID en libvirt o lo deduce de los
 nombres guardados en el repositorio ([ADR 8](docs/adr/0008-identidad-de-vm.md)).
+Antes de calcular el estado, `status` y `get_status` comprueban que cada UUID local identificado tenga
+un solo nombre configurado ([ADR 26](docs/adr/0026-identidad-unica-en-estado.md)).
 
 ### Asistentes de IA (`virtkeep mcp`)
 

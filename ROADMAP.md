@@ -94,5 +94,6 @@ binario.
 | Rechazo de un destino principal sin valor | [ADR 23](docs/adr/0023-repositorio-principal-vacio.md) |
 | Selección de discos y formato al restaurar | [ADR 24](docs/adr/0024-opciones-de-restauracion-vacias.md) |
 | Selección de repositorio y máquinas en MCP | [ADR 25](docs/adr/0025-selectores-nulos-mcp.md) |
+| Identidad única por VM al consultar el estado | [ADR 26](docs/adr/0026-identidad-unica-en-estado.md) |
 | `restic mount` como fuente para navegar | Funciona en local; medir en remoto |
 | Montaje de los sistemas de ficheros del invitado | `guestmount`, o el disco como fichero |

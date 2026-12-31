@@ -332,7 +332,9 @@ completa por su identificador o un prefijo único de al menos ocho caracteres en
 Esta opción prescinde de la lista de VM de la configuración y es incompatible con nombres de VM y con `-all`.
 En ambos casos se mantiene la comprobación general del repositorio y se admite `-secondary`.
 
-Un problema no detiene las demás comprobaciones. Una VM configurada sin ninguna copia también es un fallo.
+Sin nombres ni `-snapshot`, se enumeran por orden de configuración las VM sin copias de este hipervisor.
+Si una VM seleccionada solo tiene copias incompletas, la verificación también falla.
+En ambos casos se comprueban las demás VM seleccionadas.
 
 `restic check` bloquea el repositorio en exclusiva: mientras lee, las copias esperan. Con muchos datos conviene leer una
 parte pequeña cada vez. El [apartado 6](#bloqueos) dice qué hacen las demás órdenes.
