@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/inode64/virtkeep/internal/browse"
@@ -235,6 +236,26 @@ func addAction[Input any](
 	addTool(server, name, description, hints, action)
 }
 
+func inputSchema[Input any]() *jsonschema.Schema {
+	schema, err := jsonschema.For[Input](nil)
+	if err != nil {
+		// Like mcp.AddTool, fail at registration if a Go tool definition cannot be represented.
+		panic(err)
+	}
+
+	// The inferred pointer and slice types allow null, which would silently select the primary
+	// repository or the default machines before the handler could distinguish it from omission.
+	if secondary := schema.Properties["secondary"]; secondary != nil {
+		secondary.Type, secondary.Types = "string", nil
+	}
+
+	if machines := schema.Properties["machines"]; machines != nil {
+		machines.Type, machines.Types = "array", nil
+	}
+
+	return schema
+}
+
 func addTool[Input any](
 	server *mcp.Server,
 	name, description string,
@@ -244,6 +265,7 @@ func addTool[Input any](
 	var tool mcp.Tool
 
 	tool.Name, tool.Description, tool.Annotations = name, description, &hints
+	tool.InputSchema = inputSchema[Input]()
 
 	mcp.AddTool(
 		server,

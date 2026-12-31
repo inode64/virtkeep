@@ -2,8 +2,10 @@ package main
 
 import (
 	"encoding/json/v2"
+	"errors"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -15,6 +17,7 @@ import (
 
 const (
 	machinesKey      = "machines"
+	secondaryKey     = "secondary"
 	destinationField = "destination"
 	limitField       = "limit"
 	fromField        = "from"
@@ -228,7 +231,7 @@ esac`)
 	}
 
 	for _, tool := range []string{toolStatus, toolSnapshots} {
-		text, failed = ask(t, session, tool, map[string]string{"secondary": "usb"})
+		text, failed = ask(t, session, tool, map[string]string{secondaryKey: "usb"})
 		if failed || !strings.Contains(text, webName) {
 			t.Errorf("%s on usb = %s", tool, text)
 		}
@@ -240,7 +243,7 @@ esac`)
 	}
 
 	for _, name := range []string{"", "missing"} {
-		text, failed = ask(t, session, toolInspect, map[string]string{"secondary": name, "snapshot": "12345678"})
+		text, failed = ask(t, session, toolInspect, map[string]string{secondaryKey: name, "snapshot": "12345678"})
 		if !failed || !strings.Contains(text, "no secondary") {
 			t.Errorf("inspect on %q = %s", name, text)
 		}
@@ -408,6 +411,32 @@ func checkActionHints(t *testing.T, session *mcp.ClientSession) {
 	}
 }
 
+func TestAssistantRejectsNullSelectors(t *testing.T) {
+	t.Parallel()
+
+	called := filepath.Join(t.TempDir(), "called")
+	session := connectAssistant(t, keepOne, `: > "`+called+`"; echo '[]'`, true)
+
+	for _, tool := range []string{toolSnapshots, toolPreviewConsolidation, config.Consolidate, config.Verify} {
+		for _, field := range []string{secondaryKey, machinesKey} {
+			args := map[string]any{field: nil}
+			if tool == config.Consolidate {
+				args["confirm"] = true
+			}
+
+			text, failed := ask(t, session, tool, args)
+			if !failed || !strings.Contains(text, field) {
+				t.Errorf("%s with null %s: %s", tool, field, text)
+			}
+		}
+	}
+
+	_, err := os.Stat(called)
+	if !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("expected no calls to Restic, stat returned %v", err)
+	}
+}
+
 func TestAssistantConfirmation(t *testing.T) {
 	t.Parallel()
 
@@ -431,6 +460,13 @@ esac`
 	text, failed = ask(t, session, config.Consolidate, input)
 	if failed || !strings.Contains(text, "s1") || strings.Contains(text, "s2") {
 		t.Errorf("consolidation: %s", text)
+	}
+
+	input[machinesKey] = []string{}
+
+	text, failed = ask(t, session, config.Consolidate, input)
+	if failed || !strings.Contains(text, "s1") {
+		t.Errorf("default machine selection: %s", text)
 	}
 
 	text, failed = ask(t, session, "verify", map[string]any{"snapshot": "12345678", "all": true})
