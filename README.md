@@ -300,7 +300,8 @@ room for a permanent primary repository and you want to replicate the points in 
 
 ### Commands
 
-In the examples, replace `1a2b3c4d` with the identifier of a complete backup that `snapshots` shows.
+Replace `1a2b3c4d` and `5e6f7890` with IDs of complete backups from `snapshots`.
+The examples with `5e6f7890` require a backup containing both `vda` and `vdb`.
 
 ```sh
 virtkeep doctor         # check the configuration, the repository and each machine
@@ -337,11 +338,20 @@ virtkeep restore -at "2026-01-31 18:30" web /srv/previous
 virtkeep restore -at yesterday -disk vda web /srv/yesterday.raw
 virtkeep restore 1a2b3c4d /srv/web                 # write the machine to a new directory; -define also defines it
 virtkeep restore -disk vda 1a2b3c4d /srv/vda.raw   # only one disk
+virtkeep restore -disk vda -format qcow2 1a2b3c4d /srv/vda.qcow2
 ```
 
-To restore several disks from a backup that has them, repeat `-disk` and give a new directory as the destination. For
-example, `virtkeep restore -disk vda -disk vdb 1a2b3c4d /srv/disks`. Check first with `inspect` which disks were
-stored. The backup of `web` in the example only has `vda`.
+By default, `restore` writes qcow2 images for a whole machine and raw images when you select disks with `-disk`.
+The filename extension has no effect. To override the default, use `-format raw` or `-format qcow2`.
+An empty `-format` is an error.
+
+For one disk, give a new filename. For several disks, repeat `-disk` and give a new directory.
+Check the names with `inspect` first. The backup of `web` above contains only `vda`. The next example uses
+a different backup with two disks and creates `vda.raw` and `vdb.raw` in `/srv/disks`.
+
+```sh
+virtkeep restore -disk vda -disk vdb 5e6f7890 /srv/disks
+```
 
 Each `browse` command keeps the terminal busy until the session ends. Use another terminal to copy files and press
 Ctrl+C in the first one to unmount. With `-raw`, open the images in an isolated machine and read-only. See the
@@ -584,6 +594,7 @@ virtkeep mcp -allow-write -recovery-root /srv/recovery
 | `list_mounts` | `{}` |
 | `unmount` | `{"directory":"files"}` |
 | `restore` | `{"snapshot":"1a2b3c4d","disks":["vda"],"destination":"disk.raw"}` |
+| `restore` | `{"snapshot":"5e6f7890","disks":["vda","vdb"],"format":"qcow2","destination":"disks"}` |
 | `restore` | `{"machine":"web","latest":true,"destination":"latest"}` |
 | `restore` | `{"machine":"web","at":"yesterday","destination":"yesterday"}` |
 | `mount` | `{"machine":"deadbeef","directory":"files","allow_incomplete":true,"raw":true}` |
@@ -593,8 +604,12 @@ The answers of the recovery include `selected`, `skipped` and `warnings` next to
 the restored machine does not have, or still takes from the original host. For the rescue, `allow_incomplete` applies
 the same restrictions as on the command line.
 
-In `restore`, choose `snapshot`, or `machine` with `at` or `latest: true`. For `mount` and `browse` you can leave both
-selectors out. `at` accepts the same values as on the command line.
+In `restore`, choose `snapshot`, or `machine` with `at` or `latest: true`. Omit `disks` for the whole machine
+or supply one or more disk names. Both `"disks": []` and `"disks": null` are errors. Omit `format` for the same
+defaults as on the command line. An empty string is invalid. The two-disk example creates `disks/vda.qcow2`
+and `disks/vdb.qcow2` under the recovery root.
+
+For `mount` and `browse` you can leave both time selectors out. `at` accepts the same values as on the command line.
 
 `mount` and `browse` also accept the ID of the snapshot in `machine` without selectors, and `raw: true` to see the
 images. The session of `mount` goes on when the request ends. Use `unmount` to release the repository. The query

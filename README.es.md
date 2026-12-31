@@ -304,7 +304,8 @@ también los puntos intermedios, usa [secundarios](RESTIC_DESIGN.md#8-replicaci�
 
 ### Órdenes
 
-En los ejemplos, sustituye `1a2b3c4d` por el identificador de una copia completa que muestre `snapshots`.
+Sustituye `1a2b3c4d` y `5e6f7890` por identificadores de copias completas que muestre `snapshots`.
+Los ejemplos con `5e6f7890` requieren una copia que contenga tanto `vda` como `vdb`.
 
 ```sh
 virtkeep doctor         # comprueba la configuración, el repositorio y cada VM
@@ -341,11 +342,20 @@ virtkeep restore -at "2026-01-31 18:30" web /srv/anterior
 virtkeep restore -at yesterday -disk vda web /srv/ayer.raw
 virtkeep restore 1a2b3c4d /srv/web                 # escribe la VM en un directorio nuevo; con -define, la da de alta
 virtkeep restore -disk vda 1a2b3c4d /srv/vda.raw   # solo un disco
+virtkeep restore -disk vda -format qcow2 1a2b3c4d /srv/vda.qcow2
 ```
 
-Para restaurar varios discos desde una copia que los contenga, repite `-disk` y da como destino un directorio
-nuevo. Por ejemplo, `virtkeep restore -disk vda -disk vdb 1a2b3c4d /srv/discos`. Comprueba antes con `inspect`
-qué discos se guardaron. La copia de `web` del ejemplo solo contiene `vda`.
+Por defecto, `restore` escribe imágenes qcow2 al recuperar una VM entera y raw al seleccionar discos con `-disk`.
+La extensión del fichero no influye. Para cambiar el formato, usa `-format raw` o `-format qcow2`.
+Dejar `-format` vacío es un error.
+
+Para un disco, indica un fichero nuevo. Para varios, repite `-disk` e indica un directorio nuevo.
+Comprueba antes los nombres con `inspect`. La copia de `web` del ejemplo anterior solo contiene `vda`.
+El siguiente ejemplo usa otra copia con dos discos y crea `vda.raw` y `vdb.raw` en `/srv/discos`.
+
+```sh
+virtkeep restore -disk vda -disk vdb 5e6f7890 /srv/discos
+```
 
 Cada orden `browse` ocupa el terminal hasta que termina la sesión. Usa otro terminal para copiar archivos y
 pulsa Ctrl+C en el primero para desmontar. Con `-raw`, abre las imágenes en una VM aislada y en modo de
@@ -593,6 +603,7 @@ virtkeep mcp -allow-write -recovery-root /srv/recuperacion
 | `list_mounts` | `{}` |
 | `unmount` | `{"directory":"consulta"}` |
 | `restore` | `{"snapshot":"1a2b3c4d","disks":["vda"],"destination":"disco.raw"}` |
+| `restore` | `{"snapshot":"5e6f7890","disks":["vda","vdb"],"format":"qcow2","destination":"discos"}` |
 | `restore` | `{"machine":"web","latest":true,"destination":"ultima"}` |
 | `restore` | `{"machine":"web","at":"yesterday","destination":"ayer"}` |
 | `mount` | `{"machine":"deadbeef","directory":"consulta","allow_incomplete":true,"raw":true}` |
@@ -602,8 +613,12 @@ Las respuestas de recuperación incluyen `selected`, `skipped` y `warnings` junt
 qué le falta a la VM restaurada o qué sigue cogiendo del anfitrión original. Para el rescate, `allow_incomplete`
 aplica las mismas restricciones que en la CLI.
 
-En `restore` elige `snapshot` o bien `machine` con `at` o `latest: true`. Para `mount` y `browse` puedes omitir
-ambos selectores. `at` admite los mismos valores que en la CLI.
+En `restore` elige `snapshot` o bien `machine` con `at` o `latest: true`. Omite `disks` para recuperar la VM entera
+o indica uno o más nombres de disco. Tanto `"disks": []` como `"disks": null` son errores. Omite `format` para
+usar los mismos valores predeterminados que en la CLI. Una cadena vacía es un error. El ejemplo de dos discos
+crea `discos/vda.qcow2` y `discos/vdb.qcow2` bajo el directorio de recuperación.
+
+Para `mount` y `browse` puedes omitir ambos selectores de tiempo. `at` admite los mismos valores que en la CLI.
 
 `mount` y `browse` aceptan también el ID del snapshot en `machine` sin selectores y `raw: true` para ver
 las imágenes. La sesión de `mount` continúa al terminar la petición. Usa `unmount` para liberar el repositorio.

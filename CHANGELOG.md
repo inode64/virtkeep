@@ -59,3 +59,5 @@ This will be the first published version. Until now virtkeep was built from its 
 - A null `restic` section or a blank `restic.repository` now stops the command before Restic starts.
   Previously, maintenance could act on a different repository inherited from the environment.
   To use `RESTIC_REPOSITORY` or `RESTIC_REPOSITORY_FILE`, omit the `repository` key.
+- MCP `restore` now rejects an empty or null `disks` list, which previously restored the whole machine.
+  Omit `disks` to restore the whole machine. Both the CLI and MCP now reject an empty image format.

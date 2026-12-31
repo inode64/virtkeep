@@ -22,6 +22,11 @@ Solo las regiones declaradas de ceros en el manifiesto se leen como ceros.
 
 ## 2. Restaurar un disco
 
+Con un solo `-disk`, el destino es un fichero nuevo. Al seleccionar discos se usa raw por defecto,
+independientemente de la extensión. Se puede indicar `-format raw` o `-format qcow2`.
+En MCP, `disks` debe contener al menos un nombre si se incluye. Una lista vacía o nula y un formato vacío
+se rechazan antes de leer el repositorio ([ADR 24](docs/adr/0024-opciones-de-restauracion-vacias.md)).
+
 1. Localizar el snapshot y leer su manifiesto. Rechazar versiones desconocidas, listas de discos vacías y nombres
    repetidos ([ADR 5](docs/adr/0005-validacion-de-discos.md)).
 2. Crear el destino, un fichero nuevo con el tamaño virtual exacto. Si ya existe algo con ese nombre, es un error: no
@@ -42,8 +47,10 @@ los discos de una copia son del mismo instante y sirven juntos.
 
 ## 3. Restaurar una VM
 
-`virtkeep restore <snapshot> <directorio>` crea el directorio con `<disco>.qcow2`, `nvram.fd`, `tpm/`, `domain.xml`,
-`domain.original.xml` y `manifest.json`, y lo borra si algo falla. No necesita libvirt, salvo con `-define`.
+`virtkeep restore <snapshot> <directorio>` crea un directorio con las imágenes `<disco>.qcow2`, `domain.xml`,
+`domain.original.xml` y `manifest.json`. También recupera `nvram.fd` y `tpm/` si se guardaron en la copia.
+En MCP se omite `disks` para recuperar la VM entera. Si falla la restauración, se borra el directorio.
+La opción `-define` necesita libvirt y se ejecuta una vez restaurados los ficheros.
 
 - `domain.xml` es la definición adaptada a los ficheros nuevos y `domain.original.xml`, la de la VM original. La
   adaptada no contiene ninguna ruta de los discos, la NVRAM ni el TPM de la original: dos VM que escriben en el mismo
