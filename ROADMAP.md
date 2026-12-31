@@ -96,5 +96,6 @@ binario.
 | Selección de repositorio y máquinas en MCP | [ADR 25](docs/adr/0025-selectores-nulos-mcp.md) |
 | Identidad única por VM al consultar el estado | [ADR 26](docs/adr/0026-identidad-unica-en-estado.md) |
 | Etiquetas contradictorias en un snapshot | [ADR 27](docs/adr/0027-etiquetas-contradictorias.md) |
+| Descubrimiento automático de VM por filtros y etiquetas | [ADR 28](docs/adr/0028-descubrimiento-automatico.md) |
 | `restic mount` como fuente para navegar | Funciona en local; medir en remoto |
 | Montaje de los sistemas de ficheros del invitado | `guestmount`, o el disco como fichero |

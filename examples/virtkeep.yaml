@@ -89,6 +89,16 @@ backup:
 # Suppress doctor and status warnings for intentionally unmanaged local domains.
 # exclude_machines: [sandbox]
 
+# Automatically discover local libvirt domains in addition to the explicit machines list below.
+# Omit the key to disable discovery, or write "discover: {}" for all running domains not excluded.
+# Tags are read from <title>/<description> ("virtkeep:<tag>") and libvirt metadata
+# (<tags xmlns="https://github.com/inode64/virtkeep"><tag>...</tag></tags>).
+# discover:
+#   state: running          # running (default) or all
+#   include: ["web-*", "db-*"]
+#   exclude: ["*-tmp"]
+#   tags: [prod]
+
 # With no names, "virtkeep backup" follows this list in order. With names it uses each one once,
 # in argument order. An unlisted machine uses the general settings and all its writable disks.
 # By default, consolidate, replicate, verify and status use this list for backups made by this host.

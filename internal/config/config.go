@@ -35,6 +35,9 @@ const (
 
 	// A smaller region would create too many files for restic.
 	minRegionSize Size = 64 << 10
+
+	includeKey = "include"
+	excludeKey = "exclude"
 )
 
 var (
@@ -57,6 +60,7 @@ type Config struct {
 	Notifiers map[string]notify.Channel `yaml:"notifiers"`
 	// Secondaries are the repositories that receive a copy of the backups, by name. See Secondary.
 	Secondaries     map[string]Restic `yaml:"secondaries"`
+	Discover        *Discover         `yaml:"discover"`
 	Libvirt         Libvirt           `yaml:"libvirt"`
 	Restic          Restic            `yaml:"restic"`
 	ExcludeMachines []string          `yaml:"exclude_machines"`
@@ -302,6 +306,7 @@ func (c *Config) decode(data []byte) error {
 		c.ValidatePaths(),
 		c.Restic.validate(),
 		c.Restic.validateRotation(),
+		c.validateDiscover(),
 		validateMachines(c.Machines, c.ExcludeMachines),
 		validateNotifiers(c.Notifiers),
 		validateChecks(c.Healthchecks),
@@ -314,6 +319,7 @@ func (c *Config) decode(data []byte) error {
 func requireValues(data []byte) error {
 	var written struct {
 		Backup      map[string]any   `yaml:"backup"`
+		Discover    map[string]any   `yaml:"discover"`
 		Restic      map[string]any   `yaml:"restic"`
 		Retention   map[string]any   `yaml:"retention"`
 		Secondaries map[string]any   `yaml:"secondaries"`
@@ -322,6 +328,7 @@ func requireValues(data []byte) error {
 
 	// Omission keeps these collections empty. An explicit null clears them to nil.
 	written.Backup = map[string]any{}
+	written.Discover = map[string]any{}
 	written.Restic = map[string]any{}
 	written.Machines = []map[string]any{}
 	written.Secondaries = map[string]any{}
@@ -331,37 +338,39 @@ func requireValues(data []byte) error {
 		return fmt.Errorf("%w: %w", errInvalid, err)
 	}
 
-	err = requireBackupValues(written.Backup)
-	if err != nil {
-		return err
-	}
+	err = errors.Join(
+		requireDiscoverValues(written.Discover),
+		requireBackupValues(written.Backup),
+		requireResticValues(written.Restic),
+		requireRetentionValues(written.Retention),
+		requireSecondariesMap(written.Secondaries),
+		requireMachinesList(written.Machines),
+	)
 
-	err = requireResticValues(written.Restic)
-	if err != nil {
-		return err
-	}
+	return err
+}
 
-	if written.Secondaries == nil {
+func requireSecondariesMap(secondaries map[string]any) error {
+	if secondaries == nil {
 		return fmt.Errorf(
 			"%w: secondaries has no value: omit the key or write {} for no secondary repositories",
 			errInvalid,
 		)
 	}
 
-	err = requireRetentionValues(written.Retention)
-	if err != nil {
-		return err
-	}
+	return nil
+}
 
-	if written.Machines == nil {
+func requireMachinesList(machines []map[string]any) error {
+	if machines == nil {
 		return fmt.Errorf(
 			"%w: machines has no value: omit the key or write [] for all machines during maintenance",
 			errInvalid,
 		)
 	}
 
-	for _, machine := range written.Machines {
-		err = requireMachineValues(machine)
+	for _, machine := range machines {
+		err := requireMachineValues(machine)
 		if err != nil {
 			return err
 		}
@@ -448,7 +457,7 @@ func requireRetentionValues(policy map[string]any) error {
 }
 
 func checkDiskLists(machine map[string]any) error {
-	for _, option := range []string{"include", "exclude"} {
+	for _, option := range []string{includeKey, excludeKey} {
 		value, found := machine[option]
 		if !found {
 			continue
@@ -473,7 +482,7 @@ func validateTargets(option string, value any) error {
 		return errDiskTarget
 	}
 
-	if option == "include" && len(targets) == 0 {
+	if option == includeKey && len(targets) == 0 {
 		return errEmptyInclude
 	}
 

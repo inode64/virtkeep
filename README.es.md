@@ -493,6 +493,13 @@ UID y GID de QEMU. La comprobación de paso usa los bits de modo. No evalúa ACL
 Con `machines` configurado, `doctor` y `status` avisan por stderr si falta alguna VM local, incluso apagada.
 Usa `exclude_machines: [laboratorio]` para silenciar ese aviso. La selección de copias se mantiene.
 
+Para copiar VM locales automáticamente sin listarlas una a una, añade la sección `discover` (`discover: {}` selecciona
+todas las VM activas que no estén en `exclude_machines`). Puedes filtrar por `state` (`running` o `all`), patrones
+glob en `include`/`exclude` y `tags`. Las etiquetas se leen de palabras `virtkeep:<etiqueta>` en `<title>` o
+`<description>` de libvirt o de `<tags><tag>...</tag></tags>` en `<metadata>` bajo
+`https://github.com/inode64/virtkeep`. Las entradas de `machines` conservan su orden y opciones; `virtkeep list -json`
+muestra las etiquetas detectadas (`tags`).
+
 **Compatibilidad**. Actualiza también los equipos de restauración y verificación antes de generar copias con
 [manifiesto v2](docs/adr/0009-manifiesto-v2.md). Esta versión sigue leyendo las copias v1.
 

@@ -75,3 +75,5 @@ This will be the first published version. Until now virtkeep was built from its 
 - Empty values in `-disk`, `-mount`, MCP `disks` and `file_systems`, as well as `"file_systems": null`,
   are now rejected before opening the repository.
 - Email notifier validation now rejects SMTP ports outside 1–65535.
+- Added automatic local VM discovery via `discover` (`state`, `include`/`exclude` globs and libvirt tags from
+  `<title>`, `<description>` or `<metadata>`), while preserving per-VM overrides in `machines`.

@@ -80,7 +80,7 @@ machines:
 	add("other", "unknown", "here", "")
 	add("same", "by-id", "here", "f")
 
-	expected, err := values.expected(points, "here", map[string]string{"renamed": "live"})
+	expected, err := values.expected(values.Machines, points, "here", map[string]string{"renamed": "live"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ machines:
 	add("old", "another", "here", "g")
 	add("renamed", "third", "here", "h")
 
-	_, err = values.expected(points, "here", nil)
+	_, err = values.expected(values.Machines, points, "here", nil)
 	if err == nil || !strings.Contains(err.Error(), "previous and third used the name renamed") {
 		t.Errorf("ambiguous names: %v", err)
 	}

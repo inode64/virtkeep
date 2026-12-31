@@ -31,19 +31,30 @@ const oldQCOW2 = "QFI\xfb\x00\x00\x00\x02"
 type domainXML struct {
 	XMLName xml.Name `xml:"domain"`
 	// ID is empty when the machine is off.
-	ID       string          `xml:"id,attr"`
-	NVRAM    nvramXML        `xml:"os>nvram"`
-	VarStore varStoreXML     `xml:"os>varstore"`
-	Kernel   string          `xml:"os>kernel"`
-	Initrd   string          `xml:"os>initrd"`
-	DTB      string          `xml:"os>dtb"`
-	Disks    []domainDiskXML `xml:"devices>disk"`
-	TPM      []tpmXML        `xml:"devices>tpm>backend"`
-	Labels   []labelXML      `xml:"seclabel"`
-	Host     []hostDeviceXML `xml:"devices>hostdev"`
-	Shared   []sharedXML     `xml:"devices>filesystem"`
-	Memory   []string        `xml:"devices>memory>source>path"`
-	Pstore   []struct{}      `xml:"devices>pstore"`
+	ID          string          `xml:"id,attr"`
+	Title       string          `xml:"title"`
+	Description string          `xml:"description"`
+	Metadata    metadataXML     `xml:"metadata"`
+	NVRAM       nvramXML        `xml:"os>nvram"`
+	VarStore    varStoreXML     `xml:"os>varstore"`
+	Kernel      string          `xml:"os>kernel"`
+	Initrd      string          `xml:"os>initrd"`
+	DTB         string          `xml:"os>dtb"`
+	Disks       []domainDiskXML `xml:"devices>disk"`
+	TPM         []tpmXML        `xml:"devices>tpm>backend"`
+	Labels      []labelXML      `xml:"seclabel"`
+	Host        []hostDeviceXML `xml:"devices>hostdev"`
+	Shared      []sharedXML     `xml:"devices>filesystem"`
+	Memory      []string        `xml:"devices>memory>source>path"`
+	Pstore      []struct{}      `xml:"devices>pstore"`
+}
+
+type metadataXML struct {
+	Tags []metadataTagsXML `xml:"https://github.com/inode64/virtkeep tags"`
+}
+
+type metadataTagsXML struct {
+	Values []string `xml:"tag"`
 }
 
 // sharedXML is a directory of the host that the machine can use.
@@ -173,6 +184,40 @@ func decodeDomain(definition string, parts any) error {
 	}
 
 	return nil
+}
+
+// extractTags reads discovery tags from virtkeep metadata (<tags><tag>...) and "virtkeep:<tag>" tokens in title or
+// description.
+func extractTags(definition domainXML) []string {
+	var tags []string
+
+	for _, group := range definition.Metadata.Tags {
+		for _, value := range group.Values {
+			if trimmed := strings.TrimSpace(value); trimmed != "" {
+				tags = append(tags, trimmed)
+			}
+		}
+	}
+
+	const prefix = markPrefix + ":"
+
+	for _, text := range [...]string{definition.Title, definition.Description} {
+		for word := range strings.FieldsSeq(text) {
+			tag, found := strings.CutPrefix(word, prefix)
+			if !found {
+				continue
+			}
+
+			tag = strings.TrimRight(tag, ",.;:")
+			if tag != "" {
+				tags = append(tags, tag)
+			}
+		}
+	}
+
+	slices.Sort(tags)
+
+	return slices.Compact(tags)
 }
 
 // parse fills the parts of the domain that come from its live definition.

@@ -4,27 +4,92 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"slices"
 
 	"github.com/inode64/virtkeep/internal/catalog"
+	"github.com/inode64/virtkeep/internal/config"
 	"github.com/inode64/virtkeep/internal/hypervisor"
 )
 
+var errNoDiscovered = errors.New("no local machine matches the discovery filters")
+
+func (s *settings) backupMachines(ctx context.Context) ([]config.Machine, error) {
+	switch {
+	case s.flags.NArg() != 0:
+		return s.BackupMachines(s.flags.Args()), nil
+	case s.Discover != nil:
+		machines, _, err := s.resolveMachines(ctx)
+		if err != nil {
+			return nil, err
+		}
+
+		if len(machines) == 0 {
+			return nil, errNoDiscovered
+		}
+
+		return machines, nil
+	case len(s.Machines) == 0:
+		return nil, fmt.Errorf("%w: name a machine, or list them in the configuration file", errUsage)
+	default:
+		return s.Machines, nil
+	}
+}
+
+func (s *settings) doctorMachines(ctx context.Context) []config.Machine {
+	if s.Discover == nil {
+		return s.Machines
+	}
+
+	discovered, _, err := s.resolveMachines(ctx)
+	if err != nil {
+		return s.Machines
+	}
+
+	return discovered
+}
+
+// resolveMachines returns configured machines plus any matching discovered domains when discovery is enabled.
+func (s *settings) resolveMachines(ctx context.Context) ([]config.Machine, map[string]string, error) {
+	if s.Discover == nil {
+		return s.Machines, nil, nil
+	}
+
+	client, err := s.connect()
+	if err != nil {
+		return nil, nil, err
+	}
+
+	discovered, err := client.Discover(ctx)
+
+	err = errors.Join(err, client.Close())
+	if err != nil {
+		return nil, nil, fmt.Errorf("discover local machines: %w", err)
+	}
+
+	identifiers := make(map[string]string, len(discovered))
+	for _, domain := range discovered {
+		identifiers[domain.Name] = domain.UUID.String()
+	}
+
+	return s.MergeDiscovered(discovered), identifiers, nil
+}
+
 // expected associates the current configuration with the entire history of each local domain.
 func (s *settings) expected(
-	points []catalog.Point, host string, identifiers map[string]string,
+	machines []config.Machine, points []catalog.Point, host string, identifiers map[string]string,
 ) ([]catalog.Expected, error) {
-	expected := make([]catalog.Expected, 0, len(s.Machines))
+	expected := make([]catalog.Expected, 0, len(machines))
 
 	var missing []string
 
-	for _, machine := range s.Machines {
+	for _, machine := range machines {
 		identifier := identifiers[machine.Name]
 		switch {
 		case identifier != "":
-		case len(s.Machines) == 1:
+		case len(machines) == 1:
 			var err error
 
 			identifier, err = catalog.Resolve(points, machine.Name, host)
@@ -106,6 +171,10 @@ func (s *settings) inventory(
 	ids, err := client.DomainIDs(ctx)
 	if err != nil {
 		return nil, warnInventory(output, err)
+	}
+
+	if s.Discover != nil {
+		return ids, nil
 	}
 
 	for _, name := range slices.Sorted(maps.Keys(ids)) {

@@ -104,7 +104,8 @@ func (s *settings) machines(ctx context.Context) ([]listedMachine, error) {
 
 	listed := make([]listedMachine, 0, len(machines))
 	for _, machine := range machines {
-		listed = append(listed, listedMachine{Machine: machine, Configured: s.Configured(machine.Name)})
+		configured := s.Configured(machine.Name) || s.MatchesDiscovery(machine.Name, machine.Running, machine.Tags)
+		listed = append(listed, listedMachine{Machine: machine, Configured: configured})
 	}
 
 	return listed, nil
@@ -282,7 +283,7 @@ func writeStatus(output io.Writer, statuses []catalog.Status) error {
 // status checks the configured machines, or without them every machine of the repository, which is what another host
 // that has lost the first one can do.
 func (s *settings) status(ctx context.Context, warnings io.Writer) ([]catalog.Status, error) {
-	identifiers, err := s.domainIDs(ctx, warnings)
+	machines, identifiers, err := s.resolveStatusMachines(ctx, warnings)
 	if err != nil {
 		return nil, err
 	}
@@ -294,7 +295,7 @@ func (s *settings) status(ctx context.Context, warnings io.Writer) ([]catalog.St
 		return nil, err
 	}
 
-	if len(s.Machines) == 0 {
+	if len(machines) == 0 {
 		return catalog.Check(points, catalog.Everything(points, s.Backup.MaxAge), time.Now()), nil
 	}
 
@@ -303,7 +304,7 @@ func (s *settings) status(ctx context.Context, warnings io.Writer) ([]catalog.St
 		return nil, err
 	}
 
-	expected, err := s.expected(points, host, identifiers)
+	expected, err := s.expected(machines, points, host, identifiers)
 	if err != nil {
 		return nil, err
 	}
@@ -315,6 +316,18 @@ func (s *settings) status(ctx context.Context, warnings io.Writer) ([]catalog.St
 	}
 
 	return catalog.Check(points, expected, time.Now()), nil
+}
+
+func (s *settings) resolveStatusMachines(
+	ctx context.Context, warnings io.Writer,
+) ([]config.Machine, map[string]string, error) {
+	if s.Discover != nil {
+		return s.resolveMachines(ctx)
+	}
+
+	identifiers, err := s.domainIDs(ctx, warnings)
+
+	return s.Machines, identifiers, err
 }
 
 // The caller releases the medium after the last operation on the selected snapshots.

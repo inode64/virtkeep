@@ -15,8 +15,17 @@ import (
 type Machine struct {
 	Name    string    `json:"name"`
 	Disks   []Disk    `json:"disks"`
+	Tags    []string  `json:"tags,omitzero"`
 	UUID    uuid.UUID `json:"uuid"`
 	Running bool      `json:"running"`
+}
+
+// Discovered identifies a local domain and its metadata for automatic selection.
+type Discovered struct {
+	Name    string
+	Tags    []string
+	UUID    uuid.UUID
+	Running bool
 }
 
 // Disk is a disk of a machine.
@@ -76,9 +85,9 @@ func (c *Client) machine(ctx context.Context, handle libvirt.Domain, selection D
 		return Machine{}, fmt.Errorf("get the definition: %w", err)
 	}
 
-	machine := Machine{Name: handle.Name, UUID: uuid.UUID(handle.UUID), Running: active != 0, Disks: nil}
+	machine := Machine{Name: handle.Name, UUID: uuid.UUID(handle.UUID), Running: active != 0, Disks: nil, Tags: nil}
 
-	machine.Disks, err = parseDisks(description, selection, c.volumeResolver(ctx))
+	machine.Disks, machine.Tags, err = parseMachine(description, selection, c.volumeResolver(ctx))
 	if err != nil {
 		return Machine{}, err
 	}
@@ -112,12 +121,14 @@ func (c *Client) DiskSize(ctx context.Context, domain Domain, disk string) (uint
 	return capacity, nil
 }
 
-func parseDisks(description string, selection DiskSelection, resolve func(diskSourceXML) string) ([]Disk, error) {
+func parseMachine(
+	description string, selection DiskSelection, resolve func(diskSourceXML) string,
+) ([]Disk, []string, error) {
 	var definition domainXML
 
 	err := decodeDomain(description, &definition)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	disks := make([]Disk, 0, len(definition.Disks))
@@ -131,7 +142,65 @@ func parseDisks(description string, selection DiskSelection, resolve func(diskSo
 		})
 	}
 
-	return disks, nil
+	return disks, extractTags(definition), nil
+}
+
+// Discover lists local domains with their running state and discovery tags, without inspecting disk sizes.
+func (c *Client) Discover(ctx context.Context) ([]Discovered, error) {
+	handles, err := c.domains(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	discovered := make([]Discovered, 0, len(handles))
+
+	for _, handle := range handles {
+		item, err := c.discoverDomain(ctx, handle)
+		if hasCode(err, libvirt.ErrNoDomain) {
+			continue
+		}
+
+		if err != nil {
+			return nil, fmt.Errorf("inspect the domain %q: %w", handle.Name, err)
+		}
+
+		discovered = append(discovered, item)
+	}
+
+	slices.SortFunc(discovered, func(a, b Discovered) int { return cmp.Compare(a.Name, b.Name) })
+
+	return discovered, nil
+}
+
+func (c *Client) discoverDomain(ctx context.Context, handle libvirt.Domain) (Discovered, error) {
+	err := c.ready(ctx)
+	if err != nil {
+		return Discovered{}, err
+	}
+
+	active, err := c.connection.DomainIsActive(handle)
+	if err != nil {
+		return Discovered{}, fmt.Errorf("get the state: %w", err)
+	}
+
+	description, err := c.connection.DomainGetXMLDesc(handle, 0)
+	if err != nil {
+		return Discovered{}, fmt.Errorf("get the definition: %w", err)
+	}
+
+	var definition domainXML
+
+	err = decodeDomain(description, &definition)
+	if err != nil {
+		return Discovered{}, err
+	}
+
+	return Discovered{
+		Name:    handle.Name,
+		UUID:    uuid.UUID(handle.UUID),
+		Running: active != 0,
+		Tags:    extractTags(definition),
+	}, nil
 }
 
 func (c *Client) domains(ctx context.Context) ([]libvirt.Domain, error) {

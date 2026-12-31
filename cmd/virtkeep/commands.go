@@ -61,9 +61,9 @@ func backupCommand(ctx context.Context, arguments []string, stdout, stderr io.Wr
 		return err
 	}
 
-	machines := values.BackupMachines(values.flags.Args())
-	if len(machines) == 0 {
-		return fmt.Errorf("%w: name a machine, or list them in the configuration file", errUsage)
+	machines, err := values.backupMachines(ctx)
+	if err != nil {
+		return err
 	}
 
 	err = values.pin(ctx)

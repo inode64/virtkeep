@@ -487,6 +487,12 @@ the UID and GID of QEMU. That check uses the mode bits. It does not evaluate ACL
 With `machines` configured, `doctor` and `status` warn on stderr if a local machine is missing, even one that is off.
 Use `exclude_machines: [sandbox]` to silence that warning. The selection of backups stays the same.
 
+To back up local machines automatically without listing each one, add a `discover` section (`discover: {}` selects
+every running domain not in `exclude_machines`). You can filter by `state` (`running` or `all`), glob patterns in
+`include`/`exclude`, and `tags`. Tags come from `virtkeep:<tag>` words in libvirt's `<title>` or `<description>` or
+from `<tags><tag>...</tag></tags>` in `<metadata>` under `https://github.com/inode64/virtkeep`. Entries in `machines`
+keep their own overrides and order; `virtkeep list -json` shows the detected `tags`.
+
 **Compatibility**. Update the hosts that restore and verify too before making backups with
 [manifest v2](docs/adr/0009-manifiesto-v2.md) (in Spanish). This version still reads the v1 backups.
 

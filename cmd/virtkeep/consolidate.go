@@ -224,12 +224,21 @@ func (s *settings) selected(ctx context.Context, repository catalog.Repository) 
 		return nil, err
 	}
 
-	identifiers, err := s.domainIDs(ctx, nil)
+	machines := s.Machines
+
+	var identifiers map[string]string
+
+	if s.Discover != nil && s.flags.NArg() == 0 {
+		machines, identifiers, err = s.resolveMachines(ctx)
+	} else {
+		identifiers, err = s.domainIDs(ctx, nil)
+	}
+
 	if err != nil {
 		return nil, err
 	}
 
-	expected, err := s.expected(points, host, identifiers)
+	expected, err := s.expected(machines, points, host, identifiers)
 	if err != nil {
 		return nil, err
 	}
@@ -239,9 +248,9 @@ func (s *settings) selected(ctx context.Context, repository catalog.Repository) 
 		return nil, err
 	}
 
-	if len(groups) == 0 && s.flags.NArg() == 0 && len(s.Machines) != 0 {
+	if len(groups) == 0 && s.flags.NArg() == 0 && len(machines) != 0 {
 		// If it did nothing without a complaint, a computer with another name would seem to work.
-		return nil, fmt.Errorf("%w made by this host: %q", errNoBackups, s.absent(nil))
+		return nil, fmt.Errorf("%w made by this host: %q", errNoBackups, absentMachines(machines, nil))
 	}
 
 	return groups, nil

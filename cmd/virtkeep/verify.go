@@ -90,7 +90,7 @@ func (s *settings) verify(
 	}
 
 	if selection.snapshot == "" && s.flags.NArg() == 0 && len(s.Machines) != 0 {
-		if absent := s.absent(groups); len(absent) != 0 {
+		if absent := absentMachines(s.Machines, groups); len(absent) != 0 {
 			failure = errors.Join(failure, fmt.Errorf("%w: %q", errNoBackups, absent))
 		}
 	}
@@ -129,8 +129,8 @@ func (s *settings) verificationGroups(
 	return []machineBackups{{name: point.Machine, local: "", points: []catalog.Point{point}}}, nil
 }
 
-// absent returns the configured machines that have no backups.
-func (s *settings) absent(groups []machineBackups) []string {
+// absentMachines returns the machines that have no backups in groups.
+func absentMachines(machines []config.Machine, groups []machineBackups) []string {
 	present := make(map[string]bool, len(groups))
 	for _, group := range groups {
 		present[group.name] = true
@@ -138,7 +138,7 @@ func (s *settings) absent(groups []machineBackups) []string {
 
 	var absent []string
 
-	for _, machine := range s.Machines {
+	for _, machine := range machines {
 		if !present[machine.Name] {
 			absent = append(absent, machine.Name)
 		}

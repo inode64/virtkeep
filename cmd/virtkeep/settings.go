@@ -90,6 +90,7 @@ func defaults() *config.Config {
 			URI: uri, Socket: filepath.Join(runtime, "libvirt", "virtqemud-sock"), TPMDirectory: tpm,
 		},
 		ExcludeMachines: nil,
+		Discover:        nil,
 		Machines:        nil, Notifiers: nil, Healthchecks: nil, Secondaries: nil, Retention: retention.Policy{},
 		Backup: config.Backup{
 			Directory: state, RegionSize: config.Size(region.DefaultSize), ScratchReserve: defaultReserve,

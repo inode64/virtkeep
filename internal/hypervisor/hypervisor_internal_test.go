@@ -160,6 +160,32 @@ func TestParseFirmware(t *testing.T) {
 	}
 }
 
+func TestExtractTags(t *testing.T) {
+	t.Parallel()
+
+	const xmlDoc = `<domain type="kvm">
+  <title>Web server virtkeep:prod,</title>
+  <description>Primary host virtkeep:daily; virtkeep:prod virtkeep:</description>
+  <metadata>
+    <vk:tags xmlns:vk="https://github.com/inode64/virtkeep">
+      <vk:tag>critical</vk:tag>
+      <vk:tag> daily </vk:tag>
+    </vk:tags>
+  </metadata>
+  <devices><disk type="file" device="disk"><driver type="qcow2"/><target dev="vda"/></disk></devices>
+</domain>`
+
+	disks, tags, err := parseMachine(xmlDoc, DiskSelection{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := []string{"critical", "daily", "prod"}
+	if len(disks) != 1 || !slices.Equal(tags, want) {
+		t.Errorf("disks=%d tags=%v, want 1 and %v", len(disks), tags, want)
+	}
+}
+
 // TestParseOtherStorage checks that the backup says what it does not have.
 func TestParseOtherStorage(t *testing.T) {
 	t.Parallel()
@@ -462,7 +488,7 @@ func TestFormatVersion(t *testing.T) {
 func TestParseDisks(t *testing.T) {
 	t.Parallel()
 
-	disks, err := parseDisks(`<domain><devices>
+	disks, _, err := parseMachine(`<domain><devices>
 <disk type="file" device="disk"><driver type="qcow2"/><source file="/images/a.qcow2"/><target dev="vda"/></disk>
 <disk type="block" device="disk"><driver type="raw"/><source dev="/dev/vg/b"/><target dev="vdb"/></disk>
 <disk type="volume" device="disk"><driver type="qcow2"/><source pool="p" volume="c"/><target dev="vdc"/></disk>

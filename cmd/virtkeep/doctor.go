@@ -54,7 +54,7 @@ func doctorCommand(ctx context.Context, arguments []string, stdout, stderr io.Wr
 		}})
 	}
 
-	for _, machine := range values.Machines {
+	for _, machine := range values.doctorMachines(ctx) {
 		checks = append(checks, check{name: "machine " + machine.Name, run: func(ctx context.Context) (string, error) {
 			return values.checkMachine(ctx, machine)
 		}})
@@ -88,7 +88,7 @@ func (s *settings) checkLibvirt(ctx context.Context) (string, error) {
 	}
 
 	library, emulator, err := client.Versions(ctx)
-	if err == nil && len(s.Machines) != 0 {
+	if err == nil && len(s.Machines) != 0 && s.Discover == nil {
 		_, err = s.inventory(ctx, client, s.flags.Output())
 	}
 
