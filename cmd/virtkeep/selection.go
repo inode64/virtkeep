@@ -91,29 +91,88 @@ func timeOption(option, text string, now time.Time, end bool) (time.Time, error)
 	return moment, nil
 }
 
-// A calendar day can be shorter or longer than 24 hours in the operator's time zone.
 func parseMoment(text string, now time.Time, end bool) (time.Time, error) {
 	if text == yesterday {
-		text = now.AddDate(0, 0, -1).Format(time.DateOnly)
+		text = wallTimeIn(now, time.UTC).AddDate(0, 0, -1).Format(time.DateOnly)
 	}
 
-	day, err := time.ParseInLocation(time.DateOnly, text, now.Location())
+	day, err := time.Parse(time.DateOnly, text)
 	if err == nil && day.Year() > 0 {
-		if end {
-			day = day.AddDate(0, 0, 1).Add(-time.Nanosecond)
-		}
-
-		return day, nil
+		return dayBoundary(day, now.Location(), end)
 	}
 
-	for _, layout := range []string{time.DateTime, "2006-01-02 15:04", time.RFC3339} {
-		moment, parseErr := time.ParseInLocation(layout, text, now.Location())
-		if parseErr == nil && moment.Year() > 0 && !moment.IsZero() {
-			return moment, nil
+	for _, layout := range []string{time.DateTime, "2006-01-02 15:04"} {
+		wall, parseErr := time.Parse(layout, text)
+		if parseErr == nil && wall.Year() > 0 {
+			return localMoment(wall, now.Location())
 		}
+	}
+
+	moment, err := time.ParseInLocation(time.RFC3339, text, now.Location())
+	if err == nil && moment.Year() > 0 && !moment.IsZero() {
+		return moment, nil
 	}
 
 	return relativeMoment(text, now)
+}
+
+// Keep the clock fields in UTC during calendar arithmetic so a zone change
+// cannot silently move the requested cutoff to a different hour or date.
+func wallTimeIn(moment time.Time, zone *time.Location) time.Time {
+	year, month, day := moment.Date()
+	hour, minute, second := moment.Clock()
+
+	return time.Date(year, month, day, hour, minute, second, moment.Nanosecond(), zone)
+}
+
+func localMoment(wall time.Time, zone *time.Location) (time.Time, error) {
+	moment := wallTimeIn(wall, zone)
+	if !wallTimeIn(moment, time.UTC).Equal(wall) {
+		return time.Time{}, fmt.Errorf("local time does not exist in %s: %w", zone, errMoment)
+	}
+
+	if moment.IsZero() {
+		return time.Time{}, errMoment
+	}
+
+	return moment, nil
+}
+
+func dayBoundary(day time.Time, zone *time.Location, end bool) (time.Time, error) {
+	start := dayStart(day, zone)
+	if start.Day() != day.Day() {
+		return time.Time{}, fmt.Errorf("date does not exist in %s: %w", zone, errMoment)
+	}
+
+	if end {
+		return dayStart(day.AddDate(0, 0, 1), zone).Add(-time.Nanosecond), nil
+	}
+
+	return start, nil
+}
+
+func dayStart(day time.Time, zone *time.Location) time.Time {
+	midnight := wallTimeIn(day, zone)
+
+	// A gap at midnight can put time.Date on either side of the transition.
+	switch wallTimeIn(midnight, time.UTC).Compare(day) {
+	case -1:
+		_, next := midnight.ZoneBounds()
+
+		return next
+	case 1:
+		start, _ := midnight.ZoneBounds()
+
+		return start
+	}
+
+	// If midnight occurred twice, the first occurrence starts the day.
+	previous := midnight.Add(-time.Nanosecond)
+	if previous.Day() == day.Day() {
+		return previous.Add(day.Sub(wallTimeIn(previous, time.UTC)))
+	}
+
+	return midnight
 }
 
 func relativeMoment(text string, now time.Time) (time.Time, error) {
@@ -131,13 +190,17 @@ func relativeMoment(text string, now time.Time) (time.Time, error) {
 		return time.Time{}, errMoment
 	}
 
-	switch text[len(text)-1] {
+	unit := text[len(text)-1]
+	switch unit {
 	case 'h':
 		return now.Add(-time.Duration(count) * time.Hour), nil
-	case 'd':
-		return now.AddDate(0, 0, -int(count)), nil
-	case 'w':
-		return now.AddDate(0, 0, -daysPerWeek*int(count)), nil
+	case 'd', 'w':
+		days := int(count)
+		if unit == 'w' {
+			days *= daysPerWeek
+		}
+
+		return localMoment(wallTimeIn(now, time.UTC).AddDate(0, 0, -days), now.Location())
 	default:
 		return time.Time{}, errMoment
 	}

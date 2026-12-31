@@ -30,6 +30,8 @@ func TestRecoveryTimes(t *testing.T) {
 		{"1w", "2026-03-23T01:15:00+01:00"},
 		{"2026-03-28 18:30", "2026-03-28T18:30:00+01:00"},
 		{"2026-03-28 18:30:01", "2026-03-28T18:30:01+01:00"},
+		{"2026-03-29 03:00:00.125", "2026-03-29T03:00:00.125+02:00"},
+		{"2026-03-29T02:30:00+01:00", "2026-03-29T02:30:00+01:00"},
 	} {
 		got, parseErr := parseMoment(test.input, now, true)
 		if parseErr != nil || got.Format(time.RFC3339Nano) != test.want {
@@ -41,6 +43,81 @@ func TestRecoveryTimes(t *testing.T) {
 		_, err = parseMoment(input, now, true)
 		if !errors.Is(err, errMoment) {
 			t.Errorf("accepted %q", input)
+		}
+	}
+}
+
+func TestMissingLocalTime(t *testing.T) {
+	t.Parallel()
+
+	zone, err := time.LoadLocation("Europe/Madrid")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Date(2026, time.March, 30, 2, 30, 0, 0, zone)
+	for input, reference := range map[string]time.Time{
+		"2026-03-29 02:30":    now,
+		"2026-03-29 02:30:45": now,
+		"1d":                  now,
+		"1w":                  now.AddDate(0, 0, 6),
+	} {
+		got, parseErr := timeOption("-at", input, reference, true)
+		if !errors.Is(parseErr, errUsage) || !errors.Is(parseErr, errMoment) {
+			t.Errorf("%s = %s, %v, want invalid local time", input, got, parseErr)
+		}
+	}
+
+	got, err := parseMoment("24h", now, true)
+	if err != nil || got.Format(time.RFC3339) != "2026-03-29T01:30:00+01:00" {
+		t.Errorf("24h = %s, %v", got, err)
+	}
+}
+
+func TestLocalDayBoundaries(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		zone, date, start, end string
+	}{
+		{"America/Sao_Paulo", "2018-11-03", "2018-11-03T00:00:00-03:00", "2018-11-03T23:59:59.999999999-03:00"},
+		{"America/Sao_Paulo", "2018-11-04", "2018-11-04T01:00:00-02:00", "2018-11-04T23:59:59.999999999-02:00"},
+		{"Asia/Amman", "1995-09-15", "1995-09-15T00:00:00+03:00", "1995-09-15T23:59:59.999999999+02:00"},
+		{"Asia/Amman", "2021-03-26", "2021-03-26T01:00:00+03:00", "2021-03-26T23:59:59.999999999+03:00"},
+		{"Pacific/Apia", "2011-12-29", "2011-12-29T00:00:00-10:00", "2011-12-29T23:59:59.999999999-10:00"},
+	} {
+		zone, err := time.LoadLocation(test.zone)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		now := time.Unix(0, 0).In(zone)
+
+		start, err := parseMoment(test.date, now, false)
+		if err != nil || start.Format(time.RFC3339Nano) != test.start {
+			t.Errorf("start of %s in %s = %s, %v", test.date, zone, start, err)
+		}
+
+		end, err := parseMoment(test.date, now, true)
+		if err != nil || end.Format(time.RFC3339Nano) != test.end {
+			t.Errorf("end of %s in %s = %s, %v", test.date, zone, end, err)
+		}
+	}
+}
+
+func TestSkippedDate(t *testing.T) {
+	t.Parallel()
+
+	zone, err := time.LoadLocation("Pacific/Apia")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Date(2011, time.December, 31, 12, 0, 0, 0, zone)
+	for _, input := range []string{"2011-12-30", yesterday} {
+		got, parseErr := parseMoment(input, now, true)
+		if !errors.Is(parseErr, errMoment) {
+			t.Errorf("%s = %s, %v, want invalid date", input, got, parseErr)
 		}
 	}
 }
