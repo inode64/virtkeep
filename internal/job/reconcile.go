@@ -175,8 +175,8 @@ func (b *Backup) load(
 		return nil, b.reject(ctx, domain, fmt.Errorf("inspect the snapshot %s: %w", snapshot.ID, err))
 	}
 
-	if b.RepositoryID != "" && (description.Checkpoint != checkpoint || description.Run.String() != run ||
-		description.DomainUUID != domain.UUID) {
+	if description.Checkpoint != checkpoint || description.Run.String() != run ||
+		description.DomainUUID != domain.UUID {
 		return nil, fmt.Errorf("%w: the manifest does not match the checkpoint", errNoParent)
 	}
 

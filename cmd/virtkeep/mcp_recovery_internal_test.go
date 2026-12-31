@@ -120,12 +120,21 @@ func TestRestoreRejectsEmptyDisks(t *testing.T) {
 
 	session := connectAssistant(t, "libvirt: {socket: /nonexistent}", "echo '[]'", true)
 
-	for _, disks := range []any{[]string{}, nil} {
+	for _, disks := range []any{[]string{}, nil, []string{""}, []string{"vda", ""}} {
 		text, failed := ask(t, session, restoreCommandName, map[string]any{
 			snapshotField: storedID, destinationField: "copy", "disks": disks,
 		})
-		if !failed || !strings.Contains(text, "disks") {
+		if !failed || !strings.Contains(text, "disks") && !strings.Contains(text, "empty") {
 			t.Errorf("disks %#v: %s", disks, text)
+		}
+	}
+
+	for _, fileSystems := range []any{nil, []string{""}, []string{"/dev/sda1", ""}} {
+		text, failed := ask(t, session, browseName, map[string]any{
+			machineField: webName, directoryField: mountDirectory, "file_systems": fileSystems,
+		})
+		if !failed || (!strings.Contains(text, "file_systems") && !strings.Contains(text, "empty")) {
+			t.Errorf("file_systems %#v: %s", fileSystems, text)
 		}
 	}
 }

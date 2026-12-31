@@ -56,6 +56,8 @@ func TestValidate(t *testing.T) {
 		"bad server":        {email("http://user:"+hidden+"@example.org", recipient), false},
 		"parameters":        {email("smtp://user:"+hidden+"@example.org?tls=none", recipient), false},
 		"unreadable server": {email("smtp://user:"+hidden+"%@example.org", recipient), false},
+		"zero port":         {email("smtp://example.org:0", recipient), false},
+		"overflow port":     {email("smtp://example.org:70000", recipient), false},
 		"slack":             {webhook(notify.TypeSlack, hook), true},
 		"no address":        {webhook(notify.TypeSlack, ""), false},
 		"bad address":       {webhook(notify.TypeWebhook, "ftp://"+hidden), false},

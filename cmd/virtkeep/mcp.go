@@ -253,6 +253,10 @@ func inputSchema[Input any]() *jsonschema.Schema {
 		machines.Type, machines.Types = "array", nil
 	}
 
+	if fileSystems := schema.Properties["file_systems"]; fileSystems != nil {
+		fileSystems.Type, fileSystems.Types = "array", nil
+	}
+
 	return schema
 }
 

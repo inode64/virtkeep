@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -37,6 +38,10 @@ func (disks *diskList) UnmarshalJSON(data []byte) error {
 		return errEmptyDisks
 	}
 
+	if slices.Contains(names, "") {
+		return errEmptyOption
+	}
+
 	*disks = names
 
 	return nil
@@ -59,11 +64,11 @@ type mountInput struct {
 	repositoryInput
 	selection
 
-	Machine     string   `json:"machine"                jsonschema:"machine, UUID or snapshot ID"`
-	Directory   string   `json:"directory"              jsonschema:"mount directory under the recovery root"`
-	Limit       flagText `json:"limit,omitempty"        jsonschema:"mount duration such as 30m (default 8h)"`
-	FileSystems []string `json:"file_systems,omitempty" jsonschema:"guest devices such as /dev/sda1 or /dev/sda2:/boot"`
-	Raw         bool     `json:"raw,omitempty"          jsonschema:"show raw disks instead of files"`
+	Machine     string     `json:"machine"                jsonschema:"machine, UUID or snapshot ID"`
+	Directory   string     `json:"directory"              jsonschema:"mount directory under the recovery root"`
+	Limit       flagText   `json:"limit,omitempty"        jsonschema:"mount duration such as 30m (default 8h)"`
+	FileSystems []flagText `json:"file_systems,omitempty" jsonschema:"guest devices such as /dev/sda1 or /dev/sda2:/boot"`
+	Raw         bool       `json:"raw,omitempty"          jsonschema:"show raw disks instead of files"`
 }
 
 type unmountInput struct {
@@ -163,7 +168,7 @@ func (s *settings) mountBackup(ctx context.Context, root, command string, input 
 	}
 
 	for _, device := range input.FileSystems {
-		options = append(options, "-mount="+device)
+		options = append(options, "-mount="+string(device))
 	}
 
 	err = os.Mkdir(directory, 0o700)

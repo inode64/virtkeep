@@ -32,8 +32,10 @@ const (
 	testDisk   = "vda"
 	testImage  = "original"
 	testUUID   = "11111111-1111-4111-8111-111111111111"
-	older      = "virtkeep-1"
-	newer      = "virtkeep-2"
+	olderRun   = "22222222-2222-4222-8222-222222222222"
+	newerRun   = "33333333-3333-4333-8333-333333333333"
+	older      = hypervisor.CheckpointPrefix + olderRun
+	newer      = hypervisor.CheckpointPrefix + newerRun
 )
 
 var errFake = errors.New("fake failure")
@@ -79,6 +81,7 @@ type fakeRepository struct {
 	err error
 	// unreadable is the failure to read a file of a snapshot.
 	unreadable error
+	manifests  map[string][]byte
 	manifest   []byte
 	snapshots  []restic.Snapshot
 	files      []restic.File
@@ -94,8 +97,13 @@ func (r fakeRepository) Files(context.Context, string) ([]restic.File, error) {
 	return r.files, nil
 }
 
-func (r fakeRepository) Dump(_ context.Context, _, _ string, output io.Writer) error {
-	_, err := output.Write(r.manifest)
+func (r fakeRepository) Dump(_ context.Context, snapshotID, _ string, output io.Writer) error {
+	data := r.manifest
+	if len(data) == 0 {
+		data = r.manifests[snapshotID]
+	}
+
+	_, err := output.Write(data)
 
 	return errors.Join(err, r.unreadable)
 }
@@ -143,23 +151,39 @@ func testRepository(t *testing.T, snapshots ...restic.Snapshot) fakeRepository {
 	t.Helper()
 
 	layout := region.Layout{DiskSize: testSize, RegionSize: testRegion}
+	domainUUID := uuid.MustParse(testUUID)
+	manifests := make(map[string][]byte, len(snapshots))
+	size := uint64(0)
 
-	data, err := manifest.Manifest{
-		LastFrozen: time.Time{},
-		WholeRead:  time.Time{},
-		Created:    time.Unix(0, 0), Domain: "vm", Checkpoint: "", Version: manifest.Version,
-		Omitted: nil, Disks: []manifest.Disk{manifest.NewDisk(testDisk, layout, region.Set{3: {}})},
-		Run: uuid.New(), DomainUUID: uuid.New(), Full: true, Consistency: manifest.CrashConsistent,
-	}.Encode()
-	if err != nil {
-		t.Fatal(err)
+	for _, snapshot := range snapshots {
+		runText := snapshot.Tag(catalog.RunTag)
+
+		runID, err := uuid.Parse(runText)
+		if err != nil {
+			runID = uuid.New()
+		}
+
+		data, err := manifest.Manifest{
+			LastFrozen: time.Time{},
+			WholeRead:  time.Time{},
+			Created:    time.Unix(0, 0), Domain: "vm", Checkpoint: hypervisor.CheckpointPrefix + runText,
+			Version: manifest.Version,
+			Omitted: nil, Disks: []manifest.Disk{manifest.NewDisk(testDisk, layout, region.Set{3: {}})},
+			Run: runID, DomainUUID: domainUUID, Full: true, Consistency: manifest.CrashConsistent,
+		}.Encode()
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		manifests[snapshot.ID] = data
+		size = uint64(len(data))
 	}
 
 	return fakeRepository{
-		Repository: nil, err: nil, unreadable: nil, manifest: data, snapshots: snapshots,
+		Repository: nil, err: nil, unreadable: nil, manifests: manifests, manifest: nil, snapshots: snapshots,
 		files: []restic.File{
 			{ModTime: time.Unix(100, 0), Path: "/" + region.Path(testDisk, 3), Size: testRegion},
-			{ModTime: time.Unix(200, 0), Path: "/" + manifest.Path, Size: uint64(len(data))},
+			{ModTime: time.Unix(200, 0), Path: "/" + manifest.Path, Size: size},
 			{ModTime: time.Unix(200, 0), Path: "/" + manifest.DomainPath, Size: 1},
 		},
 	}
@@ -193,17 +217,17 @@ func TestReconcile(t *testing.T) {
 		{name: "first run", parent: "", disk: testDisk, checkpoints: nil, remaining: nil, snapshots: nil},
 		{
 			name: "normal", parent: older, disk: testDisk, checkpoints: []string{older},
-			remaining: []string{older}, snapshots: []restic.Snapshot{testSnapshot("1", complete)},
+			remaining: []string{older}, snapshots: []restic.Snapshot{testSnapshot(olderRun, complete)},
 		},
 		{
 			name: "killed before the snapshot", parent: older, disk: testDisk,
 			checkpoints: []string{older, newer}, remaining: []string{older},
-			snapshots: []restic.Snapshot{testSnapshot("1", complete), testSnapshot("2", incomplete)},
+			snapshots: []restic.Snapshot{testSnapshot(olderRun, complete), testSnapshot(newerRun, incomplete)},
 		},
 		{
 			name: "killed before the confirmation", parent: newer, disk: testDisk,
 			checkpoints: []string{older, newer}, remaining: []string{newer},
-			snapshots: []restic.Snapshot{testSnapshot("1", complete), testSnapshot("2", complete)},
+			snapshots: []restic.Snapshot{testSnapshot(olderRun, complete), testSnapshot(newerRun, complete)},
 		},
 		{
 			name: "deleted snapshot", parent: "", disk: testDisk, checkpoints: []string{older}, remaining: nil,
@@ -211,7 +235,7 @@ func TestReconcile(t *testing.T) {
 		},
 		{
 			name: "other disks", parent: older, disk: "vdb", checkpoints: []string{older}, remaining: []string{older},
-			snapshots: []restic.Snapshot{testSnapshot("1", complete)},
+			snapshots: []restic.Snapshot{testSnapshot(olderRun, complete)},
 		},
 	}
 
@@ -244,7 +268,7 @@ func TestReconcile(t *testing.T) {
 func TestReconcileWithoutRecord(t *testing.T) {
 	t.Parallel()
 
-	backup, machine := testBackup([]string{older}, testRepository(t, testSnapshot("1", 3)))
+	backup, machine := testBackup([]string{older}, testRepository(t, testSnapshot(olderRun, 3)))
 	domain := testDomain(testDisk)
 	domain.Whole = domain.Disks
 
@@ -328,7 +352,7 @@ func TestReconcileUnusableParent(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			fake := testRepository(t, testSnapshot("1", 3))
+			fake := testRepository(t, testSnapshot(olderRun, 3))
 			test.change(&fake)
 
 			var repository Repository = fake
@@ -538,7 +562,7 @@ func TestParentWithoutMatchingImage(t *testing.T) {
 	t.Parallel()
 
 	for _, identity := range []string{"", "replacement", testImage} {
-		snapshot := testSnapshot("1", 3)
+		snapshot := testSnapshot(olderRun, 3)
 		if identity == testImage {
 			// A snapshot from before image tags were introduced.
 			snapshot.Tags = snapshot.Tags[:len(snapshot.Tags)-1]
@@ -562,7 +586,7 @@ func TestConflictingParentTagsRequireFull(t *testing.T) {
 	t.Parallel()
 
 	for _, extra := range []string{"vm=other", "run=other", "files=4", "image-vda=other"} {
-		snapshot := testSnapshot("1", 3)
+		snapshot := testSnapshot(olderRun, 3)
 		snapshot.Tags = append(snapshot.Tags, extra)
 		backup, _ := testBackup([]string{older}, testRepository(t, snapshot))
 
@@ -576,7 +600,7 @@ func TestConflictingParentTagsRequireFull(t *testing.T) {
 func TestPreviewKeepsCheckpoints(t *testing.T) {
 	t.Parallel()
 
-	repository := testRepository(t, testSnapshot("1", 3), testSnapshot("2", 1))
+	repository := testRepository(t, testSnapshot(olderRun, 3), testSnapshot(newerRun, 1))
 	backup, machine := testBackup([]string{older, newer}, repository)
 	domain := testDomain(testDisk)
 
@@ -593,7 +617,7 @@ func TestPreviewKeepsCheckpoints(t *testing.T) {
 		}
 	}
 
-	check(Forecast{Full: false, Reason: "parent snapshot-1"})
+	check(Forecast{Full: false, Reason: "parent snapshot-" + olderRun})
 
 	machine.capacity++
 
@@ -622,7 +646,7 @@ func TestCaptureTime(t *testing.T) {
 	now := time.Now().UTC()
 
 	for _, offset := range []time.Duration{-time.Minute, 0, time.Minute, 2 * time.Hour} {
-		snapshot := testSnapshot("1", 3)
+		snapshot := testSnapshot(olderRun, 3)
 		snapshot.Time = now.Add(offset)
 		backup, _ := testBackup([]string{older}, testRepository(t, snapshot))
 
@@ -652,10 +676,53 @@ func TestCaptureTime(t *testing.T) {
 	}
 }
 
+func TestReconcileRejectsMismatchedManifest(t *testing.T) {
+	t.Parallel()
+
+	runID := uuid.New()
+	checkpoint := hypervisor.CheckpointPrefix + runID.String()
+	domain := testDomain(testDisk)
+	layout := region.Layout{DiskSize: testSize, RegionSize: testRegion}
+
+	for name, mutate := range map[string]func(*manifest.Manifest){
+		"other domain":     func(m *manifest.Manifest) { m.DomainUUID = uuid.New() },
+		"other run":        func(m *manifest.Manifest) { m.Run = uuid.New() },
+		"other checkpoint": func(m *manifest.Manifest) { m.Checkpoint = hypervisor.CheckpointPrefix + uuid.New().String() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			description := manifest.Manifest{
+				LastFrozen: time.Time{}, WholeRead: time.Time{},
+				Created: time.Unix(0, 0), Domain: domain.Name, Checkpoint: checkpoint, Version: manifest.Version,
+				Omitted: nil, Disks: []manifest.Disk{manifest.NewDisk(testDisk, layout, region.Set{3: {}})},
+				Run: runID, DomainUUID: domain.UUID, Full: true, Consistency: manifest.CrashConsistent,
+			}
+			mutate(&description)
+
+			data, err := description.Encode()
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			repository := testRepository(t, testSnapshot(runID.String(), 3))
+			repository.manifest = data
+			repository.files[1].Size = uint64(len(data))
+
+			backup, _ := testBackup([]string{checkpoint}, repository)
+
+			prior, err := backup.reconcile(t.Context(), domain)
+			if prior.base != nil || !errors.Is(err, errNoParent) {
+				t.Errorf("%s: parent = %+v, error = %v, want errNoParent", name, prior.base, err)
+			}
+		})
+	}
+}
+
 func TestReconcileRequiresMerge(t *testing.T) {
 	t.Parallel()
 
-	repository := testRepository(t, testSnapshot("1", 3), testSnapshot("2", 1))
+	repository := testRepository(t, testSnapshot(olderRun, 3), testSnapshot(newerRun, 1))
 	backup, machine := testBackup([]string{older, newer}, repository)
 	machine.mergeErr = errFake
 

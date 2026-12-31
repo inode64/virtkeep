@@ -313,6 +313,7 @@ func (c *Config) decode(data []byte) error {
 // A key followed only by comments decodes like an absent key. That could delete wanted backups or copy extra disks.
 func requireValues(data []byte) error {
 	var written struct {
+		Backup      map[string]any   `yaml:"backup"`
 		Restic      map[string]any   `yaml:"restic"`
 		Retention   map[string]any   `yaml:"retention"`
 		Secondaries map[string]any   `yaml:"secondaries"`
@@ -320,6 +321,7 @@ func requireValues(data []byte) error {
 	}
 
 	// Omission keeps these collections empty. An explicit null clears them to nil.
+	written.Backup = map[string]any{}
 	written.Restic = map[string]any{}
 	written.Machines = []map[string]any{}
 	written.Secondaries = map[string]any{}
@@ -327,6 +329,11 @@ func requireValues(data []byte) error {
 	err := yaml.Load(data, &written)
 	if err != nil {
 		return fmt.Errorf("%w: %w", errInvalid, err)
+	}
+
+	err = requireBackupValues(written.Backup)
+	if err != nil {
+		return err
 	}
 
 	err = requireResticValues(written.Restic)
@@ -363,6 +370,20 @@ func requireValues(data []byte) error {
 	return nil
 }
 
+// A null policy or limit would clear the default to zero and silently disable protection.
+func requireBackupValues(options map[string]any) error {
+	for _, key := range []string{
+		"freeze", "powered_off", "staging", "region_size", "scratch_reserve", "staging_limit",
+		"timeout", "freeze_every", "compare_every", "max_age", "parallel", "parallel_full",
+	} {
+		if value, found := options[key]; found && value == nil {
+			return fmt.Errorf("%w: backup.%s needs a value", errInvalid, key)
+		}
+	}
+
+	return nil
+}
+
 // An empty destination must not redirect maintenance to a repository inherited from the environment.
 func requireResticValues(options map[string]any) error {
 	if options == nil {
@@ -385,8 +406,10 @@ func requireMachineValues(machine map[string]any) error {
 		return fmt.Errorf("%w: machines contains a null entry", errInvalid)
 	}
 
-	if value, found := machine["staging"]; found && value == nil {
-		return fmt.Errorf("%w: machine %v: staging needs a value", errInvalid, machine["name"])
+	for _, key := range []string{"freeze", "powered_off", "staging", "region_size", "freeze_every", "max_age"} {
+		if value, found := machine[key]; found && value == nil {
+			return fmt.Errorf("%w: machine %v: %s needs a value", errInvalid, machine["name"], key)
+		}
 	}
 
 	err := checkDiskLists(machine)

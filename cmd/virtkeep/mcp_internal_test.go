@@ -19,6 +19,8 @@ const (
 	machinesKey      = "machines"
 	secondaryKey     = "secondary"
 	destinationField = "destination"
+	directoryField   = "directory"
+	mountDirectory   = "mnt"
 	limitField       = "limit"
 	fromField        = "from"
 )
@@ -337,8 +339,8 @@ func TestAssistantExplicitOptions(t *testing.T) {
 		{map[string]string{snapshotField: storedID, machineField: "", destinationField: target}, restoreCommandName},
 		{map[string]string{"name": "", snapshotField: storedID, destinationField: target}, restoreCommandName},
 		{map[string]string{"format": "", snapshotField: storedID, destinationField: target}, restoreCommandName},
-		{map[string]string{"at": "", machineField: webName, "directory": "mnt"}, browseName},
-		{map[string]string{limitField: "", machineField: webName, "directory": "mnt"}, browseName},
+		{map[string]string{"at": "", machineField: webName, directoryField: mountDirectory}, browseName},
+		{map[string]string{limitField: "", machineField: webName, directoryField: mountDirectory}, browseName},
 	} {
 		text, failed := ask(t, session, test.tool, test.args)
 		if !failed || !strings.Contains(text, "empty") {

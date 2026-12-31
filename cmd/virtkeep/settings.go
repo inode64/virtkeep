@@ -262,6 +262,10 @@ func (s *settings) addList(name, usage string) *[]string {
 	list := new([]string)
 
 	s.flags.Func(name, usage, func(value string) error {
+		if value == "" {
+			return errEmptyOption
+		}
+
 		if !slices.Contains(*list, value) {
 			*list = append(*list, value)
 		}

@@ -180,6 +180,33 @@ func TestRetentionValues(t *testing.T) {
 	}
 }
 
+func TestNullBackupAndMachineValues(t *testing.T) {
+	t.Parallel()
+
+	for name, data := range map[string]string{
+		"null freeze":         "machines: [{name: db, freeze: null}]",
+		"null powered_off":    "machines: [{name: db, powered_off: null}]",
+		"null machine region": "machines: [{name: db, region_size: null}]",
+		"null machine freeze": "machines: [{name: db, freeze_every: null}]",
+		"null machine age":    "machines: [{name: db, max_age: null}]",
+		"null backup freeze":  "backup: {freeze: null}",
+		"null backup staging": "backup: {staging: null}",
+		"null backup off":     "backup: {powered_off: null}",
+		"null backup reserve": "backup: {scratch_reserve: null}",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got := defaults()
+
+			err := got.decode([]byte(data))
+			if !errors.Is(err, errInvalid) {
+				t.Errorf("error = %v, want errInvalid", err)
+			}
+		})
+	}
+}
+
 func TestDecodeRejects(t *testing.T) {
 	t.Parallel()
 

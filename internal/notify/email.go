@@ -56,9 +56,11 @@ func parseServer(dsn string) (server, error) {
 	default:
 	}
 
+	const maxPort = 65535
+
 	if parsed.Port() != "" {
 		result.port, err = strconv.Atoi(parsed.Port())
-		if err != nil {
+		if err != nil || result.port < 1 || result.port > maxPort {
 			return server{}, invalid
 		}
 	}
