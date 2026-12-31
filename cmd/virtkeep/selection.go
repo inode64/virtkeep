@@ -24,9 +24,9 @@ var errReferenceID = errors.New("invalid snapshot ID in catalog")
 var errMoment = errors.New("expected a date such as 2026-01-31, 2026-01-31 18:30, yesterday, 12h, 2d or 1w")
 
 type selection struct {
-	At              string `json:"at,omitempty"               jsonschema:"local date/time, yesterday, 12h, 2d or latest"`
-	AllowIncomplete bool   `json:"allow_incomplete,omitempty" jsonschema:"salvage by ID only; restore needs disks"`
-	Latest          bool   `json:"latest,omitempty"           jsonschema:"newest complete backup instead of at"`
+	At              flagText `json:"at,omitempty"               jsonschema:"local date/time, yesterday, 12h, 2d or latest"`
+	AllowIncomplete bool     `json:"allow_incomplete,omitempty" jsonschema:"salvage by ID only; restore needs disks"`
+	Latest          bool     `json:"latest,omitempty"           jsonschema:"newest complete backup instead of at"`
 }
 
 func (s *settings) addSelection() *selection {
@@ -48,7 +48,7 @@ func (choice selection) explicit() bool { return choice.Latest || choice.At != "
 
 func (choice selection) appendOptions(options []string) []string {
 	if choice.At != "" {
-		options = append(options, "-at="+choice.At)
+		options = append(options, "-at="+string(choice.At))
 	}
 
 	if choice.Latest {
@@ -75,7 +75,7 @@ func (choice selection) cutoff() (time.Time, error) {
 		return time.Time{}, nil
 	}
 
-	return timeOption("-at", choice.At, time.Now(), true)
+	return timeOption("-at", string(choice.At), time.Now(), true)
 }
 
 func timeOption(option, text string, now time.Time, end bool) (time.Time, error) {

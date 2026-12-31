@@ -70,6 +70,14 @@ func mcpCommand(ctx context.Context, arguments []string, _, stderr io.Writer) er
 
 type noInput struct{}
 
+// flagText keeps omission distinct from an explicit empty string in MCP requests.
+// Otherwise an empty selector can silently widen the operation to the default selection.
+type flagText string
+
+func (o *flagText) UnmarshalText(text []byte) error {
+	return nonEmpty(o)(string(text))
+}
+
 type repositoryInput struct {
 	Secondary *string `json:"secondary,omitempty" jsonschema:"name from list_repositories; omit for the primary"`
 }
@@ -99,8 +107,8 @@ type inspectInput struct {
 type snapshotsInput struct {
 	repositoryInput
 
-	From       string   `json:"from,omitempty"        jsonschema:"inclusive start, date or time, yesterday, 12h, 2d or 1w"`
-	To         string   `json:"to,omitempty"          jsonschema:"inclusive end, date or time, yesterday, 12h, 2d or 1w"`
+	From       flagText `json:"from,omitempty"        jsonschema:"inclusive start, date or time, yesterday, 12h, 2d or 1w"`
+	To         flagText `json:"to,omitempty"          jsonschema:"inclusive end, date or time, yesterday, 12h, 2d or 1w"`
 	Machines   []string `json:"machines,omitempty"    jsonschema:"names of the machines; all of them when it is empty"`
 	Limit      int      `json:"limit,omitempty"       jsonschema:"how many of the newest backups to return (default 50)"`
 	OnlyValid  bool     `json:"only_valid,omitempty"  jsonschema:"only identified, complete snapshots"`
@@ -192,7 +200,7 @@ func (s *settings) queryStatus(ctx context.Context, input statusInput) (any, err
 	}
 
 	if input.MaxAge != "" {
-		query.Backup.MaxAge, err = time.ParseDuration(input.MaxAge)
+		query.Backup.MaxAge, err = time.ParseDuration(string(input.MaxAge))
 		if err != nil {
 			return nil, fmt.Errorf("parse max_age: %w", err)
 		}

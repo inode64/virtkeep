@@ -28,8 +28,8 @@ type consolidationInput struct {
 type verifyInput struct {
 	repositoryInput
 
-	Snapshot string   `json:"snapshot,omitempty" jsonschema:"check one snapshot by ID or unique prefix"`
-	Read     string   `json:"read,omitempty"     jsonschema:"additionally read this subset of the data such as 5% or 1/7"`
+	Snapshot flagText `json:"snapshot,omitempty" jsonschema:"check one snapshot by ID or unique prefix"`
+	Read     flagText `json:"read,omitempty"     jsonschema:"additionally read this subset of the data such as 5% or 1/7"`
 	Machines []string `json:"machines,omitempty" jsonschema:"names or UUIDs of the machines to check"`
 	All      bool     `json:"all,omitempty"      jsonschema:"check every complete backup of the selected machines"`
 	Restore  bool     `json:"restore,omitempty"  jsonschema:"test restore in the configured working directory"`
@@ -38,18 +38,18 @@ type verifyInput struct {
 type statusInput struct {
 	repositoryInput
 
-	MaxAge string `json:"max_age,omitempty" jsonschema:"default maximum age of a backup such as 26h"`
+	MaxAge flagText `json:"max_age,omitempty" jsonschema:"default maximum age of a backup such as 26h"`
 }
 
 func (input *verifyInput) options() []string {
 	options := input.repositoryInput.options()
 
 	if input.Snapshot != "" {
-		options = append(options, "-snapshot="+input.Snapshot)
+		options = append(options, "-snapshot="+string(input.Snapshot))
 	}
 
 	if input.Read != "" {
-		options = append(options, "-read="+input.Read)
+		options = append(options, "-read="+string(input.Read))
 	}
 
 	if input.All {
@@ -108,7 +108,7 @@ func (s *settings) addActions(server *mcp.Server) {
 		func(ctx context.Context, input statusInput) (any, error) {
 			options := append(input.options(), "-notify")
 			if input.MaxAge != "" {
-				options = append(options, "-max-age="+input.MaxAge)
+				options = append(options, "-max-age="+string(input.MaxAge))
 			}
 
 			return s.callCLI(ctx, "status", options)

@@ -137,13 +137,13 @@ func (s *settings) addSecondary() {
 }
 
 // An empty shell expansion must not redirect maintenance to the default repository.
-func nonEmpty(destination *string) func(string) error {
+func nonEmpty[T ~string](destination *T) func(string) error {
 	return func(value string) error {
 		if value == "" {
 			return errEmptyOption
 		}
 
-		*destination = value
+		*destination = T(value)
 
 		return nil
 	}

@@ -13,7 +13,12 @@ import (
 	"github.com/inode64/virtkeep/internal/config"
 )
 
-const machinesKey = "machines"
+const (
+	machinesKey      = "machines"
+	destinationField = "destination"
+	limitField       = "limit"
+	fromField        = "from"
+)
 
 const snapshotList = `[
 {"id":"s1","time":"2026-01-01T00:00:00Z","hostname":"h","tags":["virtkeep","vm=u1","name=site","run=r1","files=2"],
@@ -162,7 +167,7 @@ func TestAssistantQueries(t *testing.T) {
 		Total int `json:"total"`
 	}
 
-	text, _ := ask(t, session, toolSnapshots, map[string]any{machinesKey: []string{webName}, "limit": 1})
+	text, _ := ask(t, session, toolSnapshots, map[string]any{machinesKey: []string{webName}, limitField: 1})
 
 	err = json.Unmarshal([]byte(text), &answer)
 	if err != nil || answer.Total != 2 || len(answer.Snapshots) != 1 || answer.Snapshots[0].Snapshot != "s2" {
@@ -303,6 +308,52 @@ func TestAssistantActions(t *testing.T) {
 	session := connectAssistant(t, "{}", "exit 1", true)
 
 	checkActionHints(t, session)
+}
+
+func TestAssistantExplicitOptions(t *testing.T) {
+	t.Parallel()
+
+	const target = "copy"
+
+	session := connectAssistant(t, "libvirt: {socket: /nonexistent}", "echo '[]'", true)
+
+	for _, test := range []struct {
+		args map[string]string
+		tool string
+	}{
+		{map[string]string{snapshotField: ""}, config.Verify},
+		{map[string]string{"read": ""}, config.Verify},
+		{map[string]string{fromField: ""}, toolSnapshots},
+		{map[string]string{"to": ""}, toolSnapshots},
+		{map[string]string{"max_age": ""}, toolStatus},
+		{map[string]string{"max_age": ""}, toolNotifyStatus},
+		{map[string]string{snapshotField: "", machineField: webName, "at": "1d", destinationField: target}, restoreName},
+		{map[string]string{snapshotField: storedID, machineField: "", destinationField: target}, restoreName},
+		{map[string]string{"name": "", snapshotField: storedID, destinationField: target}, restoreName},
+		{map[string]string{"at": "", machineField: webName, "directory": "mnt"}, browseName},
+		{map[string]string{limitField: "", machineField: webName, "directory": "mnt"}, browseName},
+	} {
+		text, failed := ask(t, session, test.tool, test.args)
+		if !failed || !strings.Contains(text, "empty") {
+			t.Errorf("%s %v: %s", test.tool, test.args, text)
+		}
+	}
+
+	for _, key := range []string{
+		"timeout", "freeze", "powered_off", "staging", "region_size", "staging_limit", "scratch_reserve",
+	} {
+		text, failed := ask(t, session, toolPreviewBackup, map[string]string{key: ""})
+		if !failed || !strings.Contains(text, "empty") {
+			t.Errorf("empty %s: %s", key, text)
+		}
+	}
+
+	for _, key := range []string{"parallel", "parallel_full"} {
+		text, failed := ask(t, session, backupName, map[string]int{key: 0})
+		if !failed || !strings.Contains(text, "at least one") {
+			t.Errorf("zero %s: %s", key, text)
+		}
+	}
 }
 
 func TestAssistantBackupReason(t *testing.T) {

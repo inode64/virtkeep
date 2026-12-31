@@ -117,12 +117,12 @@ func (s *settings) snapshots(ctx context.Context, input snapshotsInput) ([]catal
 
 	now := time.Now()
 
-	start, err := timeOption("-from", input.From, now, false)
+	start, err := timeOption("-from", string(input.From), now, false)
 	if err != nil {
 		return nil, err
 	}
 
-	end, err := timeOption("-to", input.To, now, true)
+	end, err := timeOption("-to", string(input.To), now, true)
 	if err != nil {
 		return nil, err
 	}

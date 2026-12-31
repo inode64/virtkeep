@@ -26,20 +26,38 @@ type machinesInput struct {
 	Machines []string `json:"machines,omitempty" jsonschema:"machine names; omit for the default selection"`
 }
 
+// Zero is the internal marker for an omitted parallelism option.
+type parallelism int
+
+func (p *parallelism) UnmarshalJSON(data []byte) error {
+	count, err := strconv.Atoi(string(data))
+	if err != nil {
+		return fmt.Errorf("parse parallelism: %w", err)
+	}
+
+	if count < 1 {
+		return fmt.Errorf("%w: parallel and parallel_full must allow at least one backup", errUsage)
+	}
+
+	*p = parallelism(count)
+
+	return nil
+}
+
 type backupInput struct {
-	RegionSize     string `json:"region_size,omitempty"     jsonschema:"region size such as 4MiB; changes force FULL"`
-	Staging        string `json:"staging,omitempty"         jsonschema:"auto, never or always"`
-	StagingLimit   string `json:"staging_limit,omitempty"   jsonschema:"maximum size for automatic staging"`
-	ScratchReserve string `json:"scratch_reserve,omitempty" jsonschema:"minimum free space to retain"`
-	Freeze         string `json:"freeze,omitempty"          jsonschema:"never, try or require"`
-	PoweredOff     string `json:"powered_off,omitempty"     jsonschema:"fail or start in pause (start)"`
-	Timeout        string `json:"timeout,omitempty"         jsonschema:"time limit per machine such as 2h"`
+	RegionSize     flagText `json:"region_size,omitempty"     jsonschema:"region size such as 4MiB; changes force FULL"`
+	Staging        flagText `json:"staging,omitempty"         jsonschema:"auto, never or always"`
+	StagingLimit   flagText `json:"staging_limit,omitempty"   jsonschema:"maximum size for automatic staging"`
+	ScratchReserve flagText `json:"scratch_reserve,omitempty" jsonschema:"minimum free space to retain"`
+	Freeze         flagText `json:"freeze,omitempty"          jsonschema:"never, try or require"`
+	PoweredOff     flagText `json:"powered_off,omitempty"     jsonschema:"fail or start in pause (start)"`
+	Timeout        flagText `json:"timeout,omitempty"         jsonschema:"time limit per machine such as 2h"`
 
 	Machines []string `json:"machines,omitempty" jsonschema:"machine names; omit for all configured machines"`
 
-	Parallel     int  `json:"parallel,omitempty"      jsonschema:"maximum simultaneous backups"`
-	ParallelFull int  `json:"parallel_full,omitempty" jsonschema:"maximum simultaneous full backups"`
-	Compare      bool `json:"compare,omitempty"       jsonschema:"read entire disks to check the recorded changes"`
+	Parallel     parallelism `json:"parallel,omitempty"      jsonschema:"maximum simultaneous backups"`
+	ParallelFull parallelism `json:"parallel_full,omitempty" jsonschema:"maximum simultaneous full backups"`
+	Compare      bool        `json:"compare,omitempty"       jsonschema:"read entire disks to check the recorded changes"`
 }
 
 type retentionInput struct {
@@ -58,7 +76,10 @@ func (input repositoryInput) options() []string {
 func (input *backupInput) options() []string {
 	var options []string
 
-	for _, option := range []struct{ name, value string }{
+	for _, option := range []struct {
+		name  string
+		value flagText
+	}{
 		{regionSizeOption, input.RegionSize},
 		{stagingOption, input.Staging},
 		{"staging-limit", input.StagingLimit},
@@ -68,7 +89,7 @@ func (input *backupInput) options() []string {
 		{"timeout", input.Timeout},
 	} {
 		if option.value != "" {
-			options = append(options, "-"+option.name+"="+option.value)
+			options = append(options, "-"+option.name+"="+string(option.value))
 		}
 	}
 
@@ -77,11 +98,11 @@ func (input *backupInput) options() []string {
 	}
 
 	if input.Parallel != 0 {
-		options = append(options, "-parallel="+strconv.Itoa(input.Parallel))
+		options = append(options, "-parallel="+strconv.Itoa(int(input.Parallel)))
 	}
 
 	if input.ParallelFull != 0 {
-		options = append(options, "-parallel-full="+strconv.Itoa(input.ParallelFull))
+		options = append(options, "-parallel-full="+strconv.Itoa(int(input.ParallelFull)))
 	}
 
 	return options

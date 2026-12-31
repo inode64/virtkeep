@@ -24,11 +24,11 @@ type restoreInput struct {
 	repositoryInput
 	selection
 
-	Snapshot    string   `json:"snapshot,omitempty" jsonschema:"snapshot ID instead of machine and at or latest"`
-	Machine     string   `json:"machine,omitempty"  jsonschema:"machine name or UUID, requires at or latest"`
+	Snapshot    flagText `json:"snapshot,omitempty" jsonschema:"snapshot ID instead of machine and at or latest"`
+	Machine     flagText `json:"machine,omitempty"  jsonschema:"machine name or UUID, requires at or latest"`
 	Destination string   `json:"destination"        jsonschema:"new file or directory under the recovery root"`
 	Format      string   `json:"format,omitempty"   jsonschema:"raw or qcow2"`
-	Name        string   `json:"name,omitempty"     jsonschema:"new name of the recovered machine"`
+	Name        flagText `json:"name,omitempty"     jsonschema:"new name of the recovered machine"`
 	Disks       []string `json:"disks,omitempty"    jsonschema:"disk names; omit for the entire machine"`
 	Define      bool     `json:"define,omitempty"   jsonschema:"register the VM in libvirt without starting it"`
 }
@@ -39,7 +39,7 @@ type mountInput struct {
 
 	Machine     string   `json:"machine"                jsonschema:"machine, UUID or snapshot ID"`
 	Directory   string   `json:"directory"              jsonschema:"mount directory under the recovery root"`
-	Limit       string   `json:"limit,omitempty"        jsonschema:"mount duration such as 30m (default 8h)"`
+	Limit       flagText `json:"limit,omitempty"        jsonschema:"mount duration such as 30m (default 8h)"`
 	FileSystems []string `json:"file_systems,omitempty" jsonschema:"guest devices such as /dev/sda1 or /dev/sda2:/boot"`
 	Raw         bool     `json:"raw,omitempty"          jsonschema:"show raw disks instead of files"`
 }
@@ -50,11 +50,11 @@ type unmountInput struct {
 
 func (input restoreInput) reference() (string, error) {
 	if input.Snapshot != "" && input.Machine == "" && !input.explicit() {
-		return input.Snapshot, nil
+		return string(input.Snapshot), nil
 	}
 
 	if !input.AllowIncomplete && input.Snapshot == "" && input.Machine != "" && input.Latest != (input.At != "") {
-		return input.Machine, nil
+		return string(input.Machine), nil
 	}
 
 	return "", errReference
@@ -79,7 +79,7 @@ func (s *settings) addRecovery(server *mcp.Server, root string) {
 			}
 
 			if input.Name != "" {
-				options = append(options, "-name="+input.Name)
+				options = append(options, "-name="+string(input.Name))
 			}
 
 			if input.Define {
@@ -137,7 +137,7 @@ func (s *settings) mountBackup(ctx context.Context, root, command string, input 
 	}
 
 	if input.Limit != "" {
-		options = append(options, "-limit="+input.Limit)
+		options = append(options, "-limit="+string(input.Limit))
 	}
 
 	for _, device := range input.FileSystems {
