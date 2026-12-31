@@ -316,6 +316,7 @@ func TestInspect(t *testing.T) {
 		"empty":        {complete, nil},
 		"short":        {"has 1 bytes", []restic.File{file("vda", 0, 4), file("vda", 2, 1)}},
 		"unannounced":  {"unexpected file", []restic.File{file("vda", 0, 4), file("vda", 1, 4), file("vda", 2, 2)}},
+		"past the end": {"unexpected file", []restic.File{file("vda", 3, 4)}},
 		"unknown disk": {"vdb", []restic.File{file("vda", 0, 4), file("vda", 2, 2), file("vdb", 0, 4)}},
 	}
 
@@ -478,5 +479,41 @@ func TestDiagnose(t *testing.T) {
 	_, err = recovery.Diagnose(t.Context(), source, "snapshot")
 	if err == nil {
 		t.Error("accepted a duplicate region")
+	}
+}
+
+func TestDiagnoseInterleavedDisks(t *testing.T) {
+	t.Parallel()
+
+	source := repository(t, nil)
+
+	description, err := manifest.Decode(source.manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	second := manifest.NewDisk("vdb", region.Layout{DiskSize: 4, RegionSize: 4}, region.Set{0: {}})
+	description.Disks = append(description.Disks, second)
+
+	source.manifest, err = description.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	source.files = []restic.File{
+		{Path: region.Path("vda", 2), Size: 2, ModTime: time.Time{}},
+		{Path: "/" + region.Path("vdb", 0), Size: 3, ModTime: time.Time{}},
+		{Path: manifest.DomainPath, Size: 1, ModTime: time.Time{}},
+		{Path: region.Path("vda", 0), Size: 4, ModTime: time.Time{}},
+	}
+
+	report, err := recovery.Diagnose(t.Context(), source, "snapshot")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !report.Disks["vda"].Recoverable || report.Disks["vdb"].Invalid != 1 ||
+		report.Problem == nil || !strings.Contains(report.Problem.Error(), source.files[1].Path) {
+		t.Errorf("disks = %+v, problem = %v", report.Disks, report.Problem)
 	}
 }

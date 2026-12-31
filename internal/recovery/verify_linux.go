@@ -89,11 +89,17 @@ func Diagnose(ctx context.Context, repository Listing, snapshotID string) (Asses
 	return report, nil
 }
 
+// Keep the parsed region number and refer back to the original listing for its path and size.
+type listedRegion struct {
+	file  int
+	index uint64
+}
+
 func (report *Assessment) check() error {
-	stored := make(map[string][]restic.File)
+	stored := make(map[string][]listedRegion)
 	definition := false
 
-	for _, file := range report.Files {
+	for offset, file := range report.Files {
 		path := strings.TrimPrefix(file.Path, "/")
 		if path == manifest.DomainPath && file.Size > 0 {
 			definition = true
@@ -103,12 +109,12 @@ func (report *Assessment) check() error {
 			continue
 		}
 
-		name, _, err := region.ParsePath(file.Path)
+		name, index, err := region.ParsePath(file.Path)
 		if err != nil {
 			return fmt.Errorf("%w: %w", errContent, err)
 		}
 
-		stored[name] = append(stored[name], file)
+		stored[name] = append(stored[name], listedRegion{file: offset, index: index})
 	}
 
 	for _, disk := range report.Manifest.Disks {
@@ -134,18 +140,18 @@ func (report *Assessment) check() error {
 	return nil
 }
 
-func (report *Assessment) inspectDisk(disk manifest.Disk, files []restic.File) error {
-	found := make(region.Set, len(files))
+func (report *Assessment) inspectDisk(disk manifest.Disk, regions []listedRegion) error {
+	found := make(region.Set, len(regions))
 
 	var health DiskHealth
 
-	for _, file := range files {
-		index, err := position(file.Path, disk, found)
-		if err != nil {
-			return err
+	for _, entry := range regions {
+		file := report.Files[entry.file]
+		if !expectedRegion(entry.index, disk, found) {
+			return unexpectedFile(file.Path)
 		}
 
-		if file.Size != disk.Layout().Length(index) {
+		if file.Size != disk.Layout().Length(entry.index) {
 			if health.Invalid == 0 {
 				report.Problem = errors.Join(report.Problem, wrongSize(file.Path, file.Size))
 			}
@@ -153,7 +159,7 @@ func (report *Assessment) inspectDisk(disk manifest.Disk, files []restic.File) e
 			health.Invalid++
 		}
 
-		found[index] = struct{}{}
+		found[entry.index] = struct{}{}
 	}
 
 	err := requireAll(disk, found)

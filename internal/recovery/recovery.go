@@ -460,7 +460,7 @@ func eachFile(archive *tar.Reader, visit func(header *tar.Header, content io.Rea
 func extractState(header *tar.Header, content io.Reader, root *os.Root) error {
 	name, found := strings.CutPrefix(header.Name, manifest.Root+"/")
 	if !found || !fs.ValidPath(name) || header.Size < 0 {
-		return fmt.Errorf("%w: unexpected file %s", errContent, header.Name)
+		return unexpectedFile(header.Name)
 	}
 
 	err := writeState(content, root, name, header.Size)
@@ -507,9 +507,13 @@ func requireAll(disk manifest.Disk, found region.Set) error {
 
 // place validates a file of the snapshot, because its name decides where it is written.
 func place(file string, size uint64, disk manifest.Disk, known region.Set) (uint64, error) {
-	index, err := position(file, disk, known)
+	name, index, err := region.ParsePath(file)
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("%w: %w", errContent, err)
+	}
+
+	if name != disk.Name || !expectedRegion(index, disk, known) {
+		return 0, unexpectedFile(file)
 	}
 
 	if size != disk.Layout().Length(index) {
@@ -523,16 +527,10 @@ func wrongSize(file string, size uint64) error {
 	return fmt.Errorf("%w: %s has %d bytes", errContent, file, size)
 }
 
-func position(file string, disk manifest.Disk, known region.Set) (uint64, error) {
-	name, index, err := region.ParsePath(file)
-	if err != nil {
-		return 0, fmt.Errorf("%w: %w", errContent, err)
-	}
+func expectedRegion(index uint64, disk manifest.Disk, known region.Set) bool {
+	return index < disk.Layout().Count() && !disk.IsAbsent(index) && !known.Has(index)
+}
 
-	layout := disk.Layout()
-	if name != disk.Name || index >= layout.Count() || disk.IsAbsent(index) || known.Has(index) {
-		return 0, fmt.Errorf("%w: unexpected file %s", errContent, file)
-	}
-
-	return index, nil
+func unexpectedFile(file string) error {
+	return fmt.Errorf("%w: unexpected file %s", errContent, file)
 }
