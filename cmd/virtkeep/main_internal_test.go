@@ -609,18 +609,15 @@ func TestWarnings(t *testing.T) {
 func TestReadDuringCheck(t *testing.T) {
 	t.Parallel()
 
-	const identifier = "12345678"
-
 	program := fakeProgram(t, `case "$*" in
-*--no-lock*snapshots*) echo '[{"id":"`+identifier+`","time":"2026-01-01T00:00:00Z","hostname":"h",
-"tags":["virtkeep","vm=u1","name=web","run=r1","files=2"],"summary":{"total_files_processed":2}}]' ;;
-*--no-lock*dump*) echo '{"version":2,"disks":[{"name":"vda","size":1,"region_size":1}]}' ;;
+*--no-lock*snapshots*|*--no-lock*dump*) ;;
 *) echo 'repository is locked' >&2; exit 11 ;;
-esac`)
+esac
+`+storedBackupScript(2, `"virtkeep","files=2"`))
 	path := configure(t, "backup: {max_age: 1000000h}\nretention: {last: 1}\nsecondaries: {usb: {repository: /copy}}")
 
 	for _, arguments := range [][]string{
-		{statusName}, {"snapshots"}, {"inspect", identifier}, {"consolidate", "-dry-run"},
+		{statusName}, {"snapshots"}, {"inspect", storedID}, {"consolidate", "-dry-run"},
 	} {
 		var output strings.Builder
 

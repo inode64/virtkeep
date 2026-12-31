@@ -275,17 +275,63 @@ const storedID = "12345678"
 func storedBackup(t *testing.T, stored int, tags string) string {
 	t.Helper()
 
-	return fakeProgram(t, `case "$*" in
-*snapshots*) echo '[{"id":"`+storedID+`","time":"2026-01-02T00:00:00Z",
-"tags":["vm=12345678-1000-4000-8000-0123456789ab","name=web","run=12345678-2000-4000-8000-0123456789ab",`+tags+`],
-"summary":{"total_files_processed":`+strconv.Itoa(stored)+`}}]' ;;
+	return fakeProgram(t, storedBackupScript(stored, tags))
+}
+
+func storedBackupScript(stored int, tags string) string {
+	return `case "$*" in
+*snapshots*) echo '[{"id":"` + storedID + `","time":"2026-01-02T00:00:00Z",
+"tags":["vm=12345678-1000-4000-8000-0123456789ab","name=web","run=12345678-2000-4000-8000-0123456789ab",` + tags + `],
+"summary":{"total_files_processed":` + strconv.Itoa(stored) + `}}]' ;;
 *check*|*unlock*) ;;
 *dump*) echo '{"version":2,"domain_uuid":"12345678-1000-4000-8000-0123456789ab",
 "run":"12345678-2000-4000-8000-0123456789ab","disks":[{"name":"vda","size":0,"region_size":1}]}' ;;
 *ls*) echo '{"type":"file","path":"/meta/manifest.json","size":100}
 {"type":"file","path":"/meta/domain.xml","size":12}' ;;
 *) exit 1 ;;
-esac`)
+esac`
+}
+
+func TestInspectIdentity(t *testing.T) {
+	t.Parallel()
+
+	file := configure(t, "{}")
+	original := storedBackupScript(2, `"files=2"`)
+
+	for _, test := range []struct {
+		want  error
+		field string
+		value string
+	}{
+		{errIdentity, "vm=12345678", "vm=87654321"},
+		{errIdentity, "run=12345678", "run=87654321"},
+		{errReferenceID, storedID, storedID + "invalid"},
+	} {
+		script := strings.Replace(original, test.field, test.value, 1)
+		program := fakeProgram(t, script)
+		session := assistant(t, script)
+
+		for _, diagnose := range []bool{false, true} {
+			args := []string{configOption, file, resticOption, program, jsonOption}
+			if diagnose {
+				args = append(args, "-allow-incomplete")
+			}
+
+			var output strings.Builder
+
+			err := inspectCommand(t.Context(), append(args, storedID), &output, io.Discard)
+			if !errors.Is(err, test.want) || output.Len() != 0 {
+				t.Errorf("inspect %s, diagnose %t: output %q, error %v", test.field, diagnose, &output, err)
+			}
+
+			text, failed := ask(t, session, toolInspect, map[string]any{
+				snapshotField: storedID, "allow_incomplete": diagnose,
+			})
+			if !failed || !strings.Contains(text, test.want.Error()) {
+				t.Errorf("MCP %s, diagnose %t: %s", test.field, diagnose, text)
+			}
+		}
+	}
 }
 
 func TestInspectUnknownCount(t *testing.T) {

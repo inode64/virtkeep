@@ -46,14 +46,23 @@ type diskDetail struct {
 	Present     uint64               `json:"present"`
 }
 
+func checkIdentity(point catalog.Point, description manifest.Manifest) error {
+	if description.DomainUUID.String() != point.UUID || description.Run.String() != point.Run {
+		return errIdentity
+	}
+
+	return nil
+}
+
 func assess(ctx context.Context, repository recovery.Listing, point catalog.Point) (recovery.Assessment, error) {
 	report, err := recovery.Diagnose(ctx, repository, point.Snapshot)
 	if err != nil {
 		return recovery.Assessment{}, err
 	}
 
-	if report.Manifest.DomainUUID.String() != point.UUID || report.Manifest.Run.String() != point.Run {
-		return recovery.Assessment{}, errIdentity
+	err = checkIdentity(point, report.Manifest)
+	if err != nil {
+		return recovery.Assessment{}, err
 	}
 
 	switch {
@@ -83,25 +92,12 @@ func (s *settings) inspect(ctx context.Context, snapshot string, allowIncomplete
 		return snapshotDetail{}, err
 	}
 
+	find := catalog.FindSnapshot
 	if allowIncomplete {
-		return s.diagnose(ctx, points, snapshot)
+		find = catalog.LookupSnapshot
 	}
 
-	point, err := catalog.FindSnapshot(points, snapshot)
-	if err != nil {
-		return snapshotDetail{}, err
-	}
-
-	description, err := manifest.Read(ctx, openUnlocked(s.Restic), point.Snapshot)
-	if err != nil {
-		return snapshotDetail{}, errors.Join(context.Cause(ctx), err)
-	}
-
-	return describe(point, description), nil
-}
-
-func (s *settings) diagnose(ctx context.Context, points []catalog.Point, snapshot string) (snapshotDetail, error) {
-	point, err := catalog.LookupSnapshot(points, snapshot)
+	point, err := find(points, snapshot)
 	if err != nil {
 		return snapshotDetail{}, err
 	}
@@ -110,6 +106,24 @@ func (s *settings) diagnose(ctx context.Context, points []catalog.Point, snapsho
 		return snapshotDetail{}, errReferenceID
 	}
 
+	if allowIncomplete {
+		return s.diagnose(ctx, point)
+	}
+
+	description, err := manifest.Read(ctx, openUnlocked(s.Restic), point.Snapshot)
+	if err != nil {
+		return snapshotDetail{}, errors.Join(context.Cause(ctx), err)
+	}
+
+	err = checkIdentity(point, description)
+	if err != nil {
+		return snapshotDetail{}, err
+	}
+
+	return describe(point, description), nil
+}
+
+func (s *settings) diagnose(ctx context.Context, point catalog.Point) (snapshotDetail, error) {
 	report, err := assess(ctx, openUnlocked(s.Restic), point)
 	if err != nil {
 		return snapshotDetail{}, errors.Join(context.Cause(ctx), err)
