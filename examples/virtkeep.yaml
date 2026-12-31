@@ -5,7 +5,8 @@
 # Omit -config to use the default file and -secondary to use the primary repository. Both require a nonempty value.
 
 restic:
-  # Any repository of restic. Without it, restic uses RESTIC_REPOSITORY. A local path must be absolute.
+  # A local path must be absolute. Omit repository to use RESTIC_REPOSITORY or RESTIC_REPOSITORY_FILE.
+  # A blank repository is invalid. With no settings in this section, omit it or write "restic: {}".
   repository: rest:https://backup.example.org/web01/
   # Only one of these two. Without them, restic uses its own environment variables. Neither has a default.
   password_file: /etc/virtkeep/password

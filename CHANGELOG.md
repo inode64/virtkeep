@@ -56,3 +56,6 @@ This will be the first published version. Until now virtkeep was built from its 
 - A null `secondaries` value now stops the command before repository access. Commenting out every
   destination could allow consolidation to delete pending backups. With no secondaries, omit the key
   or use `secondaries: {}`.
+- A null `restic` section or a blank `restic.repository` now stops the command before Restic starts.
+  Previously, maintenance could act on a different repository inherited from the environment.
+  To use `RESTIC_REPOSITORY` or `RESTIC_REPOSITORY_FILE`, omit the `repository` key.

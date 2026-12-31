@@ -134,11 +134,12 @@ En el código fuente y en el archivo de la versión, `virtkeep.yaml` y `virtkeep
 Tras `make install`, búscalos por defecto en `/usr/local/share/doc/virtkeep/`. El paquete Debian y
 `make install PREFIX=/usr` los instalan en `/usr/share/doc/virtkeep/`.
 
-En el YAML indica el mismo repositorio y fichero de contraseña, las VM y la retención. Quita los secundarios y
-avisos de ejemplo que no vayas a usar. `doctor` intenta abrir cada secundario y comprueba los permisos de escritura,
-el montaje local y la reserva de espacio del directorio de trabajo y del scratch de cada VM. Si faltan directorios,
-revisa el primero que ya existe sin crear los demás. Comprueba los permisos y montajes del proceso que lo ejecuta.
-QEMU puede usar otro usuario y otro espacio de montajes.
+En el YAML indica el mismo [repositorio](#repositorio) y fichero de contraseña, las VM y la retención.
+Quita las secciones de ejemplo que no vayas a usar, incluida la clave de cada una. Por ejemplo, si no tienes
+réplicas, elimina toda la sección `secondaries`. `doctor` intenta abrir cada secundario y comprueba los permisos
+de escritura, el montaje local y la reserva de espacio del directorio de trabajo y del scratch de cada VM.
+Si faltan directorios, revisa el primero que ya existe sin crear los demás. Comprueba los permisos y montajes
+del proceso que lo ejecuta. QEMU puede usar otro usuario y otro espacio de montajes.
 
 La instalación no activa nada. Con systemd, estos timers copian las VM cada día y comprueban el repositorio cada
 semana. Solo si `verify` termina bien se ejecuta `consolidate`. La replicación se programa aparte.
@@ -612,8 +613,27 @@ Los montajes se abren en solo lectura y las restauraciones nunca sobrescriben ar
 
 ### Repositorio
 
-El repositorio tiene que existir (`restic init`). El fichero puede contener credenciales y elige órdenes que se ejecutan
-como root, así que virtkeep lo rechaza si otros usuarios pueden leerlo o su grupo escribirlo.
+Inicializa cada repositorio nuevo una sola vez con `restic init`. El YAML puede contener credenciales y
+elegir órdenes que se ejecutan como root. Guarda el fichero con permisos `0600` o `0640`. Virtkeep lo
+rechaza si el grupo puede escribir en él o si concede cualquier permiso a otros usuarios.
+
+Indica el destino principal en `restic.repository`. Una ruta local debe ser absoluta. Este ajuste tiene
+prioridad sobre `RESTIC_REPOSITORY` y `RESTIC_REPOSITORY_FILE`. Para usar una de esas variables, omite
+`repository` y define la variable en el entorno del proceso que ejecuta virtkeep. Si la sección no tiene
+otros ajustes, omítela o escribe `restic: {}`. Dejar `restic:` o `repository:` sin valor o escribir
+`repository: ''` detiene la orden antes de arrancar Restic. Cada secundario necesita su propio destino.
+
+Antes de programar el mantenimiento, ejecuta estas comprobaciones con el mismo usuario y entorno que la tarea.
+`repositories` lee la configuración sin conectarse ni mostrar direcciones. Compara el equipo y los
+identificadores que muestra `snapshots` con los de copias conocidas. Si hay una política de retención,
+la última orden muestra qué se borraría.
+
+```sh
+config=/etc/virtkeep/virtkeep.yaml
+virtkeep repositories -config "$config" -json
+virtkeep snapshots -config "$config" -latest
+virtkeep consolidate -config "$config" -dry-run
+```
 
 ### Límites
 

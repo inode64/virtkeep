@@ -90,5 +90,7 @@ binario.
 | Validación de las rutas de la línea de órdenes | [ADR 19](docs/adr/0019-rutas-de-la-linea-de-ordenes.md) |
 | Valor obligatorio en cada regla de retención | [ADR 20](docs/adr/0020-valores-de-retencion.md) |
 | Selección de copias al cambiar la hora local | [ADR 21](docs/adr/0021-limites-del-dia-local.md) |
+| Rechazo de un mapa nulo de secundarios | [ADR 22](docs/adr/0022-secundarios-nulos.md) |
+| Rechazo de un destino principal sin valor | [ADR 23](docs/adr/0023-repositorio-principal-vacio.md) |
 | `restic mount` como fuente para navegar | Funciona en local; medir en remoto |
 | Montaje de los sistemas de ficheros del invitado | `guestmount`, o el disco como fichero |

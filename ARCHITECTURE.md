@@ -59,8 +59,10 @@ Un fichero YAML. Las opciones de la línea de órdenes ganan al fichero, y el fi
   órdenes ([ADR 19](docs/adr/0019-rutas-de-la-linea-de-ordenes.md)).
 - Los valores vacíos de `-config` y `-secondary` son errores de uso
   ([ADR 12](docs/adr/0012-seleccion-explicita.md)).
-- El repositorio del fichero sustituye a cualquier variable de Restic. Una variable olvidada mandaría la copia a otro
-  repositorio, donde falta el snapshot padre, y rompería la serie de incrementales.
+- El destino `restic.repository` sustituye a `RESTIC_REPOSITORY` y `RESTIC_REPOSITORY_FILE`. Para
+  heredar el destino del entorno se omite la clave. Un valor vacío o nulo podría desviar la copia o
+  la consolidación a otro repositorio y se rechaza al leer el YAML
+  ([ADR 23](docs/adr/0023-repositorio-principal-vacio.md)).
 - `RESTIC_HOST` se ignora: ocultaría las copias de los demás equipos, y un repositorio sin ellas parecería vacío.
 - Con varias VM, el fallo de una no impide copiar las demás. El código de salida es distinto de cero si falta alguna.
 
