@@ -18,20 +18,39 @@ func (s *settings) expected(
 ) ([]catalog.Expected, error) {
 	expected := make([]catalog.Expected, 0, len(s.Machines))
 
+	var missing []string
+
 	for _, machine := range s.Machines {
 		identifier := identifiers[machine.Name]
-		if identifier == "" {
+		switch {
+		case identifier != "":
+		case len(s.Machines) == 1:
 			var err error
 
 			identifier, err = catalog.Resolve(points, machine.Name, host)
 			if err != nil {
 				return nil, err
 			}
+		default:
+			missing = append(missing, machine.Name)
 		}
 
 		expected = append(expected, catalog.Expected{
 			Name: machine.Name, UUID: identifier, Host: host, MaxAge: cmp.Or(machine.MaxAge, s.Backup.MaxAge),
 		})
+	}
+
+	if len(missing) > 0 {
+		resolved, err := catalog.ResolveNames(points, missing, host)
+		if err != nil {
+			return nil, err
+		}
+
+		for index, machine := range expected {
+			if machine.UUID == "" {
+				expected[index].UUID = resolved[machine.Name]
+			}
+		}
 	}
 
 	return expected, nil

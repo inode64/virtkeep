@@ -423,23 +423,72 @@ func Machines(points []Point) [][]Point {
 	return groups
 }
 
+func (p Point) identifiedOn(host string) bool {
+	return p.identified() && (host == "" || p.Host == host)
+}
+
 // Resolve finds the UUID behind a name in the history of one host. A reused name is unsafe for retention.
 func Resolve(points []Point, name, host string) (string, error) {
 	var identifier string
 
 	for _, point := range points {
-		if !point.identified() || (host != "" && point.Host != host) || !point.Matches(name) {
+		if !point.identifiedOn(host) || !point.Matches(name) {
 			continue
 		}
 
 		if identifier != "" && point.UUID != identifier {
-			return "", fmt.Errorf("%w: %s and %s used the name %s", errAmbiguous, identifier, point.UUID, name)
+			return "", ambiguousName(name, identifier, point.UUID)
 		}
 
 		identifier = point.UUID
 	}
 
 	return identifier, nil
+}
+
+// ResolveNames looks up several names in one host's history in a single pass.
+func ResolveNames(points []Point, names []string, host string) (map[string]string, error) {
+	identifiers := make(map[string]string, len(names))
+	if len(names) == 0 {
+		return identifiers, nil
+	}
+
+	for _, name := range names {
+		identifiers[name] = ""
+	}
+
+	conflicts := make(map[string]string)
+	record := func(name, uuid string) {
+		first, wanted := identifiers[name]
+		switch {
+		case !wanted:
+			return
+		case first == "":
+			identifiers[name] = uuid
+		case first != uuid && conflicts[name] == "":
+			conflicts[name] = uuid
+		}
+	}
+
+	for _, point := range points {
+		if point.identifiedOn(host) {
+			record(point.Machine, point.UUID)
+			record(point.UUID, point.UUID)
+		}
+	}
+
+	// Report the first ambiguous name in configuration order, not snapshot order.
+	for _, name := range names {
+		if other := conflicts[name]; other != "" {
+			return nil, ambiguousName(name, identifiers[name], other)
+		}
+	}
+
+	return identifiers, nil
+}
+
+func ambiguousName(name, first, other string) error {
+	return fmt.Errorf("%w: %s and %s used the name %s", errAmbiguous, first, other, name)
 }
 
 // Everything expects a backup of each machine that has ever had one.
