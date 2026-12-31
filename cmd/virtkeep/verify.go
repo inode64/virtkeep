@@ -89,9 +89,10 @@ func (s *settings) verify(
 		return errors.Join(failure, err)
 	}
 
-	if absent := s.absent(groups); selection.snapshot == "" && s.flags.NArg() == 0 && len(absent) != 0 {
-		// Otherwise nobody would check them.
-		failure = errors.Join(failure, fmt.Errorf("%w: %q", errNoBackups, absent))
+	if selection.snapshot == "" && s.flags.NArg() == 0 && len(s.Machines) != 0 {
+		if absent := s.absent(groups); len(absent) != 0 {
+			failure = errors.Join(failure, fmt.Errorf("%w: %q", errNoBackups, absent))
+		}
 	}
 
 	table := newTable(stdout, "MACHINE", "SNAPSHOT", "TIME", "RESTORED", "DURATION")
@@ -130,12 +131,15 @@ func (s *settings) verificationGroups(
 
 // absent returns the configured machines that have no backups.
 func (s *settings) absent(groups []machineBackups) []string {
+	present := make(map[string]bool, len(groups))
+	for _, group := range groups {
+		present[group.name] = true
+	}
+
 	var absent []string
 
 	for _, machine := range s.Machines {
-		if !slices.ContainsFunc(groups, func(group machineBackups) bool {
-			return group.name == machine.Name
-		}) {
+		if !present[machine.Name] {
 			absent = append(absent, machine.Name)
 		}
 	}
@@ -145,15 +149,22 @@ func (s *settings) absent(groups []machineBackups) []string {
 
 // verifyMachine keeps checking older backups even when a more recent one is damaged.
 func verifyMachine(ctx context.Context, points []catalog.Point, all bool, verify func(catalog.Point) error) error {
-	var failures []error
+	var (
+		failures []error
+		checked  bool
+	)
 
 	for _, point := range slices.Backward(points) {
 		if !point.Complete {
 			continue
 		}
 
+		checked = true
+
 		err := verify(point)
-		failures = append(failures, err)
+		if err != nil {
+			failures = append(failures, err)
+		}
 
 		// After an interruption that no backup has noticed yet, the next one fails: it must not look inspected.
 		if !all || err != nil && ctx.Err() != nil {
@@ -161,7 +172,7 @@ func verifyMachine(ctx context.Context, points []catalog.Point, all bool, verify
 		}
 	}
 
-	if len(failures) == 0 {
+	if !checked {
 		return fmt.Errorf("%w: no complete snapshot", errNoBackups)
 	}
 

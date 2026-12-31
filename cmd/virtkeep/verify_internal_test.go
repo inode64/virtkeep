@@ -43,6 +43,41 @@ func TestVerifyAllContinuesAfterDamage(t *testing.T) {
 	}
 }
 
+func TestVerifyMissingMachines(t *testing.T) {
+	t.Parallel()
+
+	const machines = "machines: [{name: missing}, {name: site}, {name: absent}]"
+
+	code, _, output := maintenance(t, config.Verify, machines)
+	if code != exitFailure || !strings.Contains(output, `no backups of these machines: ["missing" "absent"]`) ||
+		!strings.Contains(output, "site: inspect the snapshot s2") {
+		t.Errorf("configured machines: %d, %s", code, output)
+	}
+
+	code, _, output = maintenance(t, config.Verify, machines, webName)
+	if code != exitFailure || strings.Contains(output, "no backups") ||
+		!strings.Contains(output, "site: inspect the snapshot s2") {
+		t.Errorf("explicit machine: %d, %s", code, output)
+	}
+}
+
+func TestVerifyWithoutCompleteSnapshot(t *testing.T) {
+	t.Parallel()
+
+	var partial catalog.Point
+
+	partial.Partial = true
+
+	err := verifyMachine(t.Context(), []catalog.Point{partial}, true, func(catalog.Point) error {
+		t.Error("attempted to verify an incomplete snapshot")
+
+		return nil
+	})
+	if !errors.Is(err, errNoBackups) {
+		t.Errorf("no complete snapshot: %v", err)
+	}
+}
+
 // TestVerifyInterrupted receives the signal when a backup has just passed, before the next one starts.
 func TestVerifyInterrupted(t *testing.T) {
 	t.Parallel()
