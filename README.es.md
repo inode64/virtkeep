@@ -145,8 +145,10 @@ sudo systemctl enable --now virtkeep-backup.timer virtkeep-maintenance.timer
 sudo systemctl edit virtkeep-backup.timer   # otro horario: OnCalendar= vacío y debajo OnCalendar=hourly
 ```
 
-Sin systemd, [`examples/virtkeep.cron`](examples/virtkeep.cron) hace lo mismo. Si el repositorio no deja borrar desde el
-hipervisor, el mantenimiento se programa en otra máquina.
+Sin systemd, instala [`examples/virtkeep.cron`](examples/virtkeep.cron) en `/etc/cron.d/virtkeep` si tu cron admite
+ese directorio. Programa la copia diaria a la 01:00 y el mantenimiento los domingos a las 06:00.
+Los timers de systemd añaden un retraso aleatorio de hasta diez minutos y recuperan ejecuciones pendientes.
+Si el repositorio no deja borrar desde el hipervisor, programa el mantenimiento en otra máquina.
 
 Con el paquete `bash-completion`, el tabulador completa los comandos, sus opciones y los nombres de las VM y de los
 repositorios secundarios. Esos nombres solo los obtiene quien puede leer la configuración. Sin ese paquete, o con un
@@ -204,9 +206,13 @@ Para una copia local que sobreviva a un corte de red, usa un repositorio local y
 
 `virtkeep backup -dry-run` indica el tamaño de región y la política de staging de cada VM. Durante la copia,
 el registro indica si se usó el temporal (`staged`), los bytes que se escribieron en él (`temporary_bytes`) y
-el tiempo desde el inicio de la lectura hasta el cierre de la captura (`since_read_start`). El tiempo de
-cada VM (`elapsed`) empieza con su turno, y las VM toman turno en el orden de la configuración. La congelación
+el tiempo desde el inicio de la lectura hasta el cierre de la captura (`since_read_start`). La congelación
 del invitado se mide por separado.
+
+Las VM reciben su primer turno (`parallel`) en el orden de la configuración o de la línea de órdenes.
+Ahí empieza a contar `elapsed`. Si hay que leer un disco entero, la VM puede tener que esperar otro turno
+(`parallel_full`). Con varias copias en paralelo, esas lecturas pueden empezar en otro orden.
+La espera cuenta para `elapsed` y queda fuera de `timeout`.
 
 Una copia que dura minutos indica cada minuto cuántos ficheros ha leído y estima cuánto falta. Al final, el
 registro compara lo que cambió en la VM (`changed_bytes`) con lo que hubo que leer (`read_bytes`) y lo que se
@@ -304,7 +310,8 @@ virtkeep inspect 1a2b3c4d  # consistencia obtenida, discos y omisiones de una co
 virtkeep status         # última copia de cada VM; falla si alguna es más antigua que max_age
 virtkeep consolidate    # borra las copias que la retención no conserva; admite -dry-run
 virtkeep replicate      # copia a los repositorios secundarios lo que les falte
-virtkeep verify         # comprueba el repositorio y la última copia completa de cada VM
+virtkeep verify         # comprueba la estructura del repositorio e inspecciona la última copia completa de cada VM
+virtkeep verify -read 5%  # lee además una muestra de los datos del repositorio
 virtkeep verify -snapshot 1a2b3c4d -restore  # prueba una restauración y borra los ficheros temporales
 virtkeep verify -all    # comprueba todas las copias completas de las VM seleccionadas
 
@@ -343,6 +350,10 @@ El proceso sigue sujeto al límite de tiempo y a las políticas de cierre de ses
 `backup -dry-run` consulta libvirt y el repositorio sin arrancar VM, alterar checkpoints, escribir copias ni enviar
 avisos. Puedes combinarlo con `-compare` o indicar las VM por nombre. El resultado es una previsión. Solo al iniciar
 la captura se puede confirmar que el bitmap es utilizable y saber qué bloques han cambiado.
+
+Por defecto, la copia falla si la VM está apagada. Con `powered_off: start`, virtkeep comprueba que puede abrir
+el repositorio antes de arrancarla en pausa. Si el nombre pasa a identificar otro UUID, la copia se interrumpe
+sin arrancar ni copiar la sustituta. Consulta [VM apagadas](BACKUP_DESIGN.md#7-vm-apagadas).
 
 Para `restore` puedes indicar el ID que muestra `snapshots` o usar `-latest` o `-at` junto al nombre o UUID
 de la VM. El destino debe ser nuevo. En `mount` y `browse` basta el nombre para elegir la última copia completa.
@@ -424,8 +435,9 @@ Usa `exclude_machines: [laboratorio]` para silenciar ese aviso. La selección de
 `inspect_snapshot` devuelve el mismo detalle. Los tamaños JSON se expresan en bytes.
 
 `list`, `repositories`, `snapshots`, `inspect`, `status` y `mounts` admiten `-json`.
-Solo necesitan libvirt `doctor`, `backup`, `list`, `restore -define` y
-la consulta `list_machines` de MCP.
+
+`doctor`, `backup` (también con `-dry-run`), `list` y `restore -define` necesitan el libvirt local.
+Lo mismo ocurre con sus equivalentes en MCP, entre ellos `list_machines`, `preview_backup` y `test_notifications`.
 
 Las VM de la configuración son las del propio hipervisor. Para mantener todas las VM del repositorio desde otro
 equipo, omite `machines` o escribe `machines: []`. Esto se aplica a `consolidate`, `replicate`, `verify` y `status`

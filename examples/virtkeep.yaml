@@ -73,8 +73,8 @@ backup:
   # With try, wait this long after a successful freeze. Also allowed per machine. Zero tries every time.
   # freeze_every: 24h
   # What to do with a machine that is off, because libvirt only backs up the ones that are active: "fail", or "start",
-  # which starts it in pause, without running anything, and turns it off after the backup. Meanwhile it uses its memory
-  # and its networks, and whoever wants to use it has to resume it instead of starting it.
+  # which checks repository access before starting it paused. Libvirt hooks still run and the machine uses memory
+  # and networks. Resume it to use it. If it stays paused and unused, virtkeep turns it off after the backup.
   powered_off: fail
   # Between 64KiB and 32MiB. Each machine whose region size changes needs a full backup.
   region_size: 4MiB

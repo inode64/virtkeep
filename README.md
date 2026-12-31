@@ -147,8 +147,10 @@ sudo systemctl enable --now virtkeep-backup.timer virtkeep-maintenance.timer
 sudo systemctl edit virtkeep-backup.timer   # another schedule: an empty OnCalendar= and below it OnCalendar=hourly
 ```
 
-Without systemd, [`examples/virtkeep.cron`](examples/virtkeep.cron) does the same. If the repository does not allow
-deleting from the hypervisor, schedule the maintenance on another machine.
+Without systemd, install [`examples/virtkeep.cron`](examples/virtkeep.cron) as `/etc/cron.d/virtkeep` on systems
+that support that directory. It schedules backups at 01:00 daily and maintenance at 06:00 on Sundays.
+The systemd timers add a random delay of up to ten minutes and catch up on missed runs.
+If the repository does not allow deleting from the hypervisor, schedule maintenance on another machine.
 
 With the `bash-completion` package, the Tab key completes the commands, their options and the names of the machines and
 of the secondary repositories. Only someone who can read the configuration gets those names. Without that package, or
@@ -206,8 +208,11 @@ For a local copy that survives a network outage, use a local repository and `vir
 
 `virtkeep backup -dry-run` shows the region size and the staging policy of each machine. During the backup, the log says
 if the temporary file was used (`staged`), the bytes written to it (`temporary_bytes`) and the time from the start of
-the reading to the end of the capture (`since_read_start`). The time of each machine (`elapsed`) starts with its
-turn, and the machines take their turns in the order of the configuration. The freeze of the guest is measured apart.
+the reading to the end of the capture (`since_read_start`). The guest freeze is timed separately.
+
+Machines get their first slot (`parallel`) in configuration or command line order. That is when `elapsed` starts.
+A machine that needs a whole disk read may have to wait for a `parallel_full` slot. With concurrent backups,
+those reads can start in a different order. The wait counts towards `elapsed` and is excluded from `timeout`.
 
 A backup that takes minutes says every minute how many files it has read and estimates how long is left. At the end,
 the log compares what changed in the machine (`changed_bytes`) with what had to be read (`read_bytes`) and what was
@@ -303,7 +308,8 @@ virtkeep inspect 1a2b3c4d  # consistency obtained, disks and omissions of a back
 virtkeep status         # last backup of each machine; fails if one is older than max_age
 virtkeep consolidate    # delete the backups that the retention does not keep; accepts -dry-run
 virtkeep replicate      # copy to the secondary repositories what they lack
-virtkeep verify         # check the repository and the last complete backup of each machine
+virtkeep verify         # check repository structure and inspect the last complete backup of each machine
+virtkeep verify -read 5%  # also read a sample of the repository data
 virtkeep verify -snapshot 1a2b3c4d -restore  # try a restore and delete the temporary files
 virtkeep verify -all    # check every complete backup of the selected machines
 
@@ -341,6 +347,10 @@ still subject to the time limit and to the logout policies of the system.
 `backup -dry-run` queries libvirt and the repository without starting machines, altering checkpoints, writing backups
 or sending notifications. You can combine it with `-compare` or name the machines. The result is a forecast. Only when
 the capture starts can it be confirmed that the bitmap is usable and known which blocks have changed.
+
+By default a backup fails if the machine is off. With `powered_off: start`, virtkeep checks that it can open
+the repository before starting the machine paused. If the name now refers to a different UUID, the backup stops
+without starting or copying the replacement. See [powered-off machines](BACKUP_DESIGN.md#7-vm-apagadas) (in Spanish).
 
 For `restore` you can give the ID that `snapshots` shows, or use `-latest` or `-at` with the name or UUID of the
 machine. The destination must be new. For `mount` and `browse` the name is enough to choose the last complete backup.
@@ -417,8 +427,10 @@ Use `exclude_machines: [sandbox]` to silence that warning. The selection of back
 `inspect` accepts an ID or a unique prefix of at least eight characters, and `-secondary`. The MCP query
 `inspect_snapshot` returns the same detail. The sizes in JSON are in bytes.
 
-`list`, `repositories`, `snapshots`, `inspect`, `status` and `mounts` accept `-json`. Only `doctor`, `backup`, `list`,
-`restore -define` and the MCP query `list_machines` need libvirt.
+`list`, `repositories`, `snapshots`, `inspect`, `status` and `mounts` accept `-json`.
+
+`doctor`, `backup` (including `-dry-run`), `list` and `restore -define` need local libvirt.
+The same applies to their MCP equivalents, including `list_machines`, `preview_backup` and `test_notifications`.
 
 The configured machines belong to this hypervisor. To maintain all machines in the repository from another host,
 omit `machines` or write `machines: []`. This applies to `consolidate`, `replicate`, `verify` and `status` without

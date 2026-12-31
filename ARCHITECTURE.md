@@ -41,13 +41,14 @@ virtkeep decide por VM si se puede continuar con un incremental o hace falta un 
 | `repositories` | Identificar los repositorios y la protección de copias pendientes |
 | `snapshots`, `status` | Listar puntos y comprobar la antigüedad de las copias |
 | `inspect` | Consultar la consistencia obtenida, los discos, las regiones leídas y las omisiones de un punto |
-| `mcp` | Responder a las consultas de un asistente de IA |
+| `mcp` | Atender consultas y, con `-allow-write`, ejecutar acciones |
 | `browse`, `mount` | Navegar por los archivos de un punto en primer o segundo plano |
 | `mounts`, `unmount` | Consultar las sesiones y cerrar una por su directorio |
 | `restore` | Recuperar discos o la VM |
 | `replicate` | Copiar a los repositorios secundarios lo que les falte |
 | `verify`, `doctor` | Comprobar copias y entorno |
-| `completion` | Escribir el guion que completa los comandos en bash, a partir de la ayuda de cada uno |
+| `completion` | Escribir el guion que completa los comandos en Bash, a partir de la ayuda de cada uno |
+| `version` | Mostrar la versión del binario |
 
 ### Configuración (`internal/config`)
 
@@ -95,6 +96,9 @@ Sistema de ficheros FUSE de solo lectura con una entrada por región. Leer una r
 sin cambios devuelve **siempre** `EIO`, también a root. Si la región ya se copió al fichero de staging,
 se lee por desplazamiento en el búfer de cada petición FUSE.
 
+Tras la subida se separa el montaje del árbol de directorios de virtkeep. Si otro espacio de nombres conserva
+una referencia, el cierre de la captura puede continuar sin esperar a que el núcleo libere esa referencia.
+
 ### Almacén (`internal/restic`)
 
 Ejecuta `restic` con argumentos separados, salida JSON, cancelación y códigos de salida interpretados.
@@ -110,9 +114,16 @@ nombres guardados en el repositorio ([ADR 8](docs/adr/0008-identidad-de-vm.md)).
 ### Asistentes de IA (`virtkeep mcp`)
 
 Servidor MCP por la entrada y salida estándar, con el SDK oficial. Por defecto solo permite consultas.
-Las consultas `list_machines`, `list_snapshots`, `inspect_snapshot` y `get_status` corresponden a
-`list`, `snapshots`, `inspect` y `status`.
-`list_repositories` muestra los nombres de los secundarios que admiten las tres consultas sobre copias.
+
+| Consulta MCP | Orden equivalente |
+| --- | --- |
+| `list_machines`, `list_mounts`, `list_repositories` | `list`, `mounts`, `repositories` |
+| `list_snapshots`, `inspect_snapshot`, `get_status` | `snapshots`, `inspect`, `status` |
+| `preview_backup`, `preview_consolidation` | `backup -dry-run`, `consolidate -dry-run` |
+| `doctor`, `get_version`, `get_completion` | `doctor` sin avisos, `version`, `completion bash` |
+
+`list_repositories` identifica los secundarios y su política de protección de copias pendientes.
+`list_snapshots`, `inspect_snapshot`, `get_status` y `preview_consolidation` admiten `secondary`.
 Cada petición elige su repositorio sin cambiar el de las demás. Para consultar otro equipo se ejecuta por SSH.
 El servidor no abre puertos de red. Las acciones requieren `-allow-write` al arrancar el servidor.
 La CLI y MCP comparten validaciones, selección de VM y política de retención.
@@ -127,11 +138,14 @@ Restauración y navegación por archivos (ver `RECOVERY_DESIGN.md`).
 Si se configura rotación, antes de procesar las VM se comprueban el montaje y la identidad del repositorio.
 Todas las VM de la ejecución usan el mismo directorio abierto hasta que termina la última copia.
 
-1. Adquirir el bloqueo de la VM (`flock`). Si está ocupado, omitir esta VM.
-2. Consultar los checkpoints en libvirt y los snapshots en el repositorio, y reconciliarlos (`BACKUP_DESIGN.md`,
-   apartado 6). Si el repositorio no responde, terminar sin tocar la VM.
-3. Decidir FULL o incremental. Tras esperar turno, volver a comprobar la VM, los permisos de QEMU y el espacio
-   para scratch.
+1. Esperar un turno general (`parallel`) y adquirir el bloqueo de la VM por UUID (`flock`). Si está ocupado,
+   omitir esta VM. Comprobar el UUID al consultar la VM y antes de arrancarla en pausa si estaba apagada.
+   Para ese arranque también se comprueba antes el acceso al repositorio.
+2. Cerrar los trabajos interrumpidos de virtkeep y
+   [reconciliar los checkpoints con los snapshots](BACKUP_DESIGN.md#6-reconciliación-tras-una-interrupción).
+   Si no se puede consultar el repositorio, terminar sin modificar los checkpoints.
+3. Decidir FULL o incremental. Si hay que leer un disco entero, obtener también un turno de `parallel_full`.
+   Volver a comprobar la identidad de la VM, sus discos, los permisos de QEMU y el espacio para scratch.
 4. Congelar los sistemas de ficheros si la política lo pide.
 5. Llamar **una vez** a `DomainBackupBegin` con el XML del backup. Si algún disco admite incrementales, incluir en
    esa llamada el XML del checkpoint nuevo para que ambos queden en el mismo instante.
@@ -146,7 +160,7 @@ Todas las VM de la ejecución usan el mismo directorio abierto hasta que termina
 12. Verificar el snapshot (`RESTIC_DESIGN.md`, apartado 5).
 13. Tras verificar la copia, retirar el checkpoint anterior de la misma serie. En una rotación solo se
     fusionan los de ese repositorio y los retirados expresamente ([ADR 17](docs/adr/0017-rotacion.md)).
-14. Liberar el bloqueo.
+14. Apagar la VM si sigue en pausa por la copia y nunca se ha reanudado. Liberar el bloqueo y el turno general.
 
 Si la captura falla tras crear el checkpoint, se pide a libvirt que fusione sus cambios con el padre. Si la
 fusión falla, se conservan ambos hasta verificar un FULL. La continuidad se determina por la relación de

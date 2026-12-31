@@ -169,9 +169,11 @@ del hipervisor necesitan un FULL a la vez, y por eso el límite de FULL simultá
 incrementales.
 
 Los límites son `parallel` y `parallel_full`, los dos 1 por defecto, y valen dentro de una ejecución de `virtkeep
-backup`. Las VM toman turno en el orden de la configuración o de la línea de órdenes. Una VM que espera su turno para un
-FULL deja su sitio a las demás y, si solo está encendida para su copia, se apaga mientras tanto. El tiempo de espera no
-cuenta para `timeout`, y Healthchecks recibe el inicio cuando la lectura va a empezar.
+backup`. Las VM obtienen su primer turno de `parallel` en el orden de la configuración o de la línea de órdenes.
+En ese momento empieza a contar `elapsed`. Si hay varias VM en paralelo, pueden llegar a `parallel_full` en otro
+orden. Mientras espera esa plaza, la VM cede su turno general y, si solo está encendida para la copia, se apaga.
+Antes de leer recupera un turno general. La espera cuenta para `elapsed` y queda fuera de `timeout`.
+Healthchecks recibe el inicio cuando la lectura va a empezar.
 
 **Contraste periódico.** Una región mal capturada se heredaría en todos los snapshots siguientes. Cada cierto tiempo
 (`compare_every`, desactivado por defecto) o con `virtkeep backup -compare`, un incremental lee la VM entera:
@@ -207,7 +209,7 @@ pasó, sin guardar nada más. Al empezar, con la VM bloqueada:
 | C1 | Falta, está incompleto o ha perdido datos | Borrar C1 y hacer un FULL |
 | C1 → C2 | Completo | Borrar C1; incremental desde C2 |
 | C1 → C2 | Falta, está incompleto o ha perdido datos | Fusionar C2 con C1. Si falla, FULL antes de borrarlos |
-| Cualquiera | El repositorio no responde | No tocar nada y terminar con error |
+| Cualquiera | El repositorio no responde | Terminar con error sin modificar los checkpoints |
 
 Si el snapshot está completo pero el tamaño de región, los discos o su identidad impiden continuar, se conserva
 el checkpoint hasta verificar el FULL. También se respeta la
@@ -221,6 +223,9 @@ Este es también el camino normal: no hay un modo de recuperación aparte.
 Con Ctrl+C, `SIGTERM` o al cerrarse el terminal, la copia se abandona, se cierra el job y se borra el checkpoint nuevo.
 `nohup` la protege del cierre del terminal.
 
+El bloqueo se toma por UUID. Si al consultar de nuevo el nombre se obtiene otro UUID, se interrumpe la copia
+sin arrancar, copiar ni apagar la VM sustituta.
+
 Una VM puede esperar horas a que le llegue el turno. Sus discos se vuelven a leer justo antes de empezar. Si se ha
 conectado otro y la configuración lo incluye, se hace un FULL. Si la VM se ha apagado, se aplica `powered_off`. Si
 libvirt se ha reiniciado, la conexión se abre de nuevo; durante una copia, en cambio, perderla es un fallo.
@@ -233,8 +238,9 @@ interrupción entre ambos no lo dé por bueno.
 libvirt responde «cannot perform disk backup for inactive domain». La política `powered_off` es general o de cada VM:
 
 - `fail` (por defecto): la copia de esa VM falla y no se toca nada.
-- `start`: virtkeep la arranca en pausa, hace la copia de siempre y la apaga. La serie de incrementales continúa y el
-  manifiesto indica `powered-off`.
+- `start`: antes de cada arranque en pausa, virtkeep comprueba que puede abrir el repositorio con `restic cat config`.
+  Si falla, la VM sigue apagada. Si la arranca, hace la copia de siempre y la apaga al terminar. La serie de
+  incrementales continúa y el manifiesto indica `powered-off` si la VM seguía sin ejecutarse al iniciar la captura.
 
 No se arrancan las que tienen la memoria guardada (`managedsave`) o usan dispositivos físicos del anfitrión, incluidos
 los discos `nvme`, ni las que otra ejecución está copiando. Si alguien reanuda la VM durante la copia, virtkeep no la
