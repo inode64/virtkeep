@@ -22,20 +22,14 @@ const (
 	eventTest   = "test"
 )
 
-// failure is a machine without a new backup, and the reason.
-type failure struct {
-	err     error
-	machine string
-}
-
 // warnFailures tells the administrator which backups failed. The ones that were skipped are not a failure: if the
 // other backup takes too long, the machine becomes late.
-func (s *settings) warnFailures(ctx context.Context, failures []failure) error {
+func (s *settings) warnFailures(ctx context.Context, failures []error) error {
 	var lines []string
 
-	for _, failed := range failures {
-		if !errors.Is(failed.err, job.ErrBusy) {
-			lines = append(lines, failed.machine+": "+failed.err.Error())
+	for _, err := range failures {
+		if !errors.Is(err, job.ErrBusy) {
+			lines = append(lines, err.Error())
 		}
 	}
 

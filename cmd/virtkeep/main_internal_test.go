@@ -509,9 +509,8 @@ func TestReport(t *testing.T) {
 	}
 }
 
-// TestWarnings checks what the administrator receives, and that nothing is sent without a problem or a request.
-func TestWarnings(t *testing.T) {
-	t.Parallel()
+func warningReceiver(t *testing.T) (string, <-chan notify.Message) {
+	t.Helper()
 
 	received := make(chan notify.Message, 1)
 	server := httptest.NewTestServer(t, http.HandlerFunc(func(_ http.ResponseWriter, request *http.Request) {
@@ -526,7 +525,49 @@ func TestWarnings(t *testing.T) {
 	}))
 	server.Start()
 
-	path := configure(t, "machines: [{name: web}]\nnotifiers: {hook: {type: webhook, webhook: '"+server.URL+"'}}")
+	return server.URL, received
+}
+
+func TestMixedBackupFailures(t *testing.T) {
+	t.Parallel()
+
+	address, received := warningReceiver(t)
+	path := configure(t, "machines: [{name: a}, {name: b}, {name: c}, {name: d}]\n"+
+		"notifiers: {hook: {type: webhook, webhook: '"+address+"'}}")
+	values := newSettings(backupName, io.Discard)
+
+	err := values.parse([]string{configOption, path})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	failures := []error{io.ErrUnexpectedEOF, nil, errors.Join(job.ErrBusy), io.ErrClosedPipe}
+
+	err = values.summarize(t.Context(), values.Machines, failures)
+
+	summary, found := errors.AsType[*machinesError](err)
+	if !found || !slices.Equal(summary.names, []string{"a", "c", "d"}) || !errors.Is(summary.reasons, job.ErrBusy) {
+		t.Fatalf("unexpected backup summary: %v", err)
+	}
+
+	select {
+	case message := <-received:
+		want := "a: " + io.ErrUnexpectedEOF.Error() + "\n\nd: " + io.ErrClosedPipe.Error()
+		if message.Event != eventFailed || !strings.HasSuffix(message.Subject, "2 failed backups") ||
+			message.Text != want {
+			t.Errorf("unexpected warning: %+v", message)
+		}
+	default:
+		t.Error("missing warning for failed backups")
+	}
+}
+
+// TestWarnings checks what the administrator receives, and that nothing is sent without a problem or a request.
+func TestWarnings(t *testing.T) {
+	t.Parallel()
+
+	address, received := warningReceiver(t)
+	path := configure(t, "machines: [{name: web}]\nnotifiers: {hook: {type: webhook, webhook: '"+address+"'}}")
 
 	cases := []struct {
 		event     string

@@ -165,22 +165,21 @@ func (s *settings) summarize(ctx context.Context, machines []config.Machine, fai
 	var (
 		names   []string
 		reasons []error
-		failed  []failure
 	)
 
 	for index, err := range failures {
 		if err != nil {
-			names = append(names, machines[index].Name)
-			reasons = append(reasons, fmt.Errorf("%s: %w", machines[index].Name, err))
-			failed = append(failed, failure{machine: machines[index].Name, err: err})
+			name := machines[index].Name
+			names = append(names, name)
+			reasons = append(reasons, fmt.Errorf("%s: %w", name, err))
 		}
 	}
 
-	if len(failed) == 0 {
+	if len(reasons) == 0 {
 		return nil
 	}
 
-	return errors.Join(&machinesError{names: names, reasons: errors.Join(reasons...)}, s.warnFailures(ctx, failed))
+	return errors.Join(&machinesError{names: names, reasons: errors.Join(reasons...)}, s.warnFailures(ctx, reasons))
 }
 
 // backUp makes the backup of a machine and reports it to its check.
