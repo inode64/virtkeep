@@ -141,6 +141,11 @@ restaurar se comprueba la estructura y al restaurar se vuelven a comprobar las r
 Un snapshot incompleto queda fuera de la selección automática y nunca sirve de padre. Solo se admite
 para diagnóstico y rescate explícito por ID según el [ADR 16](docs/adr/0016-rescate.md).
 
+`inspect` e `inspect_snapshot` contrastan el UUID y la ejecución del manifiesto con las etiquetas
+`vm` y `run` del snapshot. Una discrepancia detiene la consulta. La inspección ordinaria solo lee el
+manifiesto tras resolver el ID. Con `-allow-incomplete` también se comprueban el listado y los tamaños
+de las regiones. La prueba de restauración con `verify -snapshot ID -restore` lee los datos.
+
 **Repositorio dañado.** `restic repair snapshots` quita de los snapshots lo que se ha perdido, pero les deja las etiquetas
 y el resumen: `status` los sigue contando como completos, y es `virtkeep verify` quien dice que les faltan datos. La
 copia siguiente de esas VM es un FULL, que vuelve a guardar lo que falte.
@@ -297,8 +302,8 @@ Reglas:
 - Con `retention: {}` en una VM no se borra nada de ella. Sin ningún valor es un error, no la retención general.
 - Cada regla declarada necesita un valor en la política general y en las de cada VM. Una cantidad o un plazo
   nulo detiene la orden antes de abrir el repositorio ([ADR 20](docs/adr/0020-valores-de-retencion.md)).
-- Una copia con fecha futura, de cuando el reloj estaba mal, cuenta como la más antigua: así no oculta a las siguientes
-  en `status`, `restore` o `replicate`, ni las desplaza de la retención.
+- El catálogo coloca las copias adelantadas más de una hora al reloj antes de las demás. Así se evita que
+  oculten copias posteriores en `status` y `restore`. `replicate` omite esas copias mientras dure el desfase.
 - No hay que cuidar las copias en curso: `forget` y `prune` necesitan el repositorio en exclusiva. Copias y
   mantenimiento se esperan hasta media hora. Aun así, conviene no lanzarlos a la vez: una copia que espera para subir
   mantiene abierto el job de la VM.

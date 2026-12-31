@@ -311,7 +311,8 @@ virtkeep snapshots web  # copias que hay en el repositorio
 virtkeep snapshots -from 2026-01-01 -to 2026-01-31 web
 virtkeep snapshots -from 1w -latest  # punto más reciente de cada VM en la última semana
 virtkeep inspect 1a2b3c4d  # consistencia obtenida, discos y omisiones de una copia
-virtkeep status         # última copia de cada VM; falla si alguna es más antigua que max_age
+virtkeep status         # comprueba la antigüedad de la última copia completa de cada VM
+virtkeep status -json -max-age 26h  # fija el límite general para esta consulta
 virtkeep consolidate    # borra las copias que la retención no conserva; admite -dry-run
 virtkeep replicate      # copia a los repositorios secundarios lo que les falte
 virtkeep verify         # comprueba la estructura del repositorio e inspecciona la última copia completa de cada VM
@@ -373,10 +374,16 @@ completo de esa VM según el catálogo.
 La columna `RESULT` de `snapshots` y el campo `result` de JSON y MCP describen cada punto del repositorio.
 `ok` indica que la VM y la ejecución están identificadas y el número de archivos coincide con el anunciado.
 `failed` indica que faltan archivos y `unknown` que los datos disponibles no permiten confirmarlo.
-`inspect` muestra el resultado del punto completo seleccionado. En `status`, `LATEST POINT` y `RESULT`
-(`latest_time` y `latest_result`) corresponden al punto más reciente registrado. `STATE`, la antigüedad y el
-ID siguen refiriéndose a la última copia completa. Un fallo sin snapshot no queda en el catálogo.
-Para comprobar el contenido de una copia, utiliza `verify -snapshot ID -restore`.
+Un fallo sin snapshot no deja ninguna entrada en el catálogo.
+
+En `status`, `LATEST POINT` y `RESULT` (`latest_time` y `latest_result` en JSON) describen el punto más reciente
+registrado. `STATE`, la antigüedad y el ID corresponden a la última copia completa. Por ejemplo, si tras una copia
+completa reciente se guarda una parcial, pueden aparecer a la vez `state=ok` y `latest_result=failed`.
+
+`status -json` imprime la lista y termina con código 1 si alguna VM carece de copia completa (`never`) o si su
+última copia completa supera el límite de antigüedad o se adelanta más de una hora al reloj (`late`).
+El límite predeterminado es de 26 horas. `-max-age` sustituye a `backup.max_age` en esa consulta.
+Si la VM tiene un `max_age` positivo, prevalece sobre ambos.
 
 Para recuperar, usa `-latest` (equivale a `-at latest`) o `-at` con una fecha u hora límite incluida.
 Se elige la última copia completa hasta ese momento, incluso si es de un día anterior. Una fecha sin hora
@@ -444,7 +451,10 @@ Usa `exclude_machines: [laboratorio]` para silenciar ese aviso. La selección de
 **Compatibilidad**. Actualiza también los equipos de restauración y verificación antes de generar copias con
 [manifiesto v2](docs/adr/0009-manifiesto-v2.md). Esta versión sigue leyendo las copias v1.
 
-`inspect` acepta un ID o un prefijo único de al menos ocho caracteres y admite `-secondary`. La consulta MCP
+`inspect` acepta un ID o un prefijo único de al menos ocho caracteres y admite `-secondary`. Lee el manifiesto
+y contrasta el UUID de la VM y el ID de ejecución con las etiquetas del snapshot. Si difieren, detiene la
+inspección incluso con `-allow-incomplete`. Esa opción comprueba además el listado de archivos y los tamaños de las
+regiones. Para probar la lectura de los datos, usa `verify -snapshot ID -restore`. La consulta MCP
 `inspect_snapshot` devuelve el mismo detalle. Los tamaños JSON se expresan en bytes.
 
 `list`, `repositories`, `snapshots`, `inspect`, `status` y `mounts` admiten `-json`.
@@ -497,6 +507,10 @@ En `list_snapshots`, `{"machines":["web"],"from":"1w","to":"yesterday","latest":
 del histórico antes de contar los resultados y limitar la respuesta. Añade `"only_valid":true` o
 `"only_errors":true` para filtrar por resultado. Para diagnosticar una copia parcial usa
 `inspect_snapshot` con `{"snapshot":"deadbeef","allow_incomplete":true}`.
+
+En `get_status`, usa `{"max_age":"26h"}` para fijar el límite general de antigüedad. Revisa `state` y
+`latest_result` en cada elemento de `machines`. Una consulta MCP correcta puede devolver VM en estado
+`late` o `never`.
 
 `preview_backup` y `preview_consolidation` ejecutan las vistas previas de `backup` y `consolidate` con
 `-dry-run`. Aceptan una lista `machines`. La primera admite las políticas de copia, por ejemplo

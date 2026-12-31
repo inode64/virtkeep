@@ -78,7 +78,8 @@ backup:
   powered_off: fail
   # Between 64KiB and 32MiB. Each machine whose region size changes needs a full backup.
   region_size: 4MiB
-  # "virtkeep status" fails when the last backup of a machine is older than this.
+  # "virtkeep status" checks the last complete backup. A newer partial one does not reset its age.
+  # The default is 26h. "status -max-age" overrides this value for one invocation.
   max_age: 26h
 
 # Suppress doctor and status warnings for intentionally unmanaged local domains.
@@ -101,10 +102,11 @@ machines:
     # region_size: 1MiB
     # Override backup.staging for this machine. Only auto uses the shared setting backup.staging_limit.
     # staging: never
-    # Replace the general ones. "retention: {}" keeps every backup.
+    # A positive limit here takes precedence even over "status -max-age".
     max_age: 2h
     freeze: require
     powered_off: start
+    # Replace the general retention policy. "retention: {}" keeps every backup.
     retention: {hourly: 48, daily: 14}
     # Ping address of a check of Healthchecks, which receives the start, the result and the end of the log of every
     # backup. Give each machine its own one. Its grace time must be longer than a full backup.

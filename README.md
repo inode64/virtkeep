@@ -309,7 +309,8 @@ virtkeep snapshots web  # backups in the repository
 virtkeep snapshots -from 2026-01-01 -to 2026-01-31 web
 virtkeep snapshots -from 1w -latest  # newest point of each machine in the last week
 virtkeep inspect 1a2b3c4d  # consistency obtained, disks and omissions of a backup
-virtkeep status         # last backup of each machine; fails if one is older than max_age
+virtkeep status         # check the age of each machine's last complete backup
+virtkeep status -json -max-age 26h  # set the default age limit for this check
 virtkeep consolidate    # delete the backups that the retention does not keep; accepts -dry-run
 virtkeep replicate      # copy to the secondary repositories what they lack
 virtkeep verify         # check repository structure and inspect the last complete backup of each machine
@@ -369,10 +370,17 @@ complete point of that machine according to the catalog.
 
 The `RESULT` column of `snapshots` and the `result` field of JSON and MCP describe each point of the repository. `ok`
 means that the machine and the run are identified and the number of files matches the one announced. `failed` means that
-files are missing, and `unknown` that the available data cannot confirm it. `inspect` shows the result of the complete
-point that was selected. In `status`, `LATEST POINT` and `RESULT` (`latest_time` and `latest_result`) are those of the
-newest point recorded. `STATE`, the age and the ID still refer to the last complete backup. A failure without a
-snapshot is not in the catalog. To check the contents of a backup, use `verify -snapshot ID -restore`.
+files are missing, and `unknown` that the available data cannot confirm it. A failure that produced no snapshot
+leaves no entry in the catalog.
+
+In `status`, `LATEST POINT` and `RESULT` (`latest_time` and `latest_result` in JSON) describe the newest recorded
+point. `STATE`, age and snapshot ID refer to the last complete backup. For example, a recent complete backup
+followed by a partial one can give `state=ok` and `latest_result=failed` together.
+
+`status -json` still prints the list and exits with code 1 if any machine has no complete backup (`never`)
+or its last complete backup exceeds the age limit or is more than one hour ahead of the clock (`late`).
+The default limit is 26 hours. `-max-age` overrides `backup.max_age` for this invocation. A machine's own
+positive `max_age` takes precedence over both.
 
 To recover, use `-latest` (the same as `-at latest`) or `-at` with a date or time, which is included. The last complete
 backup up to that moment is chosen, even if it is from an earlier day. A date without a time includes the whole day.
@@ -438,8 +446,10 @@ Use `exclude_machines: [sandbox]` to silence that warning. The selection of back
 **Compatibility**. Update the hosts that restore and verify too before making backups with
 [manifest v2](docs/adr/0009-manifiesto-v2.md) (in Spanish). This version still reads the v1 backups.
 
-`inspect` accepts an ID or a unique prefix of at least eight characters, and `-secondary`. The MCP query
-`inspect_snapshot` returns the same detail. The sizes in JSON are in bytes.
+`inspect` accepts an ID or a unique prefix of at least eight characters, and `-secondary`. It reads the manifest
+and checks the machine UUID and run ID against the snapshot tags. A mismatch stops inspection even with
+`-allow-incomplete`. That option also checks the file list and region sizes. To test reading the data, use
+`verify -snapshot ID -restore`. The MCP query `inspect_snapshot` returns the same detail. JSON sizes are in bytes.
 
 `list`, `repositories`, `snapshots`, `inspect`, `status` and `mounts` accept `-json`.
 
@@ -489,6 +499,9 @@ Use `list_repositories` to learn the names of the secondary repositories without
 `{"machines":["web"],"from":"1w","to":"yesterday","latest":true}` applies the filters of the history before counting the
 results and limiting the answer. Add `"only_valid":true` or `"only_errors":true` to filter by result. To diagnose a
 partial backup, use `inspect_snapshot` with `{"snapshot":"deadbeef","allow_incomplete":true}`.
+
+With `get_status`, pass `{"max_age":"26h"}` to set the default age limit. Check each entry in `machines` for
+`state` and `latest_result`. A successful MCP query can return machines in the `late` or `never` state.
 
 `preview_backup` and `preview_consolidation` run the previews of `backup` and `consolidate` with `-dry-run`. They accept
 a list of `machines`. The first one accepts the backup policies, for example
