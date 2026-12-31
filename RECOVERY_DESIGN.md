@@ -52,6 +52,9 @@ los discos de una copia son del mismo instante y sirven juntos.
 
 `virtkeep restore <snapshot> <directorio>` crea un directorio con las imágenes `<disco>.qcow2`, `domain.xml`,
 `domain.original.xml` y `manifest.json`. También recupera `nvram.fd` y `tpm/` si se guardaron en la copia.
+Con `-dry-run` (o `dry_run: true` en MCP) valida el snapshot sin bloquear el repositorio, calcula el tamaño virtual,
+los datos presentes y el pico temporal (incluido el fichero intermedio raw al convertir a qcow2) y comprueba el
+espacio libre y el estado del destino sin escribir ficheros.
 Con `-meta-only` (o `meta_only: true` en MCP) se restauran únicamente esos metadatos sin descargar ni escribir
 ningún disco; es incompatible con `-disk` y `-define`.
 En MCP se omite `disks` para recuperar la VM entera. Si falla la restauración, se borra el directorio.

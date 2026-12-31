@@ -571,3 +571,51 @@ func TestMetadata(t *testing.T) {
 		t.Errorf("disk image should not be created: %v", statErr)
 	}
 }
+
+func TestEstimate(t *testing.T) {
+	t.Parallel()
+
+	const firstDisk = "sda"
+
+	description := manifest.Manifest{
+		Version:     manifest.Version,
+		Created:     time.Unix(0, 0),
+		LastFrozen:  time.Time{},
+		WholeRead:   time.Time{},
+		Domain:      "web",
+		Checkpoint:  "virtkeep-1",
+		Consistency: manifest.CrashConsistent,
+		DomainUUID:  uuid.New(),
+		Run:         uuid.New(),
+		Full:        true,
+		Omitted:     nil,
+		Disks: []manifest.Disk{
+			// 3 regions (10+10+5=25 bytes), regions 0 and 2 present (region 1 absent) -> 15 bytes present.
+			manifest.NewDisk(firstDisk, region.Layout{DiskSize: 25, RegionSize: 10}, region.Set{0: {}, 2: {}}),
+			// 2 regions (10+10=20 bytes), both present -> 20 bytes present.
+			manifest.NewDisk("sdb", region.Layout{DiskSize: 20, RegionSize: 10}, region.Set{0: {}, 1: {}}),
+		},
+	}
+
+	rawAll, err := recovery.Estimate(description, nil, recovery.FormatRaw)
+	if err != nil || !slices.Equal(rawAll.Disks, []string{firstDisk, "sdb"}) ||
+		rawAll.VirtualBytes != 45 || rawAll.DataBytes != 35 || rawAll.PeakBytes != 35 {
+		t.Errorf("raw all = %+v, %v", rawAll, err)
+	}
+
+	qcow2All, err := recovery.Estimate(description, nil, recovery.FormatQCOW2)
+	if err != nil || qcow2All.DataBytes != 35 || qcow2All.PeakBytes != 55 {
+		t.Errorf("qcow2 all = %+v, %v", qcow2All, err)
+	}
+
+	single, err := recovery.Estimate(description, []string{firstDisk}, recovery.FormatQCOW2)
+	if err != nil || !slices.Equal(single.Disks, []string{firstDisk}) ||
+		single.VirtualBytes != 25 || single.DataBytes != 15 || single.PeakBytes != 30 {
+		t.Errorf("single qcow2 = %+v, %v", single, err)
+	}
+
+	_, err = recovery.Estimate(description, []string{"sdc"}, recovery.FormatRaw)
+	if err == nil {
+		t.Error("expected error for unknown disk")
+	}
+}

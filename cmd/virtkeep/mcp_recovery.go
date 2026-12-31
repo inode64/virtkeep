@@ -59,6 +59,7 @@ type restoreInput struct {
 	Disks       diskList `json:"disks,omitempty"     jsonschema:"one or more disk names; omit for the entire machine"`
 	Define      bool     `json:"define,omitempty"    jsonschema:"register the VM in libvirt without starting it"`
 	MetaOnly    bool     `json:"meta_only,omitempty" jsonschema:"restore only XML, manifest, NVRAM and TPM without disks"`
+	DryRun      bool     `json:"dry_run,omitempty"   jsonschema:"estimate restored size and free space without writing"`
 }
 
 type mountInput struct {
@@ -104,6 +105,10 @@ func (input restoreInput) restoreOptions() []string {
 
 	if input.MetaOnly {
 		options = append(options, "-meta-only")
+	}
+
+	if input.DryRun {
+		options = append(options, dryRunOption)
 	}
 
 	for _, disk := range input.Disks {

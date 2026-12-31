@@ -617,19 +617,21 @@ func TestPreviewKeepsCheckpoints(t *testing.T) {
 		}
 	}
 
-	check(Forecast{Full: false, Reason: "parent snapshot-" + olderRun})
+	check(Forecast{Full: false, Reason: "parent snapshot-" + olderRun, DiskBytes: testSize, WholeBytes: 0})
 
 	machine.capacity++
 
-	check(Forecast{Full: true, Reason: "size changed for vda"})
+	check(Forecast{Full: true, Reason: "size changed for vda", DiskBytes: testSize + 1, WholeBytes: testSize + 1})
 
 	domain.Images[testDisk] = "different"
 
-	check(Forecast{Full: true, Reason: "cannot confirm image identity for vda"})
+	check(Forecast{
+		Full: true, Reason: "cannot confirm image identity for vda", DiskBytes: testSize + 1, WholeBytes: testSize + 1,
+	})
 
 	domain.Whole = domain.Disks
 
-	check(Forecast{Full: true, Reason: "no disk records changes"})
+	check(Forecast{Full: true, Reason: "no disk records changes", DiskBytes: testSize + 1, WholeBytes: testSize + 1})
 
 	repository.err = errFake
 	backup.Repository = repository
@@ -637,6 +639,26 @@ func TestPreviewKeepsCheckpoints(t *testing.T) {
 	_, err := backup.Preview(t.Context(), domain, false)
 	if !errors.Is(err, errFake) {
 		t.Errorf("repository failure: %v", err)
+	}
+}
+
+func TestPreviewCompareEstimate(t *testing.T) {
+	t.Parallel()
+
+	repository := testRepository(t, testSnapshot(olderRun, 3))
+	backup, _ := testBackup([]string{older}, repository)
+	domain := testDomain(testDisk)
+
+	got, err := backup.Preview(t.Context(), domain, true)
+
+	want := Forecast{
+		Full:       false,
+		Reason:     "parent snapshot-" + olderRun + ", reading all disks for comparison",
+		DiskBytes:  testSize,
+		WholeBytes: testSize,
+	}
+	if err != nil || got != want {
+		t.Errorf("compare preview = %+v, %v, want %+v", got, err, want)
 	}
 }
 

@@ -174,6 +174,74 @@ func (report *Assessment) inspectDisk(disk manifest.Disk, regions []listedRegion
 	return nil
 }
 
+// EstimateResult summarizes the space needed to restore selected disks from a snapshot manifest.
+type EstimateResult struct {
+	Disks        []string
+	VirtualBytes uint64
+	DataBytes    uint64
+	PeakBytes    uint64
+}
+
+// Estimate computes the virtual size, non-sparse data size and peak temporary space for the selected disks.
+// For qcow2, each disk is written as a temporary sparse raw file and converted in turn, so peak usage includes
+// the largest single disk alongside the final images.
+func Estimate(description manifest.Manifest, disks []string, format string) (EstimateResult, error) {
+	selected, err := selectDisks(description, disks)
+	if err != nil {
+		return EstimateResult{}, err
+	}
+
+	names := make([]string, 0, len(selected))
+
+	var virtualBytes, dataBytes, largestDisk uint64
+
+	for _, disk := range selected {
+		if disk.Size > math.MaxUint64-virtualBytes {
+			return EstimateResult{}, fmt.Errorf("%w: the virtual size of the disks overflows", errSpace)
+		}
+
+		virtualBytes += disk.Size
+
+		length := diskDataBytes(disk)
+		if length > math.MaxUint64-dataBytes {
+			return EstimateResult{}, fmt.Errorf("%w: the total size of the disks overflows", errSpace)
+		}
+
+		dataBytes += length
+		largestDisk = max(largestDisk, length)
+
+		names = append(names, disk.Name)
+	}
+
+	peakBytes := dataBytes
+	if format == FormatQCOW2 {
+		if largestDisk > math.MaxUint64-peakBytes {
+			return EstimateResult{}, fmt.Errorf("%w: the peak restore size overflows", errSpace)
+		}
+
+		peakBytes += largestDisk
+	}
+
+	return EstimateResult{
+		Disks:        names,
+		VirtualBytes: virtualBytes,
+		DataBytes:    dataBytes,
+		PeakBytes:    peakBytes,
+	}, nil
+}
+
+func diskDataBytes(disk manifest.Disk) uint64 {
+	length := disk.Present() * disk.RegionSize
+
+	// A disk without size has no last region.
+	count := disk.Layout().Count()
+	if count != 0 && !disk.IsAbsent(count-1) {
+		length -= disk.RegionSize - disk.Layout().Length(count-1)
+	}
+
+	return length
+}
+
 // Trial restores a machine to a directory that only exists meanwhile, and returns how many bytes of disks it wrote. The
 // reserve is the free space that has to remain there.
 func Trial(ctx context.Context, repository Repository, snapshotID, base string, reserve uint64) (uint64, error) {
@@ -182,23 +250,12 @@ func Trial(ctx context.Context, repository Repository, snapshotID, base string, 
 		return 0, err
 	}
 
-	var size uint64
-
-	for _, disk := range description.Disks {
-		length := disk.Present() * disk.RegionSize
-
-		// A disk without size has no last region.
-		count := disk.Layout().Count()
-		if count != 0 && !disk.IsAbsent(count-1) {
-			length -= disk.RegionSize - disk.Layout().Length(count-1)
-		}
-
-		if length > math.MaxUint64-size {
-			return 0, fmt.Errorf("%w: the total size of the disks overflows", errSpace)
-		}
-
-		size += length
+	estimate, err := Estimate(description, nil, FormatRaw)
+	if err != nil {
+		return 0, err
 	}
+
+	size := estimate.DataBytes
 
 	err = workdir.Create(base)
 	if err != nil {

@@ -78,8 +78,23 @@ func Disks(ctx context.Context, repository Repository, request DisksRequest) err
 		return err
 	}
 
-	wanted := make(map[string]bool, len(request.Disks))
-	for _, name := range request.Disks {
+	selected, err := selectDisks(description, request.Disks)
+	if err != nil {
+		return fmt.Errorf("snapshot %s: %w", request.Snapshot, err)
+	}
+
+	return inNewDirectory(request.Directory, func() error {
+		return createAll(ctx, repository, request, selected)
+	})
+}
+
+func selectDisks(description manifest.Manifest, names []string) ([]manifest.Disk, error) {
+	if len(names) == 0 {
+		return description.Disks, nil
+	}
+
+	wanted := make(map[string]bool, len(names))
+	for _, name := range names {
 		wanted[name] = true
 	}
 
@@ -91,17 +106,15 @@ func Disks(ctx context.Context, repository Repository, request DisksRequest) err
 		}
 	}
 
-	for _, name := range request.Disks {
+	for _, name := range names {
 		if wanted[name] {
-			_, err = description.Disk(name)
+			_, err := description.Disk(name)
 
-			return fmt.Errorf("snapshot %s: %w", request.Snapshot, err)
+			return nil, err
 		}
 	}
 
-	return inNewDirectory(request.Directory, func() error {
-		return createAll(ctx, repository, request, selected)
-	})
+	return selected, nil
 }
 
 func createAll(ctx context.Context, repository Repository, request DisksRequest, disks []manifest.Disk) error {

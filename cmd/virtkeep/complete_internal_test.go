@@ -29,8 +29,8 @@ func TestCompletionOffersWhatTheHelpNames(t *testing.T) {
 		{"prune -config FILE -secondary ", secondaryNames},
 		{"status -config ", ""},
 		{"status ", "-config -json -max-age -notify -restic -secondary"},
-		{"restore -", "-allow-incomplete -at -config -connect -define -disk -format -latest -meta-only -name " +
-			"-restic -secondary -socket -tpm-directory"},
+		{"restore -", "-allow-incomplete -at -config -connect -define -disk -dry-run -format -latest -meta-only " +
+			"-name -restic -secondary -socket -tpm-directory"},
 		{"restore -latest -config FILE w", webName},
 		{"restore -at ", "latest yesterday"},
 		{"restore -format ", "qcow2 raw"},

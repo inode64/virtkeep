@@ -33,6 +33,7 @@ const (
 	secondaryOption      = "-secondary"
 	parallelOption       = "-parallel"
 	allSecondariesOption = "-all-secondaries"
+	metaOnlyOption       = "-meta-only"
 )
 
 // configure writes a configuration file. Every test needs its own one: the default file can describe real machines.
@@ -151,12 +152,12 @@ func TestRunRestore(t *testing.T) {
 		},
 		{
 			name: "meta-only rejects disks", stdout: "", stderr: "cannot be combined",
-			arguments: []string{restoreCommandName, configOption, empty, "-meta-only", "-disk=vda", storedID, "y"},
+			arguments: []string{restoreCommandName, configOption, empty, metaOnlyOption, "-disk=vda", storedID, "y"},
 			code:      exitUsage,
 		},
 		{
 			name: "meta-only rejects define", stdout: "", stderr: "cannot be combined",
-			arguments: []string{restoreCommandName, configOption, empty, "-meta-only", "-define", storedID, "y"},
+			arguments: []string{restoreCommandName, configOption, empty, metaOnlyOption, "-define", storedID, "y"},
 			code:      exitUsage,
 		},
 	})
@@ -639,14 +640,18 @@ func TestReadDuringCheck(t *testing.T) {
 	t.Parallel()
 
 	program := fakeProgram(t, `case "$*" in
-*--no-lock*snapshots*|*--no-lock*dump*) ;;
+*--no-lock*snapshots*|*--no-lock*dump*|*--no-lock*ls*) ;;
 *) echo 'repository is locked' >&2; exit 11 ;;
 esac
 `+storedBackupScript(2, `"virtkeep","files=2"`))
 	path := configure(t, "backup: {max_age: 1000000h}\nretention: {last: 1}\nsecondaries: {usb: {repository: /copy}}")
 
 	for _, arguments := range [][]string{
-		{statusName}, {snapshotsName}, {inspectName, storedID}, {config.Consolidate, "-dry-run"},
+		{statusName},
+		{snapshotsName},
+		{inspectName, storedID},
+		{config.Consolidate, dryRunOption},
+		{restoreCommandName, dryRunOption, storedID, filepath.Join(t.TempDir(), "copy")},
 	} {
 		var output strings.Builder
 
@@ -708,5 +713,66 @@ func TestInOrder(t *testing.T) {
 
 	if len(turns) != count || !slices.IsSorted(turns) {
 		t.Errorf("the machines took their turns in the order %v", turns)
+	}
+}
+
+func TestRestoreDryRun(t *testing.T) {
+	t.Parallel()
+
+	program := storedBackup(t, 2, `"virtkeep","files=2"`)
+	file := configure(t, "{}")
+	parent := t.TempDir()
+	existing := filepath.Join(parent, "taken")
+
+	err := os.Mkdir(existing, 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	testRuns(t, []runCase{
+		{
+			name:   "machine qcow2",
+			stdout: "mode: machine (format=qcow2)\ndisks: vda\n",
+			stderr: "",
+			arguments: []string{
+				restoreCommandName, configOption, file, resticOption, program,
+				dryRunOption, storedID, filepath.Join(parent, "fresh"),
+			},
+			code: 0,
+		},
+		{
+			name:   "meta-only existing destination",
+			stdout: "mode: metadata (format=none)\ndisks: none\n",
+			stderr: "",
+			arguments: []string{
+				restoreCommandName, configOption, file, resticOption, program,
+				dryRunOption, metaOnlyOption, storedID, existing,
+			},
+			code: 0,
+		},
+	})
+}
+
+func TestEnrichForecastSpace(t *testing.T) {
+	t.Parallel()
+
+	values := newSettings(backupName, io.Discard)
+	values.Backup.Directory = t.TempDir()
+	values.Backup.ScratchReserve = 1 << 20
+
+	machine := values.Machine(webName)
+	backup := values.newBackup(nil, "", machine, nil, slog.New(slog.DiscardHandler))
+	forecast := job.Forecast{
+		Reason:     "parent s1",
+		DiskBytes:  4 << 30,
+		WholeBytes: 1 << 30,
+		Full:       false,
+	}
+
+	got := values.enrichForecast(forecast, machine, backup, false)
+	for _, want := range []string{"disks=4GiB whole=1GiB", "workdir_free=", "reserve=1MiB"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("reason %q does not contain %q", got, want)
+		}
 	}
 }

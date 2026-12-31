@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/inode64/virtkeep/internal/catalog"
 	"github.com/inode64/virtkeep/internal/config"
 	"github.com/inode64/virtkeep/internal/hypervisor"
 	"github.com/inode64/virtkeep/internal/job"
@@ -305,6 +306,8 @@ func restoreCommand(ctx context.Context, arguments []string, stdout, stderr io.W
 	define := values.flags.Bool("define", false, "define the restored machine in libvirt, without starting it")
 	metaOnly := values.flags.Bool("meta-only", false,
 		"restore only the metadata (domain XML, manifest, NVRAM and TPM), without disks")
+	simulate := values.flags.Bool("dry-run", false,
+		"estimate restored size and destination free space without writing files")
 	disks := values.addList("disk",
 		"restore only the disk with this `name`, to a new image; repeat it to write several disks to a new directory")
 
@@ -330,26 +333,45 @@ func restoreCommand(ctx context.Context, arguments []string, stdout, stderr io.W
 		return err
 	}
 
-	snapshot, destination := point.Snapshot, values.flags.Arg(1)
+	destination := values.flags.Arg(1)
+	if *simulate {
+		return values.previewRestore(
+			ctx, point, destination, *format, *disks, *metaOnly, selection.AllowIncomplete, stdout,
+		)
+	}
+
+	return values.executeRestore(
+		ctx, point, destination, *format, *name, *define, *metaOnly, selection.AllowIncomplete, *disks, stdout, stderr,
+	)
+}
+
+func (s *settings) executeRestore(
+	ctx context.Context,
+	point catalog.Point,
+	destination, format, name string,
+	define, metaOnly, allowIncomplete bool,
+	disks []string,
+	stdout, stderr io.Writer,
+) error {
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
 
-	repository, _, err := values.prepareRecovery(ctx, logger, point, selection.AllowIncomplete, *disks)
+	repository, _, err := s.prepareRecovery(ctx, logger, point, allowIncomplete, disks)
 	if err != nil {
 		return err
 	}
 
-	if len(*disks) != 0 {
+	if len(disks) != 0 {
 		err = restoreDisks(ctx, repository, recovery.DisksRequest{
-			Snapshot: snapshot, Disks: *disks, Directory: destination, Format: cmp.Or(*format, recovery.FormatRaw),
+			Snapshot: point.Snapshot, Disks: disks, Directory: destination, Format: cmp.Or(format, recovery.FormatRaw),
 		})
 	} else {
-		err = values.restoreMachine(ctx, repository, recovery.MachineRequest{
-			Snapshot: snapshot, Directory: destination, Format: cmp.Or(*format, recovery.FormatQCOW2), Name: *name,
-		}, *define, *metaOnly, logger)
+		err = s.restoreMachine(ctx, repository, recovery.MachineRequest{
+			Snapshot: point.Snapshot, Directory: destination, Format: cmp.Or(format, recovery.FormatQCOW2), Name: name,
+		}, define, metaOnly, logger)
 	}
 
 	if err != nil {
-		return fmt.Errorf("restore %s: %w", snapshot, err)
+		return fmt.Errorf("restore %s: %w", point.Snapshot, err)
 	}
 
 	return write(stdout, "%s\n", destination)

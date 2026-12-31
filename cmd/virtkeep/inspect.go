@@ -22,7 +22,8 @@ const (
 	// Restic insists for a long time before it says that a remote repository does not answer.
 	repositoryLimit = time.Minute
 
-	noValue = "-"
+	noValue  = "-"
+	yesValue = "yes"
 )
 
 var (
@@ -58,7 +59,7 @@ func listCommand(ctx context.Context, arguments []string, stdout, stderr io.Writ
 		}
 
 		if machine.Configured {
-			configured = "yes"
+			configured = yesValue
 		}
 
 		if len(machine.Disks) == 0 {
@@ -66,7 +67,7 @@ func listCommand(ctx context.Context, arguments []string, stdout, stderr io.Writ
 		}
 
 		for _, disk := range machine.Disks {
-			backup := "yes"
+			backup := yesValue
 			if disk.Whole {
 				backup = "yes, always read whole"
 			}

@@ -87,3 +87,6 @@ This will be the first published version. Until now virtkeep was built from its 
   matching MCP options) to process multiple secondary repositories concurrently with deterministic output.
 - Added standalone `virtkeep prune` command (with `-secondary`, `healthchecks.prune` and MCP `prune` action)
   to reclaim repository space separately after `consolidate -prune=false`.
+- Added space estimation to `backup -dry-run` (disk capacity, whole-read bytes and working directory free space
+  vs. `scratch_reserve`) and added `restore -dry-run` (and MCP `dry_run: true`) to estimate virtual, data and
+  peak restore sizes against destination free space without writing files.

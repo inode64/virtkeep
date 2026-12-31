@@ -349,6 +349,7 @@ virtkeep restore -latest web /srv/latest           # last complete backup of thi
 virtkeep restore -at "2026-01-31 18:30" web /srv/previous
 virtkeep restore -at yesterday -disk vda web /srv/yesterday.raw
 virtkeep restore 1a2b3c4d /srv/web                 # write the machine to a new directory; -define also defines it
+virtkeep restore -dry-run 1a2b3c4d /srv/web        # estimate restored size and destination free space
 virtkeep restore -meta-only 1a2b3c4d /srv/web-meta # write only XML, manifest, NVRAM and TPM, without disks
 virtkeep restore -disk vda 1a2b3c4d /srv/vda.raw   # only one disk
 virtkeep restore -disk vda -format qcow2 1a2b3c4d /srv/vda.qcow2
@@ -377,7 +378,8 @@ and temporary directory (`TMPDIR`) as the session. They do not need access to th
 still subject to the time limit and to the logout policies of the system.
 
 `backup -dry-run` queries libvirt and the repository without starting machines, altering checkpoints, writing backups
-or sending notifications. You can combine it with `-compare` or name the machines. The result is a forecast. Only when
+or sending notifications. You can combine it with `-compare` or name the machines. It reports total disk capacity,
+whole-read bytes when applicable, and available space in `backup.directory`. The result is a forecast. Only when
 the capture starts can it be confirmed that the bitmap is usable and known which blocks have changed.
 
 By default a backup fails if the machine is off. With `powered_off: start`, virtkeep checks that it can open
@@ -621,7 +623,7 @@ connection to libvirt under the control of the administrator.
 | `mount` | `mount` in the background, answers when the mount is ready |
 | `browse` | `browse` until the request is cancelled, it is unmounted or the limit is reached |
 | `unmount` | `unmount` to close a session by its directory |
-| `restore` | `restore` of the machine, metadata (`meta_only`) or disks, with optional `format`, `name` and `define` |
+| `restore` | `restore` of the machine, metadata (`meta_only`) or disks, with `dry_run`, `format`, `name` and `define` |
 | `notify_status` | `status -notify` |
 | `test_notifications` | `doctor -notify` |
 

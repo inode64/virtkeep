@@ -353,6 +353,7 @@ virtkeep restore -latest web /srv/ultima           # última copia completa de e
 virtkeep restore -at "2026-01-31 18:30" web /srv/anterior
 virtkeep restore -at yesterday -disk vda web /srv/ayer.raw
 virtkeep restore 1a2b3c4d /srv/web                 # escribe la VM en un directorio nuevo; con -define, la da de alta
+virtkeep restore -dry-run 1a2b3c4d /srv/web        # estima el espacio necesario y el libre en el destino
 virtkeep restore -meta-only 1a2b3c4d /srv/web-meta # solo XML, manifiesto, NVRAM y TPM, sin discos
 virtkeep restore -disk vda 1a2b3c4d /srv/vda.raw   # solo un disco
 virtkeep restore -disk vda -format qcow2 1a2b3c4d /srv/vda.qcow2
@@ -382,8 +383,9 @@ montaje y directorio temporal (`TMPDIR`) de la sesión. No necesitan acceso al f
 El proceso sigue sujeto al límite de tiempo y a las políticas de cierre de sesión del sistema.
 
 `backup -dry-run` consulta libvirt y el repositorio sin arrancar VM, alterar checkpoints, escribir copias ni enviar
-avisos. Puedes combinarlo con `-compare` o indicar las VM por nombre. El resultado es una previsión. Solo al iniciar
-la captura se puede confirmar que el bitmap es utilizable y saber qué bloques han cambiado.
+avisos. Puedes combinarlo con `-compare` o indicar las VM por nombre. Muestra la capacidad total de los discos, el
+volumen de lectura completa si aplica y el espacio libre en `backup.directory`. El resultado es una previsión. Solo al
+iniciar la captura se puede confirmar que el bitmap es utilizable y saber qué bloques han cambiado.
 
 Por defecto, la copia falla si la VM está apagada. Con `powered_off: start`, virtkeep comprueba que puede abrir
 el repositorio antes de arrancarla en pausa. Si el nombre pasa a identificar otro UUID, la copia se interrumpe
@@ -631,7 +633,7 @@ el programa de Restic y la conexión a libvirt bajo control del administrador.
 | `mount` | `mount` en segundo plano, responde cuando el montaje está listo |
 | `browse` | `browse` hasta cancelar la petición, desmontar o alcanzar el límite |
 | `unmount` | `unmount` para cerrar una sesión por su directorio |
-| `restore` | `restore` de la VM, metadatos (`meta_only`) o discos, con `format`, `name` y `define` opcionales |
+| `restore` | `restore` de VM, metadatos (`meta_only`) o discos, con `dry_run`, `format`, `name` y `define` |
 | `notify_status` | `status -notify` |
 | `test_notifications` | `doctor -notify` |
 

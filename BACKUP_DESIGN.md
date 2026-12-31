@@ -157,7 +157,9 @@ En ambos casos:
 - Ha cambiado el tamaño de región o el conjunto de discos que se copian.
 
 `virtkeep backup -dry-run` aplica los mismos criterios de elección del padre y consulta la capacidad de los discos
-en libvirt. Indica qué imagen ha cambiado o qué padre se podría usar, así como los discos de lectura completa y los
+en libvirt. Indica qué imagen ha cambiado o qué padre se podría usar, la capacidad total y el volumen de lectura
+completa, el espacio libre del directorio de trabajo frente a `scratch_reserve`, así como los discos de lectura completa
+y los
 contrastes. Omite la limpieza de checkpoints y cualquier captura. Para una VM apagada que permita `powered_off: start`
 usa la definición inactiva, que puede carecer de parte de la cadena. El resultado puede cambiar cuando arranque o
 cuando libvirt y NBD comprueben los bitmaps.

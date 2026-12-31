@@ -168,7 +168,10 @@ esac`, true)
 		{"refused", "/refused, but the machine is not defined: connect to libvirt", true},
 	} {
 		answer, failed := ask(t, session, restoreCommandName, map[string]any{
-			snapshotField: storedID, "destination": test.directory, "format": recovery.FormatRaw, "define": test.define,
+			snapshotField:    storedID,
+			destinationField: test.directory,
+			"format":         recovery.FormatRaw,
+			"define":         test.define,
 		})
 		if failed != test.define {
 			t.Fatalf("%s: %s", test.directory, answer)
@@ -184,10 +187,17 @@ esac`, true)
 	}
 
 	metaOnly, failed := ask(t, session, restoreCommandName, map[string]any{
-		snapshotField: storedID, "destination": "meta-only", "meta_only": true,
+		snapshotField: storedID, destinationField: "meta-only", "meta_only": true,
 	})
 	if failed || !strings.Contains(metaOnly, "meta-only") {
 		t.Errorf("meta-only restore failed: %s", metaOnly)
+	}
+
+	dryRun, failed := ask(t, session, restoreCommandName, map[string]any{
+		snapshotField: storedID, destinationField: "preview", "dry_run": true,
+	})
+	if failed || !strings.Contains(dryRun, "peak_size:") || !strings.Contains(dryRun, "fits=yes") {
+		t.Errorf("dry-run restore failed: %s", dryRun)
 	}
 }
 
