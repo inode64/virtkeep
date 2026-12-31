@@ -248,6 +248,29 @@ func TestFind(t *testing.T) {
 	}
 }
 
+func TestMachines(t *testing.T) {
+	t.Parallel()
+
+	points := samplePoints(t)
+	missingRun, missingUUID := points[0], points[1]
+	missingRun.Run, missingUUID.UUID = "", ""
+	points[2].Host = "another"
+
+	source := []catalog.Point{missingUUID, points[0], points[1], missingRun, points[2], points[3]}
+
+	groups := catalog.Machines(source)
+	if len(groups) != 2 || !slices.Equal(groups[0], []catalog.Point{points[0], points[2], points[3]}) ||
+		!slices.Equal(groups[1], []catalog.Point{points[1]}) {
+		t.Fatalf("histories = %+v", groups)
+	}
+
+	groups[0][0].Machine = renamed
+
+	if source[1] != points[0] {
+		t.Error("grouping changed the source catalog")
+	}
+}
+
 func TestEverything(t *testing.T) {
 	t.Parallel()
 

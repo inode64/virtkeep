@@ -398,26 +398,37 @@ func (r Replica) Pending(points []Point) []Point {
 
 // Machines groups the points by machine. The last point in each group has the most recently stored name.
 func Machines(points []Point) [][]Point {
-	var identifiers []string
+	positions := make(map[string]int)
+	sizes := make([]int, 0)
 
-	machines := make(map[string][]Point)
-
+	// Count first so growing a long history never copies its points repeatedly.
 	for _, point := range points {
 		if !point.identified() {
 			// It has the tag of this program, but another one made it.
 			continue
 		}
 
-		if _, found := machines[point.UUID]; !found {
-			identifiers = append(identifiers, point.UUID)
+		index, found := positions[point.UUID]
+		if !found {
+			index = len(sizes)
+			positions[point.UUID] = index
+
+			sizes = append(sizes, 0)
 		}
 
-		machines[point.UUID] = append(machines[point.UUID], point)
+		sizes[index]++
 	}
 
-	groups := make([][]Point, 0, len(identifiers))
-	for _, identifier := range identifiers {
-		groups = append(groups, machines[identifier])
+	groups := make([][]Point, len(sizes))
+	for index, size := range sizes {
+		groups[index] = make([]Point, 0, size)
+	}
+
+	for _, point := range points {
+		if point.identified() {
+			index := positions[point.UUID]
+			groups[index] = append(groups[index], point)
+		}
 	}
 
 	return groups
