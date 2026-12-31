@@ -435,11 +435,26 @@ omit it or set it to zero, for example `daily: 0` or `keep_incomplete: 0s`. A ke
 can silently lose its value in YAML, so virtkeep rejects it before opening the repository.
 On an individual machine, `retention: {}` keeps all its backups.
 
-To use `consolidate`, add a retention policy. For `replicate`, configure the
-[secondary repositories](RESTIC_DESIGN.md#8-replicación) (in Spanish). On the primary, `consolidate` also keeps the
-backups that are still to be sent to any of them. If it cannot query a secondary one, it fails before deleting. For a
-rotating drive used as a replica you can set `protect_pending: false` on that secondary repository. The primary will no
-longer query it when consolidating and may delete backups before they reach the drive. `replicate` still uses it.
+To use `consolidate`, set a retention policy. For `replicate`, configure the
+[secondary repositories](RESTIC_DESIGN.md#8-replicación) (in Spanish).
+Leave out `secondaries` or write `secondaries: {}` only if you have no replicas to protect.
+An empty `secondaries:` line followed only by comments makes the configuration invalid.
+
+On the primary, `consolidate` keeps backups pending replication to any protected secondary. It stops before
+deleting anything if it cannot query one of them. For a rotating replica you can set `protect_pending: false`
+on that secondary. The primary then skips it during consolidation and may delete backups before they reach
+the drive. `replicate` still uses it.
+
+If your secondary is named `usb`, check its protection and preview what the primary would delete
+before and after replication. Both previews leave the backups in place.
+
+```sh
+virtkeep repositories -json      # read the configuration and check protect_pending for usb
+virtkeep consolidate -dry-run    # preview deletions on the primary
+virtkeep replicate               # send pending backups to all configured secondaries
+virtkeep snapshots -secondary usb
+virtkeep consolidate -dry-run    # review the primary again after replication
+```
 
 For the running machines, `doctor` tries to read the NVRAM and the TPM, and checks the way to `backup.directory` with
 the UID and GID of QEMU. That check uses the mode bits. It does not evaluate ACLs or supplementary groups.
@@ -471,9 +486,10 @@ omit `machines` or write `machines: []`. This applies to `consolidate`, `replica
 an explicit selection. Leaving just comments under `machines:` or a blank list item is an error.
 Run `virtkeep consolidate -dry-run` to check which snapshots the policy would delete.
 
-If you change the name of a machine, update it in `machines` too. These four commands ask libvirt for its UUID and take
-the earlier backups into account, even if the machine is off. Without access to libvirt, they need that the name
-already appears in some backup of this hypervisor and that it identifies a single UUID.
+If you rename a machine, update `machines` too. These four commands use the UUID from libvirt to include
+earlier backups, even if the machine is off. When libvirt cannot supply the UUID, virtkeep looks for the name
+in backups made by this host. If several UUIDs used that name, the command stops. If the new name has never
+appeared in those backups, `status` reports `never` until it can identify the machine.
 
 `snapshots` and the MCP query `list_snapshots` show the whole history of the UUIDs that have used the requested name.
 For `browse -at`, a name given after the date that you look for also works. If the name appears with several UUIDs,

@@ -440,12 +440,26 @@ una regla, omítela o indica cero, por ejemplo `daily: 0` o `keep_incomplete: 0s
 tras la clave, YAML le asigna un valor nulo y virtkeep rechaza el fichero antes de abrir el repositorio.
 En una VM, `retention: {}` conserva todas sus copias.
 
-Para usar `consolidate` añade una política de retención. Para `replicate` configura los
-[repositorios secundarios](RESTIC_DESIGN.md#8-replicación). En el principal, `consolidate` conserva también las
-copias pendientes de envío a cualquiera de ellos. Si no puede consultar un secundario, falla antes de borrar.
-Para un disco rotatorio usado como réplica puedes indicar `protect_pending: false` en ese secundario.
-El principal dejará de consultarlo al consolidar y podrá borrar copias antes de que lleguen al disco.
-`replicate` sigue usándolo.
+Para usar `consolidate`, configura una política de retención. Para `replicate`, configura los
+[repositorios secundarios](RESTIC_DESIGN.md#8-replicación).
+Omite `secondaries` o escribe `secondaries: {}` solo si no tienes réplicas que proteger. Dejar únicamente
+comentarios bajo `secondaries:` invalida la configuración.
+
+En el principal, `consolidate` conserva las copias pendientes de envío a cualquier secundario protegido.
+Si no puede consultar alguno de ellos, falla antes de borrar. Para un disco rotatorio usado como réplica
+puedes indicar `protect_pending: false` en ese secundario. El principal dejará de consultarlo al consolidar
+y podrá borrar copias antes de que lleguen al disco. `replicate` sigue usándolo.
+
+Si el secundario se llama `usb`, comprueba su protección y revisa qué borraría el principal antes y
+después de replicar. Ambas simulaciones conservan las copias.
+
+```sh
+virtkeep repositories -json      # consulta protect_pending de usb en la configuración
+virtkeep consolidate -dry-run    # simula el borrado en el principal
+virtkeep replicate               # envía lo pendiente a todos los secundarios configurados
+virtkeep snapshots -secondary usb
+virtkeep consolidate -dry-run    # vuelve a revisar el principal tras replicar
+```
 
 Para las VM activas, `doctor` intenta leer NVRAM y TPM y comprueba el paso hasta `backup.directory` con el
 UID y GID de QEMU. La comprobación de paso usa los bits de modo. No evalúa ACL ni grupos suplementarios.
@@ -476,9 +490,10 @@ equipo, omite `machines` o escribe `machines: []`. Esto se aplica a `consolidate
 sin selección explícita. Dejar solo comentarios bajo `machines:` o un elemento de la lista vacío es un error.
 Usa `virtkeep consolidate -dry-run` para comprobar qué copias eliminaría la política.
 
-Si cambias el nombre de una VM, actualízalo también en `machines`. Estas cuatro órdenes consultan su UUID en
-libvirt y tienen en cuenta las copias anteriores, incluso si la VM está apagada. Sin acceso a libvirt, necesitan
-que el nombre ya aparezca en alguna copia de este hipervisor y que identifique un único UUID.
+Si cambias el nombre de una VM, actualízalo también en `machines`. Estas cuatro órdenes usan el UUID de
+libvirt para incluir las copias anteriores, incluso si la VM está apagada. Cuando libvirt no proporciona el
+UUID, virtkeep busca el nombre en las copias de este equipo. Si lo han usado varios UUID, la orden se detiene.
+Si el nombre nuevo nunca ha aparecido en esas copias, `status` indica `never` hasta poder identificar la VM.
 
 `snapshots` y la consulta MCP `list_snapshots` muestran todo el historial de los UUID que han usado el nombre
 solicitado. Para `browse -at` también sirve un nombre posterior a la fecha buscada. Si el nombre aparece con

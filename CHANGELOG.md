@@ -53,3 +53,6 @@ This will be the first published version. Until now virtkeep was built from its 
 - MCP now rejects empty selectors, backup policies, time limits, restore names and verification samples.
   Previously an empty `snapshot` could make `verify` check the default selection. Omit unused options.
   Explicit `parallel` and `parallel_full` values must be positive.
+- A null `secondaries` value now stops the command before repository access. Commenting out every
+  destination could allow consolidation to delete pending backups. With no secondaries, omit the key
+  or use `secondaries: {}`.

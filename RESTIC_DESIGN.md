@@ -214,6 +214,12 @@ Con un repositorio de solo añadir, el hipervisor puede crear snapshots pero no 
 `virtkeep replicate` copia a los repositorios de `secondaries` lo que les falte, con `restic copy`. Se programa aparte de
 las copias y puede ejecutarse sin acceso al hipervisor.
 
+Para trabajar sin secundarios, omite la clave o escribe `secondaries: {}`. Dejar únicamente comentarios
+bajo `secondaries:` produce un valor nulo y detiene la orden antes de abrir el repositorio
+([ADR 22](docs/adr/0022-secundarios-nulos.md)). `virtkeep repositories -json` muestra el valor efectivo
+de `protect_pending` de cada destino sin conectarse a él. Para consultar las copias que ya recibió un
+secundario, usa `virtkeep snapshots -secondary NOMBRE`.
+
 Si el principal rota, solo se puede replicar desde el disco presente. Para reunir todas las copias en
 un secundario hay que replicar antes de cada intercambio y comprobar el resultado. Una copia más reciente
 del otro disco en el secundario puede dejar fuera puntos anteriores pendientes del primero.
