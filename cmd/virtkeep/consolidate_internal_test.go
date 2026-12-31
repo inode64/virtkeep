@@ -88,6 +88,8 @@ func TestConsolidateRejectsNullSelectionBeforeRestic(t *testing.T) {
 	t.Parallel()
 
 	for key, data := range map[string]string{
+		"restic":          keepOne + "\nrestic:\n  # repository: /main\n",
+		"repository":      keepOne + "\nrestic:\n  repository: # /main\n",
 		"machines":        keepOne + "\nmachines:\n  # - name: db\n",
 		"secondaries":     keepOne + "\nsecondaries:\n  # usb: {repository: /copy}\n",
 		"daily":           "retention: {last: 1, daily: null}",

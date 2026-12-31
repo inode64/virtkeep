@@ -320,6 +320,7 @@ func requireValues(data []byte) error {
 	}
 
 	// Omission keeps these collections empty. An explicit null clears them to nil.
+	written.Restic = map[string]any{}
 	written.Machines = []map[string]any{}
 	written.Secondaries = map[string]any{}
 
@@ -328,8 +329,9 @@ func requireValues(data []byte) error {
 		return fmt.Errorf("%w: %w", errInvalid, err)
 	}
 
-	if value, found := written.Restic["rotation"]; found && value == nil {
-		return fmt.Errorf("%w: rotation needs a mount and authorized repository IDs", errInvalid)
+	err = requireResticValues(written.Restic)
+	if err != nil {
+		return err
 	}
 
 	if written.Secondaries == nil {
@@ -356,6 +358,23 @@ func requireValues(data []byte) error {
 		if err != nil {
 			return err
 		}
+	}
+
+	return nil
+}
+
+// An empty destination must not redirect maintenance to a repository inherited from the environment.
+func requireResticValues(options map[string]any) error {
+	if options == nil {
+		return fmt.Errorf("%w: restic has no value: omit the key or write {} to use the environment", errInvalid)
+	}
+
+	if value, found := options["repository"]; found && (value == nil || value == "") {
+		return fmt.Errorf("%w: restic.repository needs a value: omit the key to use the environment", errInvalid)
+	}
+
+	if value, found := options["rotation"]; found && value == nil {
+		return fmt.Errorf("%w: rotation needs a mount and authorized repository IDs", errInvalid)
 	}
 
 	return nil

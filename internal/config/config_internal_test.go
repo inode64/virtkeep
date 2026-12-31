@@ -255,10 +255,23 @@ func TestEmptyPaths(t *testing.T) {
 		t.Errorf("libvirt = %+v, directory = %q, %v", got.Libvirt, got.Backup.Directory, err)
 	}
 
-	// This one has no default.
-	err = got.decode([]byte("restic: {repository: 'local:'}"))
-	if !errors.Is(err, errInvalid) {
-		t.Errorf("repository without a path: error = %v, want errInvalid", err)
+	// The repository has no default path. Leaving it blank could select a different one.
+	for name, data := range map[string]string{
+		"empty local path": "restic: {repository: 'local:'}",
+		"null restic":      "restic: null",
+		"null repository":  "restic: {repository: null}",
+		"empty repository": "restic: {repository: ''}",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			values := defaults()
+
+			err := values.decode([]byte(data))
+			if !errors.Is(err, errInvalid) {
+				t.Errorf("repository without a path: error = %v, want errInvalid", err)
+			}
+		})
 	}
 }
 
@@ -315,10 +328,17 @@ func TestEnviron(t *testing.T) {
 		"PATH=/bin", "RESTIC_REPOSITORY_FILE=/old", "RESTIC_PASSWORD=old", "RESTIC_REST_USERNAME=old",
 	}
 
-	var nothing Restic
+	for _, data := range []string{"{}", "restic: {}", "restic: {command: restic}"} {
+		values := defaults()
 
-	if got := nothing.Environ(base); !slices.Equal(got, base) {
-		t.Errorf("without settings the environment changed to %q", got)
+		err := values.decode([]byte(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if got := values.Restic.Environ(base); !slices.Equal(got, base) {
+			t.Errorf("%s changed the environment to %q", data, got)
+		}
 	}
 
 	configured := Restic{
