@@ -61,3 +61,5 @@ This will be the first published version. Until now virtkeep was built from its 
   To use `RESTIC_REPOSITORY` or `RESTIC_REPOSITORY_FILE`, omit the `repository` key.
 - MCP `restore` now rejects an empty or null `disks` list, which previously restored the whole machine.
   Omit `disks` to restore the whole machine. Both the CLI and MCP now reject an empty image format.
+- MCP rejects `null` in `secondary` and `machines`. Previously, a confirmed consolidation could delete
+  snapshots in the primary repository or apply retention to all machines. Omit unused selectors.

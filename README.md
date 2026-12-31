@@ -501,7 +501,8 @@ earlier backups, even if the machine is off. When libvirt cannot supply the UUID
 in backups made by this host. If several UUIDs used that name, the command stops. If the new name has never
 appeared in those backups, `status` reports `never` until it can identify the machine.
 
-`snapshots` and the MCP query `list_snapshots` show the whole history of the UUIDs that have used the requested name.
+`snapshots` and the MCP query `list_snapshots` search the history of every UUID that has used the requested name.
+MCP returns up to 50 points by default. The CLI has no such limit.
 For `browse -at`, a name given after the date that you look for also works. If the name appears with several UUIDs,
 choose one by UUID. Browsing needs the `vm` and `run` tags of the snapshot.
 
@@ -531,10 +532,14 @@ claude mcp add virtkeep -- ssh root@hypervisor virtkeep mcp
 
 Use `list_repositories` to learn the names of the secondary repositories without showing addresses or credentials. In
 `list_snapshots`, `inspect_snapshot` and `get_status` you can pass `{"secondary":"usb"}` with the other arguments, as in
-`virtkeep snapshots -secondary usb`. Leave `secondary` out to query the primary. In `list_snapshots`,
-`{"machines":["web"],"from":"1w","to":"yesterday","latest":true}` applies the filters of the history before counting the
-results and limiting the answer. Add `"only_valid":true` or `"only_errors":true` to filter by result. To diagnose a
-partial backup, use `inspect_snapshot` with `{"snapshot":"deadbeef","allow_incomplete":true}`.
+`virtkeep snapshots -secondary usb`. Omit `secondary` to use the primary. MCP rejects `null` for both
+`secondary` and `machines`. Omitting `machines` or sending `[]` uses the tool's default selection.
+
+In `list_snapshots`, `{"machines":["web"],"from":"1w","to":"yesterday","latest":true}` selects the last point
+per UUID in that interval. Add `"only_valid":true` or `"only_errors":true` to filter by result before selecting
+the last point. The response gives the number of matches in `total` and returns the newest 50 matches in
+`snapshots`, oldest first. Set a positive `limit` to change the number returned.
+To diagnose a partial backup, use `inspect_snapshot` with `{"snapshot":"deadbeef","allow_incomplete":true}`.
 
 With `get_status`, pass `{"max_age":"26h"}` to set the default age limit. Check each entry in `machines` for
 `state` and `latest_result`. A successful MCP query can return machines in the `late` or `never` state.
@@ -571,10 +576,21 @@ To test a restore, call `verify` with `{"snapshot":"1a2b3c4d","restore":true}` u
 `list_snapshots`. Omit `machines` and `all`. To inspect every complete backup of one machine, use
 `{"machines":["web"],"all":true}` instead.
 
-Query `preview_consolidation` first with the selection that you want. To delete, call `consolidate` with the same
-selection and `"confirm": true`. The policy is evaluated again at the moment of the operation. For example,
-`{"machines":["web"],"confirm":true,"prune":false}` applies the retention of `web` and leaves the release of space for
-later. Without `machines`, the default selection of the command line is used.
+To apply retention to `web`, choose one repository below. Review the snapshots listed by
+`preview_consolidation` before calling `consolidate` with the same `machines` and `secondary`.
+Each call selects its own repository. Omitting `secondary` in the confirmation targets the primary,
+even after a preview on `usb`.
+
+| Repository | Tool | Arguments |
+| --- | --- | --- |
+| Primary | `preview_consolidation` | `{"machines":["web"]}` |
+| Primary | `consolidate` | `{"machines":["web"],"confirm":true,"prune":false}` |
+| usb | `preview_consolidation` | `{"secondary":"usb","machines":["web"]}` |
+| usb | `consolidate` | `{"secondary":"usb","machines":["web"],"confirm":true,"prune":false}` |
+
+Confirmation recalculates retention and deletes the selected snapshots. Setting `prune` to `false` defers
+reclaiming space. If your client finds no matching machines, stop before confirming. An empty list can
+select every machine in the repository.
 
 #### Recovery through MCP
 
@@ -678,7 +694,8 @@ The program is built with `CGO_ENABLED=0`. It does not need Python, `libvirt.so`
 | [`yaml/go-yaml`](https://github.com/yaml/go-yaml) | Configuration file |
 | [`wneessen/go-mail`](https://github.com/wneessen/go-mail) | Email notifications |
 | [`beevik/etree`](https://github.com/beevik/etree) | Definition of the restored machine |
-| [`modelcontextprotocol/go-sdk`](https://github.com/modelcontextprotocol/go-sdk) | MCP queries |
+| [`modelcontextprotocol/go-sdk`](https://github.com/modelcontextprotocol/go-sdk) | MCP queries and actions |
+| [`google/jsonschema-go`](https://github.com/google/jsonschema-go) | MCP input schemas |
 
 ## Why not virtnbdbackup
 

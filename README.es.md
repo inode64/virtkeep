@@ -506,8 +506,9 @@ libvirt para incluir las copias anteriores, incluso si la VM está apagada. Cuan
 UUID, virtkeep busca el nombre en las copias de este equipo. Si lo han usado varios UUID, la orden se detiene.
 Si el nombre nuevo nunca ha aparecido en esas copias, `status` indica `never` hasta poder identificar la VM.
 
-`snapshots` y la consulta MCP `list_snapshots` muestran todo el historial de los UUID que han usado el nombre
-solicitado. Para `browse -at` también sirve un nombre posterior a la fecha buscada. Si el nombre aparece con
+`snapshots` y la consulta MCP `list_snapshots` buscan en el historial de todos los UUID que han usado el nombre
+solicitado. MCP devuelve hasta 50 puntos por defecto. La CLI no tiene ese límite.
+Para `browse -at` también sirve un nombre posterior a la fecha buscada. Si el nombre aparece con
 varios UUID, elige uno por UUID. La navegación requiere las etiquetas `vm` y `run` del snapshot.
 
 ### Avisos
@@ -537,10 +538,15 @@ claude mcp add virtkeep -- ssh root@hipervisor virtkeep mcp
 
 Usa `list_repositories` para conocer los nombres de los secundarios sin mostrar direcciones ni credenciales.
 En `list_snapshots`, `inspect_snapshot` y `get_status` puedes pasar `{"secondary":"usb"}` junto a los demás
-argumentos, como en `virtkeep snapshots -secondary usb`. Omite `secondary` para consultar el principal.
-En `list_snapshots`, `{"machines":["web"],"from":"1w","to":"yesterday","latest":true}` aplica los filtros
-del histórico antes de contar los resultados y limitar la respuesta. Añade `"only_valid":true` o
-`"only_errors":true` para filtrar por resultado. Para diagnosticar una copia parcial usa
+argumentos, como en `virtkeep snapshots -secondary usb`. Omite `secondary` para usar el principal.
+MCP rechaza `null` tanto en `secondary` como en `machines`. Omitir `machines` o enviar `[]` aplica
+la selección predeterminada de la herramienta.
+
+En `list_snapshots`, `{"machines":["web"],"from":"1w","to":"yesterday","latest":true}` elige el último
+punto de cada UUID en ese intervalo. Añade `"only_valid":true` o `"only_errors":true` para filtrar por
+resultado antes de elegir el último punto. La respuesta indica el número de coincidencias en `total`
+y devuelve las 50 más recientes en `snapshots`, de la más antigua a la más nueva. Usa un `limit`
+positivo para cambiar esa cantidad. Para diagnosticar una copia parcial usa
 `inspect_snapshot` con `{"snapshot":"deadbeef","allow_incomplete":true}`.
 
 En `get_status`, usa `{"max_age":"26h"}` para fijar el límite general de antigüedad. Revisa `state` y
@@ -580,10 +586,21 @@ Para probar una restauración, llama a `verify` con `{"snapshot":"1a2b3c4d","res
 `list_snapshots`. Omite `machines` y `all`. Para inspeccionar todas las copias completas de una VM,
 usa `{"machines":["web"],"all":true}`.
 
-Consulta antes `preview_consolidation` con la selección deseada. Para borrar, llama a `consolidate`
-con la misma selección y `"confirm": true`. La política se evalúa de nuevo en el momento de la operación.
-Por ejemplo, `{"machines":["web"],"confirm":true,"prune":false}` aplica la retención de `web` y deja
-la liberación de espacio para más adelante. Al omitir `machines` se usa la selección predeterminada de la CLI.
+Para aplicar la retención a `web`, elige uno de los repositorios de la tabla. Revisa los puntos que muestra
+`preview_consolidation` antes de llamar a `consolidate` con los mismos valores de `machines` y `secondary`.
+Cada petición elige su repositorio. Omitir `secondary` al confirmar selecciona el principal, incluso después
+de una vista previa sobre `usb`.
+
+| Repositorio | Herramienta | Argumentos |
+| --- | --- | --- |
+| Principal | `preview_consolidation` | `{"machines":["web"]}` |
+| Principal | `consolidate` | `{"machines":["web"],"confirm":true,"prune":false}` |
+| usb | `preview_consolidation` | `{"secondary":"usb","machines":["web"]}` |
+| usb | `consolidate` | `{"secondary":"usb","machines":["web"],"confirm":true,"prune":false}` |
+
+Al confirmar se vuelve a calcular la retención y se borran los puntos seleccionados. Con `prune` a `false`
+se aplaza la liberación de espacio. Si tu cliente no encuentra ninguna VM, detén la operación antes de
+confirmar. Una lista vacía puede seleccionar todas las VM del repositorio.
 
 #### Recuperación por MCP
 
@@ -686,7 +703,8 @@ El binario se compila con `CGO_ENABLED=0`. No necesita Python, `libvirt.so` ni `
 | [`yaml/go-yaml`](https://github.com/yaml/go-yaml) | Fichero de configuración |
 | [`wneessen/go-mail`](https://github.com/wneessen/go-mail) | Avisos por correo |
 | [`beevik/etree`](https://github.com/beevik/etree) | Definición de la VM restaurada |
-| [`modelcontextprotocol/go-sdk`](https://github.com/modelcontextprotocol/go-sdk) | Consultas por MCP |
+| [`modelcontextprotocol/go-sdk`](https://github.com/modelcontextprotocol/go-sdk) | Consultas y acciones MCP |
+| [`google/jsonschema-go`](https://github.com/google/jsonschema-go) | Esquemas de entrada de MCP |
 
 ## Por qué no virtnbdbackup
 

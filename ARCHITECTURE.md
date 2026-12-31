@@ -129,6 +129,9 @@ Servidor MCP por la entrada y salida estándar, con el SDK oficial. Por defecto 
 Cada petición elige su repositorio sin cambiar el de las demás. Para consultar otro equipo se ejecuta por SSH.
 El servidor no abre puertos de red. Las acciones requieren `-allow-write` al arrancar el servidor.
 La CLI y MCP comparten validaciones, selección de VM y política de retención.
+El servidor publica y valida un [esquema de entrada](docs/adr/0025-selectores-nulos-mcp.md) que rechaza
+`null` en `secondary` y `machines`. Omitir `secondary` selecciona el principal en cada petición.
+Omitir `machines` o enviar `[]` mantiene la selección predeterminada de cada herramienta.
 Al decodificar las peticiones, MCP distingue una opción omitida de un selector vacío. Así, por ejemplo,
 `verify` rechaza `{"snapshot":""}` antes de abrir el repositorio. Los límites de paralelismo explícitos
 deben ser positivos en la vista previa y en la copia.
