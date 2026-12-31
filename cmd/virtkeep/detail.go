@@ -168,7 +168,7 @@ func describe(point catalog.Point, description manifest.Manifest) snapshotDetail
 }
 
 func inspectCommand(ctx context.Context, arguments []string, stdout, stderr io.Writer) error {
-	values := newSettings("inspect", stderr)
+	values := newSettings(inspectName, stderr)
 	values.addSecondary()
 	asJSON := values.addJSON()
 	allow := values.flags.Bool(

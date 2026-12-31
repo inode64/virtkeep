@@ -41,9 +41,9 @@ func startLayer(ctx context.Context, name, directory string, serve func(context.
 }
 
 // await waits until the files can be used.
-func (l *layer) await(ctx context.Context, ready func() (bool, error)) error {
+func (l *layer) await(ctx context.Context) error {
 	for {
-		done, err := ready()
+		done, err := mount.IsPoint(l.directory)
 		if err != nil {
 			return fmt.Errorf("%s: %w", l.name, err)
 		}

@@ -14,7 +14,6 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/inode64/virtkeep/internal/manifest"
@@ -79,16 +78,26 @@ func Disks(ctx context.Context, repository Repository, request DisksRequest) err
 		return err
 	}
 
+	wanted := make(map[string]bool, len(request.Disks))
 	for _, name := range request.Disks {
-		_, err = description.Disk(name)
-		if err != nil {
-			return fmt.Errorf("snapshot %s: %w", request.Snapshot, err)
+		wanted[name] = true
+	}
+
+	selected := make([]manifest.Disk, 0, len(wanted))
+	for _, disk := range description.Disks {
+		if wanted[disk.Name] {
+			selected = append(selected, disk)
+			delete(wanted, disk.Name)
 		}
 	}
 
-	selected := slices.DeleteFunc(description.Disks, func(disk manifest.Disk) bool {
-		return !slices.Contains(request.Disks, disk.Name)
-	})
+	for _, name := range request.Disks {
+		if wanted[name] {
+			_, err = description.Disk(name)
+
+			return fmt.Errorf("snapshot %s: %w", request.Snapshot, err)
+		}
+	}
 
 	return inNewDirectory(request.Directory, func() error {
 		return createAll(ctx, repository, request, selected)

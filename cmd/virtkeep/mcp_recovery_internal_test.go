@@ -58,7 +58,7 @@ func TestFailedMountLeavesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	values := newSettings("mcp", t.Output())
+	values := newSettings(mcpName, t.Output())
 
 	err = values.parse([]string{configOption, configure(t, "{}"), resticOption, fakeProgram(t, "exit 1")})
 	if err != nil {
@@ -121,7 +121,7 @@ func TestRestoreRejectsEmptyDisks(t *testing.T) {
 	session := connectAssistant(t, "libvirt: {socket: /nonexistent}", "echo '[]'", true)
 
 	for _, disks := range []any{[]string{}, nil} {
-		text, failed := ask(t, session, restoreName, map[string]any{
+		text, failed := ask(t, session, restoreCommandName, map[string]any{
 			snapshotField: storedID, destinationField: "copy", "disks": disks,
 		})
 		if !failed || !strings.Contains(text, "disks") {
@@ -181,11 +181,11 @@ func TestRecoveryRootOptions(t *testing.T) {
 	file := configure(t, "{}")
 	testRuns(t, []runCase{
 		{
-			name: "relative", arguments: []string{"mcp", configOption, file, "-recovery-root", "."},
+			name: "relative", arguments: []string{mcpName, configOption, file, "-recovery-root", "."},
 			stdout: "", stderr: "absolute", code: exitUsage,
 		},
 		{
-			name: "empty", arguments: []string{"mcp", configOption, file, "-recovery-root="},
+			name: "empty", arguments: []string{mcpName, configOption, file, "-recovery-root="},
 			stdout: "", stderr: "empty", code: exitUsage,
 		},
 	})

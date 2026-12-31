@@ -25,6 +25,11 @@ const (
 	restoreCommandName = "restore"
 	backupName         = "backup"
 	doctorName         = "doctor"
+	listName           = "list"
+	inspectName        = "inspect"
+	mcpName            = "mcp"
+	snapshotsName      = "snapshots"
+	statusName         = "status"
 
 	usage = `Usage: virtkeep COMMAND [OPTIONS]
 
@@ -120,13 +125,13 @@ func dispatch(ctx context.Context, arguments []string, stdout, stderr io.Writer)
 		unmountName:        unmountCommand,
 		completionName:     completionCommand,
 		doctorName:         doctorCommand,
-		"list":             listCommand,
+		listName:           listCommand,
 		repositoriesName:   repositoriesCommand,
-		"inspect":          inspectCommand,
-		"mcp":              mcpCommand,
+		inspectName:        inspectCommand,
+		mcpName:            mcpCommand,
 		restoreCommandName: restoreCommand,
-		"snapshots":        snapshotsCommand,
-		"status":           statusCommand,
+		snapshotsName:      snapshotsCommand,
+		statusName:         statusCommand,
 		config.Consolidate: consolidateCommand,
 		config.Replicate:   replicateCommand,
 		config.Verify:      verifyCommand,

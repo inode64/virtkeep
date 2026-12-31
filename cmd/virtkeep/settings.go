@@ -273,7 +273,11 @@ func (s *settings) addList(name, usage string) *[]string {
 }
 
 func (s *settings) parseOptions(arguments []string) error {
-	err := s.flags.Parse(arguments)
+	return parseFlags(s.flags, arguments)
+}
+
+func parseFlags(flags *flag.FlagSet, arguments []string) error {
+	err := flags.Parse(arguments)
 	if errors.Is(err, flag.ErrHelp) {
 		return flag.ErrHelp
 	}

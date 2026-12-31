@@ -34,6 +34,9 @@ const (
 	decimal        = 10
 	// The system limits the arguments of a program, and an identifier has 64 characters.
 	forgetBatch = 1000
+
+	repositoryEnv     = "RESTIC_REPOSITORY"
+	fromRepositoryEnv = "RESTIC_FROM_REPOSITORY"
 )
 
 var (
@@ -416,7 +419,7 @@ func (r *Repository) Fetch(ctx context.Context, source *Repository, snapshotID s
 		}
 	}
 
-	source.medium.attach(command, "RESTIC_FROM_REPOSITORY")
+	source.medium.attach(command, fromRepositoryEnv)
 
 	return run(command, stderr)
 }
@@ -461,11 +464,11 @@ func (r *Repository) location() string {
 	location := ""
 
 	for _, variable := range r.environment {
-		if value, found := strings.CutPrefix(variable, "RESTIC_REPOSITORY="); found {
+		if value, found := strings.CutPrefix(variable, repositoryEnv+"="); found {
 			location = value
 		}
 
-		if path, found := strings.CutPrefix(variable, "RESTIC_REPOSITORY_FILE="); found {
+		if path, found := strings.CutPrefix(variable, repositoryEnv+"_FILE="); found {
 			//nolint:gosec // The administrator chooses the file.
 			content, err := os.ReadFile(path)
 			if err != nil {
@@ -522,7 +525,7 @@ func (r *Repository) command(ctx context.Context, arguments ...string) (*exec.Cm
 	}
 
 	if len(arguments) != 0 && arguments[0] != "version" {
-		r.medium.attach(command, "RESTIC_REPOSITORY")
+		r.medium.attach(command, repositoryEnv)
 	}
 
 	return command, stderr

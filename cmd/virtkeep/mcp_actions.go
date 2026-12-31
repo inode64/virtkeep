@@ -111,7 +111,7 @@ func (s *settings) addActions(server *mcp.Server) {
 				options = append(options, "-max-age="+string(input.MaxAge))
 			}
 
-			return s.callCLI(ctx, "status", options)
+			return s.callCLI(ctx, statusName, options)
 		})
 
 	addAction(server, toolTestNotifications, "Run doctor and send test messages to the configured channels.", false,

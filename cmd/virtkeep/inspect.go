@@ -31,7 +31,7 @@ var (
 )
 
 func listCommand(ctx context.Context, arguments []string, stdout, stderr io.Writer) error {
-	values := newSettings("list", stderr)
+	values := newSettings(listName, stderr)
 	values.addLibvirt()
 	asJSON := values.addJSON()
 
@@ -151,7 +151,7 @@ func (s *settings) snapshots(ctx context.Context, input snapshotsInput) ([]catal
 func snapshotsCommand(ctx context.Context, arguments []string, stdout, stderr io.Writer) error {
 	var input snapshotsInput
 
-	values := newSettings("snapshots", stderr)
+	values := newSettings(snapshotsName, stderr)
 	values.flags.BoolVar(
 		&input.OnlyValid,
 		"only-valid",
@@ -199,7 +199,7 @@ func snapshotsCommand(ctx context.Context, arguments []string, stdout, stderr io
 }
 
 func statusCommand(ctx context.Context, arguments []string, stdout, stderr io.Writer) error {
-	values := newSettings("status", stderr)
+	values := newSettings(statusName, stderr)
 	values.addSecondary()
 	asJSON := values.addJSON()
 	values.flags.DurationVar(&values.Backup.MaxAge, "max-age", values.Backup.MaxAge,

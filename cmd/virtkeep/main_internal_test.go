@@ -24,8 +24,6 @@ import (
 )
 
 const (
-	statusName   = "status"
-	restoreName  = "restore"
 	resticOption = "-restic"
 	configOption = "-config"
 	socketOption = "-socket"
@@ -112,7 +110,7 @@ func TestRun(t *testing.T) {
 		},
 		{
 			name: "list needs libvirt", stdout: "", stderr: "connect to libvirt",
-			arguments: []string{"list", configOption, empty, socketOption, missingFile}, code: exitFailure,
+			arguments: []string{listName, configOption, empty, socketOption, missingFile}, code: exitFailure,
 		},
 		{
 			name: "status needs restic", stdout: "", stderr: "list the snapshots",
@@ -130,21 +128,21 @@ func TestRunRestore(t *testing.T) {
 	testRuns(t, []runCase{
 		{
 			name: "restore of a moving snapshot", stdout: "", stderr: "identifier",
-			arguments: []string{restoreName, configOption, empty, resticOption, missingFile, "latest", "x"},
+			arguments: []string{restoreCommandName, configOption, empty, resticOption, missingFile, "latest", "x"},
 			code:      exitUsage,
 		},
 		{
 			name: "restore of any snapshot", stdout: "", stderr: "identifier",
-			arguments: []string{restoreName, configOption, empty, resticOption, missingFile, "", "x"},
+			arguments: []string{restoreCommandName, configOption, empty, resticOption, missingFile, "", "x"},
 			code:      exitUsage,
 		},
 		{
 			name: "restore needs two names", stdout: "", stderr: "2 arguments",
-			arguments: []string{restoreName, configOption, empty, "x"}, code: exitUsage,
+			arguments: []string{restoreCommandName, configOption, empty, "x"}, code: exitUsage,
 		},
 		{
 			name: "disks have no identity", stdout: "", stderr: "for a whole machine",
-			arguments: []string{restoreName, configOption, empty, "-disk=a", "-disk=b", "-define", "x", "y"},
+			arguments: []string{restoreCommandName, configOption, empty, "-disk=a", "-disk=b", "-define", "x", "y"},
 			code:      exitUsage,
 		},
 	})
@@ -412,7 +410,7 @@ func TestScratchReserveCannotBeDisabled(t *testing.T) {
 	}
 
 	// A broken backup configuration must not block recovery.
-	err = newSettings(restoreName, io.Discard).parse([]string{configOption, path})
+	err = newSettings(restoreCommandName, io.Discard).parse([]string{configOption, path})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -631,7 +629,7 @@ esac
 	path := configure(t, "backup: {max_age: 1000000h}\nretention: {last: 1}\nsecondaries: {usb: {repository: /copy}}")
 
 	for _, arguments := range [][]string{
-		{statusName}, {"snapshots"}, {"inspect", storedID}, {"consolidate", "-dry-run"},
+		{statusName}, {snapshotsName}, {inspectName, storedID}, {config.Consolidate, "-dry-run"},
 	} {
 		var output strings.Builder
 

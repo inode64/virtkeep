@@ -158,7 +158,7 @@ func TestRestoreSelection(t *testing.T) {
 		{webName, "", []string{salvageFlag}},
 		{oldID[:8], oldID, nil},
 	} {
-		values := newSettings(restoreName, io.Discard)
+		values := newSettings(restoreCommandName, io.Discard)
 		choice := values.addSelection()
 
 		args := append([]string{configOption, file, resticOption, program}, test.flags...)
@@ -201,7 +201,7 @@ func TestAssistantRejectsMixedSelectors(t *testing.T) {
 	} {
 		args["destination"] = "new"
 
-		reply, failed := ask(t, session, restoreName, args)
+		reply, failed := ask(t, session, restoreCommandName, args)
 		if !failed || !strings.Contains(reply, latest) {
 			t.Errorf("restore %v: %s", args, reply)
 		}
@@ -236,7 +236,7 @@ func TestHistoryFilters(t *testing.T) {
 	}
 
 	file := configure(t, "{}")
-	cmd := []string{"snapshots", configOption, file, resticOption, fakeProgram(t, script)}
+	cmd := []string{snapshotsName, configOption, file, resticOption, fakeProgram(t, script)}
 	testRuns(t, []runCase{
 		{
 			name:      "end included",
@@ -345,7 +345,7 @@ func TestInspectUnknownCount(t *testing.T) {
 	const unknownResult = "unknown"
 
 	file, program := configure(t, "{}"), storedBackup(t, 2, `"virtkeep"`)
-	args := []string{"inspect", configOption, file, resticOption, program, jsonOption, "-allow-incomplete", storedID}
+	args := []string{inspectName, configOption, file, resticOption, program, jsonOption, "-allow-incomplete", storedID}
 
 	var output strings.Builder
 

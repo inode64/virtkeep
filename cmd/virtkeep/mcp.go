@@ -30,7 +30,7 @@ const (
 
 // mcpCommand binds permissions to the server process, never to client requests.
 func mcpCommand(ctx context.Context, arguments []string, _, stderr io.Writer) error {
-	values := newSettings("mcp", stderr)
+	values := newSettings(mcpName, stderr)
 	values.addLibvirt()
 	allowWrite := values.flags.Bool("allow-write", false, "allow backups, maintenance, recovery and notifications")
 

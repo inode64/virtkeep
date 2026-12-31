@@ -15,9 +15,9 @@ func mountsCommand(ctx context.Context, arguments []string, stdout, stderr io.Wr
 	flags.SetOutput(stderr)
 	asJSON := flags.Bool("json", false, "print JSON")
 
-	err := flags.Parse(arguments)
+	err := parseFlags(flags, arguments)
 	if err != nil {
-		return fmt.Errorf("%w: %w", errUsage, err)
+		return err
 	}
 
 	if flags.NArg() != 0 {
@@ -51,9 +51,9 @@ func unmountCommand(ctx context.Context, arguments []string, _, stderr io.Writer
 	flags := flag.NewFlagSet(unmountName, flag.ContinueOnError)
 	flags.SetOutput(stderr)
 
-	err := flags.Parse(arguments)
+	err := parseFlags(flags, arguments)
 	if err != nil {
-		return fmt.Errorf("%w: %w", errUsage, err)
+		return err
 	}
 
 	if flags.NArg() != 1 || flags.Arg(0) == "" {

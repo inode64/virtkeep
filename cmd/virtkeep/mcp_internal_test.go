@@ -47,7 +47,7 @@ func configuredAssistant(t *testing.T, configuration, script string) *mcp.Client
 func connectAssistant(t *testing.T, configuration, script string, write bool) *mcp.ClientSession {
 	t.Helper()
 
-	values := newSettings("mcp", io.Discard)
+	values := newSettings(mcpName, io.Discard)
 
 	err := values.parse([]string{configOption, configure(t, configuration), resticOption, fakeProgram(t, script)})
 	if err != nil {
@@ -330,10 +330,13 @@ func TestAssistantExplicitOptions(t *testing.T) {
 		{map[string]string{"to": ""}, toolSnapshots},
 		{map[string]string{"max_age": ""}, toolStatus},
 		{map[string]string{"max_age": ""}, toolNotifyStatus},
-		{map[string]string{snapshotField: "", machineField: webName, "at": "1d", destinationField: target}, restoreName},
-		{map[string]string{snapshotField: storedID, machineField: "", destinationField: target}, restoreName},
-		{map[string]string{"name": "", snapshotField: storedID, destinationField: target}, restoreName},
-		{map[string]string{"format": "", snapshotField: storedID, destinationField: target}, restoreName},
+		{
+			map[string]string{snapshotField: "", machineField: webName, "at": "1d", destinationField: target},
+			restoreCommandName,
+		},
+		{map[string]string{snapshotField: storedID, machineField: "", destinationField: target}, restoreCommandName},
+		{map[string]string{"name": "", snapshotField: storedID, destinationField: target}, restoreCommandName},
+		{map[string]string{"format": "", snapshotField: storedID, destinationField: target}, restoreCommandName},
 		{map[string]string{"at": "", machineField: webName, "directory": "mnt"}, browseName},
 		{map[string]string{limitField: "", machineField: webName, "directory": "mnt"}, browseName},
 	} {

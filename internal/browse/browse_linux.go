@@ -141,7 +141,7 @@ func showSnapshot(ctx context.Context, repository Repository, request Request, p
 	})
 	tree := filepath.Join(places.repository, request.Snapshot, restic.Root)
 
-	err := snapshots.await(ctx, func() (bool, error) { return mount.IsPoint(places.repository) })
+	err := snapshots.await(ctx)
 	if err == nil {
 		_, err = os.Stat(filepath.Join(tree, manifest.Path))
 	}
@@ -165,7 +165,7 @@ func showDisks(ctx context.Context, request Request, places places, tree string,
 		})
 	})
 
-	err := disks.await(ctx, func() (bool, error) { return mount.IsPoint(directory) })
+	err := disks.await(ctx)
 
 	switch {
 	case err != nil:
@@ -183,7 +183,7 @@ func showFiles(ctx context.Context, request Request, places places, snapshots *l
 		return serveFiles(ctx, request, places.disks)
 	})
 
-	err := files.await(ctx, func() (bool, error) { return mount.IsPoint(request.Directory) })
+	err := files.await(ctx)
 	if err == nil {
 		err = places.wait(ctx, request, snapshots, files)
 	}
