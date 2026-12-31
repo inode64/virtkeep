@@ -8,7 +8,6 @@ import (
 	"io"
 	"log/slog"
 	"runtime/debug"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -62,7 +61,7 @@ func backupCommand(ctx context.Context, arguments []string, stdout, stderr io.Wr
 		return err
 	}
 
-	machines := values.backupMachines()
+	machines := values.BackupMachines(values.flags.Args())
 	if len(machines) == 0 {
 		return fmt.Errorf("%w: name a machine, or list them in the configuration file", errUsage)
 	}
@@ -125,22 +124,6 @@ func inOrder(count int, work func(index int, entered func())) {
 	}
 
 	wait.Wait()
-}
-
-func (s *settings) backupMachines() []config.Machine {
-	machines := s.Machines
-	if s.flags.NArg() != 0 {
-		machines = nil
-
-		for index, name := range s.flags.Args() {
-			// Two backups of the same machine at the same time get in the way of each other.
-			if !slices.Contains(s.flags.Args()[:index], name) {
-				machines = append(machines, s.Machine(name))
-			}
-		}
-	}
-
-	return machines
 }
 
 // lockedWriter is shared by the backups that run at the same time.

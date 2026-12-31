@@ -153,6 +153,8 @@ func TestRunRestore(t *testing.T) {
 func TestRunMachines(t *testing.T) {
 	t.Parallel()
 
+	const database = "database"
+
 	machines := configure(t, "machines: [{name: web}, {name: database}]")
 
 	testRuns(t, []runCase{
@@ -162,8 +164,18 @@ func TestRunMachines(t *testing.T) {
 		},
 		{
 			name: "only the named machine", stdout: "", stderr: "not backed up: database\n",
-			arguments: []string{backupName, configOption, machines, socketOption, missingFile, "database"},
+			arguments: []string{backupName, configOption, machines, socketOption, missingFile, database},
 			code:      exitFailure,
+		},
+		{
+			name:   "first occurrence of each requested name",
+			stdout: "",
+			stderr: "not backed up: database, extra, web\n",
+			arguments: []string{
+				backupName, configOption, machines, socketOption, missingFile,
+				database, "extra", database, webName, "extra",
+			},
+			code: exitFailure,
 		},
 		{
 			name: "doctor checks the machines", stdout: "FAIL machine web", stderr: "libvirt",

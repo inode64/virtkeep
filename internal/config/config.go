@@ -155,14 +155,44 @@ func (c *Config) Load(path string) error {
 	return nil
 }
 
-// Machine returns the settings of a machine. One that is not configured has none.
-func (c *Config) Machine(name string) Machine {
+// BackupMachines keeps configuration order by default and argument order for an explicit selection.
+func (c *Config) BackupMachines(names []string) []Machine {
+	if len(names) == 0 {
+		return c.Machines
+	}
+
+	selected := make([]Machine, 0, len(names))
+	positions := make(map[string]int, len(names))
+
+	for _, name := range names {
+		// Starting the same machine twice would make it compete for its own lock.
+		if _, seen := positions[name]; seen {
+			continue
+		}
+
+		positions[name] = len(selected)
+		selected = append(selected, unconfigured(name))
+	}
+
 	for _, machine := range c.Machines {
-		if machine.Name == name {
-			return machine
+		if index, requested := positions[machine.Name]; requested {
+			selected[index] = machine
 		}
 	}
 
+	return selected
+}
+
+// Machine returns the settings of a machine. One that is not configured has none.
+func (c *Config) Machine(name string) Machine {
+	if index := c.machineIndex(name); index >= 0 {
+		return c.Machines[index]
+	}
+
+	return unconfigured(name)
+}
+
+func unconfigured(name string) Machine {
 	return Machine{
 		Name:         name,
 		Disks:        hypervisor.DiskSelection{},
@@ -179,7 +209,7 @@ func (c *Config) Machine(name string) Machine {
 
 // Configured reports whether the file lists the machine.
 func (c *Config) Configured(name string) bool {
-	return slices.ContainsFunc(c.Machines, func(machine Machine) bool { return machine.Name == name })
+	return c.machineIndex(name) >= 0
 }
 
 // ProtectsPending reports whether the primary must keep backups until this secondary receives them.
@@ -244,6 +274,10 @@ func read(file *os.File) ([]byte, error) {
 	}
 
 	return data, nil
+}
+
+func (c *Config) machineIndex(name string) int {
+	return slices.IndexFunc(c.Machines, func(machine Machine) bool { return machine.Name == name })
 }
 
 func (c *Config) decode(data []byte) error {

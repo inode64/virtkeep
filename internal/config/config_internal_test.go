@@ -86,6 +86,33 @@ func TestDecodeKeepsWhatIsNotSet(t *testing.T) {
 	}
 }
 
+func TestBackupMachines(t *testing.T) {
+	t.Parallel()
+
+	values := defaults()
+
+	err := values.decode([]byte(`
+machines:
+  - {name: first, include: [vda]}
+  - {name: second, staging: never, region_size: 2MiB}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	scheduled := slices.Clone(values.Machines)
+	selected := values.BackupMachines([]string{"second", "extra", "first", "extra", "second"})
+	want := []Machine{scheduled[1], values.Machine("extra"), scheduled[0]}
+
+	if !reflect.DeepEqual(selected, want) {
+		t.Errorf("selection = %+v, want %+v", selected, want)
+	}
+
+	if !reflect.DeepEqual(values.BackupMachines(nil), scheduled) || values.Configured("extra") {
+		t.Error("a named backup changed the scheduled selection")
+	}
+}
+
 func TestInvalidDiskSelection(t *testing.T) {
 	t.Parallel()
 
