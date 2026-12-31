@@ -209,6 +209,8 @@ does not define. The options `-region-size` and `-staging` prevail for every mac
 
 Changing only the staging lets the incremental backups go on. The temporary file disappears when the backup is closed.
 For a local copy that survives a network outage, use a local repository and `virtkeep replicate`.
+Give every declared policy or limit in `backup` and `machines` a value; a key followed only by comments is rejected,
+so omit it to keep the default or inherited setting.
 
 `virtkeep backup -dry-run` shows the region size and the staging policy of each machine. During the backup, the log says
 if the temporary file was used (`staged`), the bytes written to it (`temporary_bytes`) and the time from the start of
@@ -343,7 +345,7 @@ virtkeep restore -disk vda -format qcow2 1a2b3c4d /srv/vda.qcow2
 
 By default, `restore` writes qcow2 images for a whole machine and raw images when you select disks with `-disk`.
 The filename extension has no effect. To override the default, use `-format raw` or `-format qcow2`.
-An empty `-format` is an error.
+An empty `-format`, `-disk` or `-mount` is an error.
 
 For one disk, give a new filename. For several disks, repeat `-disk` and give a new directory.
 Check the names with `inspect` first. The backup of `web` above contains only `vda`. The next example uses
@@ -564,8 +566,8 @@ claude mcp add virtkeep -- ssh root@hypervisor virtkeep mcp
 
 Use `list_repositories` to learn the names of the secondary repositories without showing addresses or credentials. In
 `list_snapshots`, `inspect_snapshot` and `get_status` you can pass `{"secondary":"usb"}` with the other arguments, as in
-`virtkeep snapshots -secondary usb`. Omit `secondary` to use the primary. MCP rejects `null` for both
-`secondary` and `machines`. Omitting `machines` or sending `[]` uses the tool's default selection.
+`virtkeep snapshots -secondary usb`. Omit `secondary` to use the primary. MCP rejects `null` for `secondary`,
+`machines` and `file_systems`. Omitting `machines` or sending `[]` uses the tool's default selection.
 
 In `list_snapshots`, `{"machines":["web"],"from":"1w","to":"yesterday","latest":true}` selects the last point
 per UUID in that interval. Add `"only_valid":true` or `"only_errors":true` to filter by result before selecting
@@ -654,11 +656,12 @@ the restored machine does not have, or still takes from the original host. For t
 the same restrictions as on the command line.
 
 In `restore`, choose `snapshot`, or `machine` with `at` or `latest: true`. Omit `disks` for the whole machine
-or supply one or more disk names. Both `"disks": []` and `"disks": null` are errors. Omit `format` for the same
-defaults as on the command line. An empty string is invalid. The two-disk example creates `disks/vda.qcow2`
-and `disks/vdb.qcow2` under the recovery root.
+or supply one or more non-empty disk names. `"disks": []`, `"disks": null` and empty names are errors. Omit `format`
+for the same defaults as on the command line. An empty string is invalid. The two-disk example creates
+`disks/vda.qcow2` and `disks/vdb.qcow2` under the recovery root.
 
 For `mount` and `browse` you can leave both time selectors out. `at` accepts the same values as on the command line.
+In `file_systems`, `null` and empty entries are errors; omit it to let `guestmount` inspect the guest.
 
 `mount` and `browse` also accept the ID of the snapshot in `machine` without selectors, and `raw: true` to see the
 images. The session of `mount` goes on when the request ends. Use `unmount` to release the repository. The query

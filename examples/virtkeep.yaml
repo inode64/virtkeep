@@ -48,6 +48,8 @@ libvirt:
   socket: /run/libvirt/virtqemud-sock
   tpm_directory: /var/lib/libvirt/swtpm
 
+# Every declared policy or limit in backup and machines needs a value; omit the key to keep the default or inherited
+# value instead of leaving only comments after it.
 backup:
   # QEMU keeps here the old content of the blocks that the machines overwrite during a backup.
   directory: /var/lib/virtkeep
@@ -153,7 +155,7 @@ notifiers:
   ops-email:
     type: email
     # smtp:// requires STARTTLS, except on localhost, and smtps:// starts with TLS. A special character of the user or
-    # the password is written as in a URL, such as %40 for @.
+    # the password is written as in a URL, such as %40 for @. If given, the port must be between 1 and 65535.
     dsn: smtp://user:password@smtp.example.org:587
     from: virtkeep <virtkeep@example.org>
     to: [ops@example.org]

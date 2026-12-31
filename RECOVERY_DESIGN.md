@@ -26,8 +26,9 @@ Solo las regiones declaradas de ceros en el manifiesto se leen como ceros.
 
 Con un solo `-disk`, el destino es un fichero nuevo. Al seleccionar discos se usa raw por defecto,
 independientemente de la extensión. Se puede indicar `-format raw` o `-format qcow2`.
-En MCP, `disks` debe contener al menos un nombre si se incluye. Una lista vacía o nula y un formato vacío
-se rechazan antes de leer el repositorio ([ADR 24](docs/adr/0024-opciones-de-restauracion-vacias.md)).
+En MCP, `disks` debe contener al menos un nombre no vacío si se incluye. Una lista vacía o nula, un nombre
+vacío en `-disk`, `-mount`, `disks` o `file_systems`, `file_systems: null` y un formato vacío se rechazan
+antes de leer el repositorio ([ADR 24](docs/adr/0024-opciones-de-restauracion-vacias.md)).
 
 1. Localizar el snapshot y leer su manifiesto. Rechazar versiones desconocidas, listas de discos vacías y nombres
    repetidos ([ADR 5](docs/adr/0005-validacion-de-discos.md)).

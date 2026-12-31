@@ -208,6 +208,8 @@ define. Las opciones `-region-size` y `-staging` prevalecen para todas las VM de
 
 Cambiar solo el staging permite seguir con incrementales. El fichero temporal desaparece al cerrar la copia.
 Para una copia local que sobreviva a un corte de red, usa un repositorio local y `virtkeep replicate`.
+Asigna un valor a cada política o límite declarado en `backup` y `machines`; una clave seguida solo de comentarios se
+rechaza, así que omítela para conservar el valor predeterminado o heredado.
 
 `virtkeep backup -dry-run` indica el tamaño de región y la política de staging de cada VM. Durante la copia,
 el registro indica si se usó el temporal (`staged`), los bytes que se escribieron en él (`temporary_bytes`) y
@@ -347,7 +349,7 @@ virtkeep restore -disk vda -format qcow2 1a2b3c4d /srv/vda.qcow2
 
 Por defecto, `restore` escribe imágenes qcow2 al recuperar una VM entera y raw al seleccionar discos con `-disk`.
 La extensión del fichero no influye. Para cambiar el formato, usa `-format raw` o `-format qcow2`.
-Dejar `-format` vacío es un error.
+Dejar `-format`, `-disk` o `-mount` vacíos es un error.
 
 Para un disco, indica un fichero nuevo. Para varios, repite `-disk` e indica un directorio nuevo.
 Comprueba antes los nombres con `inspect`. La copia de `web` del ejemplo anterior solo contiene `vda`.
@@ -571,7 +573,7 @@ claude mcp add virtkeep -- ssh root@hipervisor virtkeep mcp
 Usa `list_repositories` para conocer los nombres de los secundarios sin mostrar direcciones ni credenciales.
 En `list_snapshots`, `inspect_snapshot` y `get_status` puedes pasar `{"secondary":"usb"}` junto a los demás
 argumentos, como en `virtkeep snapshots -secondary usb`. Omite `secondary` para usar el principal.
-MCP rechaza `null` tanto en `secondary` como en `machines`. Omitir `machines` o enviar `[]` aplica
+MCP rechaza `null` en `secondary`, `machines` y `file_systems`. Omitir `machines` o enviar `[]` aplica
 la selección predeterminada de la herramienta.
 
 En `list_snapshots`, `{"machines":["web"],"from":"1w","to":"yesterday","latest":true}` elige el último
@@ -663,11 +665,12 @@ qué le falta a la VM restaurada o qué sigue cogiendo del anfitrión original. 
 aplica las mismas restricciones que en la CLI.
 
 En `restore` elige `snapshot` o bien `machine` con `at` o `latest: true`. Omite `disks` para recuperar la VM entera
-o indica uno o más nombres de disco. Tanto `"disks": []` como `"disks": null` son errores. Omite `format` para
-usar los mismos valores predeterminados que en la CLI. Una cadena vacía es un error. El ejemplo de dos discos
-crea `discos/vda.qcow2` y `discos/vdb.qcow2` bajo el directorio de recuperación.
+o indica uno o más nombres de disco no vacíos. `"disks": []`, `"disks": null` y los nombres vacíos son errores.
+Omite `format` para usar los mismos valores predeterminados que en la CLI. Una cadena vacía es un error. El ejemplo de
+dos discos crea `discos/vda.qcow2` y `discos/vdb.qcow2` bajo el directorio de recuperación.
 
 Para `mount` y `browse` puedes omitir ambos selectores de tiempo. `at` admite los mismos valores que en la CLI.
+En `file_systems`, `null` y los elementos vacíos son errores; omítelo para que `guestmount` inspeccione el invitado.
 
 `mount` y `browse` aceptan también el ID del snapshot en `machine` sin selectores y `raw: true` para ver
 las imágenes. La sesión de `mount` continúa al terminar la petición. Usa `unmount` para liberar el repositorio.

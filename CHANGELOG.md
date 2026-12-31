@@ -68,3 +68,10 @@ This will be the first published version. Until now virtkeep was built from its 
 - Conflicting snapshot tags no longer let their order decide whether a backup can be deleted or used
   as an incremental parent. Use `virtkeep snapshots -json -only-errors` to find points with conflicting
   file counts or ambiguous VM or run IDs.
+- Incremental parent selection now always verifies that the snapshot manifest matches the VM UUID,
+  run ID and checkpoint name, even without repository rotation.
+- Null policy or limit keys under `backup` and `machines` are now rejected when loading the YAML
+  configuration, instead of silently clearing defaults or overrides.
+- Empty values in `-disk`, `-mount`, MCP `disks` and `file_systems`, as well as `"file_systems": null`,
+  are now rejected before opening the repository.
+- Email notifier validation now rejects SMTP ports outside 1–65535.

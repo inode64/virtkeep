@@ -213,7 +213,9 @@ pasó, sin guardar nada más. Al empezar, con la VM bloqueada:
 
 El filtro de Restic por `vm` puede devolver un snapshot con dos UUID diferentes. Se comprueba que el UUID
 sea inequívoco y coincida con el dominio. Un conflicto en `vm`, `run` o `files` descarta ese candidato
-como padre. Si no queda otro válido, se hace un FULL ([ADR 27](docs/adr/0027-etiquetas-contradictorias.md)).
+como padre. También se exige, con y sin rotación, que el manifiesto del candidato coincida con el UUID
+del dominio, el `run` y el nombre del checkpoint. Si no queda otro válido, se hace un FULL
+([ADR 27](docs/adr/0027-etiquetas-contradictorias.md)).
 
 Si el snapshot está completo pero el tamaño de región, los discos o su identidad impiden continuar, se conserva
 el checkpoint hasta verificar el FULL. También se respeta la
