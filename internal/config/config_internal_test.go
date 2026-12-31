@@ -38,7 +38,7 @@ func TestExampleIsValid(t *testing.T) {
 		Directory: "/var/lib/virtkeep", RegionSize: 4 << 20, ScratchReserve: 1 << 30, Timeout: 24 * time.Hour,
 		MaxAge: 26 * time.Hour, Freeze: job.FreezeTry, PoweredOff: job.PoweredOffFail,
 		Staging: job.StagingAuto, StagingLimit: 16 << 30, Parallel: 1, ParallelFull: 1,
-		FreezeEvery: 0, CompareEvery: 720 * time.Hour,
+		FreezeEvery: 0, CompareEvery: 720 * time.Hour, Hooks: job.Hooks{},
 	}
 	if got.Backup != want {
 		t.Errorf("the backup section was read as %+v", got.Backup)
@@ -177,6 +177,52 @@ func TestRetentionValues(t *testing.T) {
 		if !errors.Is(err, want) {
 			t.Errorf("decoded %q with error %v, want %v", data, err, want)
 		}
+	}
+}
+
+func TestHooksConfiguration(t *testing.T) {
+	t.Parallel()
+
+	valid := defaults()
+
+	err := valid.decode([]byte(`
+backup:
+  hooks:
+    pre: {command: ["/usr/local/sbin/quiesce", "--start"], timeout: 1m}
+    post: {command: ["/usr/local/sbin/quiesce", "--stop"]}
+machines:
+  - name: db
+    hooks:
+      pre: {command: ["/usr/local/sbin/db-freeze"], timeout: 30s}
+`))
+	if err != nil {
+		t.Fatalf("valid hooks rejected: %v", err)
+	}
+
+	effective := valid.Machine("db").Hooks.Effective(valid.Backup.Hooks)
+	if effective.Pre == nil || effective.Pre.Command[0] != "/usr/local/sbin/db-freeze" ||
+		effective.Post == nil || effective.Post.Command[0] != "/usr/local/sbin/quiesce" {
+		t.Errorf("effective hooks = %+v", effective)
+	}
+
+	for name, data := range map[string]string{
+		"null backup hooks":   "backup: {hooks: null}",
+		"null pre hook":       "backup: {hooks: {pre: null}}",
+		"null hook command":   "backup: {hooks: {pre: {command: null}}}",
+		"null hook timeout":   "backup: {hooks: {pre: {command: [/bin/true], timeout: null}}}",
+		"relative executable": "machines: [{name: db, hooks: {pre: {command: [script.sh]}}}]",
+		"negative timeout":    "machines: [{name: db, hooks: {post: {command: [/bin/true], timeout: -1s}}}]",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got := defaults()
+
+			err := got.decode([]byte(data))
+			if !errors.Is(err, errInvalid) {
+				t.Errorf("error = %v, want errInvalid", err)
+			}
+		})
 	}
 }
 

@@ -97,6 +97,7 @@ func defaults() *config.Config {
 			Timeout: defaultTimeout, MaxAge: defaultMaxAge, Freeze: job.FreezeTry,
 			PoweredOff: job.PoweredOffFail, FreezeEvery: 0, CompareEvery: 0,
 			Staging: job.StagingAuto, StagingLimit: defaultStaging, Parallel: 1, ParallelFull: 1,
+			Hooks: job.Hooks{},
 		},
 	}
 }

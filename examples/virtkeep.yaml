@@ -85,6 +85,15 @@ backup:
   # "virtkeep status" checks the last complete backup. A newer partial one does not reset its age.
   # The default is 26h. "status -max-age" overrides this value for one invocation.
   max_age: 26h
+  # Optional local executables run directly (without a shell) before and after each backup attempt.
+  # Executable paths must be absolute; RESTIC_* variables are stripped and VIRTKEEP_* metadata is passed.
+  # hooks:
+  #   pre:
+  #     command: [/usr/local/sbin/quiesce-app, --start]
+  #     timeout: 2m
+  #   post:
+  #     command: [/usr/local/sbin/quiesce-app, --stop]
+  #     timeout: 2m
 
 # Suppress doctor and status warnings for intentionally unmanaged local domains.
 # exclude_machines: [sandbox]

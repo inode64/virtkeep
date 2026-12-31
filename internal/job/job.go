@@ -75,6 +75,8 @@ type Repository interface {
 type Backup struct {
 	Hypervisor Hypervisor
 	Repository Repository
+	// Hooks runs optional local executables before and after each backup attempt.
+	Hooks Hooks
 	// RepositoryID scopes checkpoints to one member of a rotation. Empty keeps the original series.
 	RepositoryID string
 	Logger       *slog.Logger
@@ -290,8 +292,8 @@ func (b *Backup) waitFull(ctx context.Context, domain hypervisor.Domain) error {
 }
 
 func needsFull(err error) bool {
-	// Somebody has to thaw the guest, and nobody would know it if the full backup ended well.
-	if errors.Is(err, errFrozen) {
+	// Somebody has to thaw the guest or inspect a failed post-hook, and nobody would know if a full backup ended well.
+	if errors.Is(err, errFrozen) || errors.Is(err, errPostHook) {
 		return false
 	}
 
@@ -405,6 +407,29 @@ func (b *Backup) attempt(
 	if err != nil {
 		return Result{}, "", err
 	}
+
+	err = b.runPreHook(ctx, domain, request.Run)
+	if err != nil {
+		return Result{}, "", err
+	}
+
+	result, unmerged, err := b.captureBackup(ctx, request, domain, space, prior, order)
+
+	// Run the post-backup hook even on cancellation or failure so applications are not left quiesced.
+	postErr := b.runPostHook(context.WithoutCancel(ctx), domain, request.Run, result, err)
+
+	return result, unmerged, errors.Join(err, postErr)
+}
+
+func (b *Backup) captureBackup(
+	ctx context.Context,
+	request Request,
+	domain hypervisor.Domain,
+	space *workspace,
+	prior history,
+	order hypervisor.BackupRequest,
+) (Result, string, error) {
+	base := prior.base
 
 	consistency, err := b.begin(ctx, domain, order, b.freezePolicy(request.Freeze, base, time.Now()))
 	if err != nil {

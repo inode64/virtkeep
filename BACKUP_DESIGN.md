@@ -276,6 +276,10 @@ La NVRAM y el TPM se leen justo después de iniciar el backup, así que no son e
 discos. Tampoco lo es la lectura de la propia NVRAM: si el firmware la está escribiendo, durante el arranque, la copia
 puede mezclar dos estados.
 
+Si una VM tiene [hooks locales](docs/adr/0029-hooks-locales.md) (`hooks.pre` y `hooks.post`), `pre` se ejecuta sin
+shell justo antes de congelar e iniciar `DomainBackupBegin`, y `post` se ejecuta siempre al concluir el intento con un
+contexto no cancelado, sin exponer las variables `RESTIC_*`.
+
 ## 9. Pruebas obligatorias
 
 Las marcadas con ✔ están en `internal/integration` y se ejecutan con `make test-integration` y `make test-system`.

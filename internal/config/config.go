@@ -96,6 +96,7 @@ type Libvirt struct {
 
 // Backup contains the limits of every backup.
 type Backup struct {
+	Hooks job.Hooks `yaml:"hooks"`
 	// Directory holds the scratch files, among others.
 	Directory string `yaml:"directory"`
 	// Freeze says if the file systems of the guest are frozen at the instant of the backup.
@@ -124,6 +125,7 @@ type Machine struct {
 	Retention   *retention.Policy `yaml:"retention"`
 	FreezeEvery *time.Duration    `yaml:"freeze_every"`
 	RegionSize  *Size             `yaml:"region_size"`
+	Hooks       job.Hooks         `yaml:"hooks"`
 
 	Name string `yaml:"name"`
 	// Healthchecks is the ping address of the check that receives the result of every backup.
@@ -200,6 +202,7 @@ func unconfigured(name string) Machine {
 	return Machine{
 		Name:         name,
 		Disks:        hypervisor.DiskSelection{},
+		Hooks:        job.Hooks{},
 		MaxAge:       0,
 		Healthchecks: "",
 		Freeze:       "",
@@ -390,6 +393,40 @@ func requireBackupValues(options map[string]any) error {
 		}
 	}
 
+	return requireHooksValues("backup", options)
+}
+
+func requireHooksValues(scope string, container map[string]any) error {
+	raw, found := container["hooks"]
+	if !found {
+		return nil
+	}
+
+	hooks, ok := raw.(map[string]any)
+	if !ok {
+		return fmt.Errorf("%w: %s.hooks needs a value", errInvalid, scope)
+	}
+
+	for _, phase := range [...]string{"pre", "post"} {
+		value, present := hooks[phase]
+		if !present {
+			continue
+		}
+
+		hook, ok := value.(map[string]any)
+		if !ok {
+			return fmt.Errorf("%w: %s.hooks.%s needs a value", errInvalid, scope, phase)
+		}
+
+		if command, hasCmd := hook["command"]; hasCmd && command == nil {
+			return fmt.Errorf("%w: %s.hooks.%s.command needs a value", errInvalid, scope, phase)
+		}
+
+		if timeout, hasTimeout := hook["timeout"]; hasTimeout && timeout == nil {
+			return fmt.Errorf("%w: %s.hooks.%s.timeout needs a value", errInvalid, scope, phase)
+		}
+	}
+
 	return nil
 }
 
@@ -421,7 +458,12 @@ func requireMachineValues(machine map[string]any) error {
 		}
 	}
 
-	err := checkDiskLists(machine)
+	err := requireHooksValues(fmt.Sprintf("machine %v", machine["name"]), machine)
+	if err != nil {
+		return err
+	}
+
+	err = checkDiskLists(machine)
 	if err != nil {
 		return err
 	}
@@ -660,6 +702,11 @@ func (b Backup) Validate() error {
 		return fmt.Errorf("%w: the maximum age must be positive", errInvalid)
 	}
 
+	err = b.Hooks.Validate()
+	if err != nil {
+		return fmt.Errorf("%w: %w", errInvalid, err)
+	}
+
 	return nil
 }
 
@@ -719,8 +766,13 @@ func (m Machine) validate() error {
 		return errNegativeAge
 	}
 
+	err := m.Hooks.Validate()
+	if err != nil {
+		return err
+	}
+
 	if m.Retention != nil {
-		err := m.Retention.Validate()
+		err = m.Retention.Validate()
 		if err != nil {
 			return fmt.Errorf("retention: %w", err)
 		}
@@ -730,7 +782,7 @@ func (m Machine) validate() error {
 		return nil
 	}
 
-	err := healthchecks.Validate(m.Healthchecks)
+	err = healthchecks.Validate(m.Healthchecks)
 	if err != nil {
 		return fmt.Errorf("healthchecks: %w", err)
 	}

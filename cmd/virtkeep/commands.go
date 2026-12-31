@@ -280,6 +280,7 @@ func (s *settings) newBackup(
 		Timeout:        s.Backup.Timeout,
 		CompareEvery:   s.Backup.CompareEvery,
 		FreezeEvery:    *cmp.Or(machine.FreezeEvery, &s.Backup.FreezeEvery),
+		Hooks:          machine.Hooks.Effective(s.Backup.Hooks),
 		Slots:          slots,
 	}
 }

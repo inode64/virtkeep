@@ -61,6 +61,10 @@ func (s *settings) previewMachine(ctx context.Context, machine config.Machine) (
 			forecast.Reason += ", machine off (would start paused)"
 		}
 
+		if hooks := backup.Hooks.Summary(); hooks != "" {
+			forecast.Reason += ", hooks=" + hooks
+		}
+
 		forecast.Reason += fmt.Sprintf(", region=%s staging=%s", config.Size(backup.RegionSize),
 			s.stagingDescription(machine, backup))
 	}

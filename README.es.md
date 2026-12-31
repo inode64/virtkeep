@@ -216,6 +216,12 @@ el registro indica si se usó el temporal (`staged`), los bytes que se escribier
 el tiempo desde el inicio de la lectura hasta el cierre de la captura (`since_read_start`). La congelación
 del invitado se mide por separado.
 
+Para ejecutar programas locales antes y después de cada intento de copia (por ejemplo, para coordinar el quiesce de una
+aplicación), configura `hooks.pre` y `hooks.post` en `backup` o por VM con `command: [/ruta/absoluta, ...]` y un
+`timeout` opcional (5m por defecto). Se invocan directamente sin shell, reciben metadatos `VIRTKEEP_*` sin las
+variables `RESTIC_*` y `post` se ejecuta siempre tras un `pre` correcto aunque la copia falle. `doctor` comprueba los
+ejecutables sin lanzarlos.
+
 Sin nombres, `virtkeep backup` sigue el orden de `machines`. Los nombres explícitos sustituyen esa lista
 para una ejecución. Por ejemplo, `virtkeep backup -dry-run database web database` muestra la previsión
 de `database` y después la de `web`, una vez por VM. Cada una conserva sus opciones. Una VM ajena a la

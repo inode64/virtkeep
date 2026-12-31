@@ -77,3 +77,5 @@ This will be the first published version. Until now virtkeep was built from its 
 - Email notifier validation now rejects SMTP ports outside 1–65535.
 - Added automatic local VM discovery via `discover` (`state`, `include`/`exclude` globs and libvirt tags from
   `<title>`, `<description>` or `<metadata>`), while preserving per-VM overrides in `machines`.
+- Added local pre/post-backup hooks (`hooks.pre` and `hooks.post` under `backup` or per machine), invoked directly
+  without a shell, with `RESTIC_*` variables stripped and `post` guaranteed to run after `pre` succeeds.

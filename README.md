@@ -216,6 +216,12 @@ so omit it to keep the default or inherited setting.
 if the temporary file was used (`staged`), the bytes written to it (`temporary_bytes`) and the time from the start of
 the reading to the end of the capture (`since_read_start`). The guest freeze is timed separately.
 
+To run local commands before and after each backup attempt (for example to quiesce an application), configure
+`hooks.pre` and `hooks.post` under `backup` or per machine with `command: [/absolute/path, ...]` and an optional
+`timeout` (default 5m). Commands run directly without a shell, receive `VIRTKEEP_*` metadata without `RESTIC_*`
+variables, and `post` always runs after `pre` succeeds even if the backup fails. `doctor` checks the executables
+without running them.
+
 With no names, `virtkeep backup` follows the order in `machines`. Explicit names replace that list for one run.
 For example, `virtkeep backup -dry-run database web database` previews `database` and then `web`, once each.
 Each keeps its configured options. A machine outside the list uses the general settings and all writable disks.

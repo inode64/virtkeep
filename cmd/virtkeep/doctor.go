@@ -187,6 +187,11 @@ func (s *settings) checkMachine(ctx context.Context, machine config.Machine) (st
 		report += "; it is off, and it will be started in pause during the backup"
 	}
 
+	err = machine.Hooks.Effective(s.Backup.Hooks).Check()
+	if err != nil {
+		return "", err
+	}
+
 	scratch, err := s.checkScratch(filepath.Join(s.Backup.Directory, domain.UUID.String(), workdir.Scratch))
 	if err != nil {
 		return "", err
