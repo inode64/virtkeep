@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"os"
@@ -16,9 +17,30 @@ import (
 
 var (
 	errDestination = errors.New("choose one name directly under the recovery root, without symbolic links")
+	errEmptyDisks  = errors.New("disks must contain at least one name or be omitted for a whole machine")
 	errReference   = errors.New("choose a snapshot ID or a machine with at or latest")
 	errRoot        = errors.New("the recovery root must be a directory owned by this user, writable only by its owner")
 )
+
+// Only omission selects the whole machine. After decoding into []string, null would look omitted.
+type diskList []string
+
+func (disks *diskList) UnmarshalJSON(data []byte) error {
+	var names []string
+
+	err := json.Unmarshal(data, &names)
+	if err != nil {
+		return fmt.Errorf("decode disks: %w", err)
+	}
+
+	if len(names) == 0 {
+		return errEmptyDisks
+	}
+
+	*disks = names
+
+	return nil
+}
 
 type restoreInput struct {
 	repositoryInput
@@ -27,9 +49,9 @@ type restoreInput struct {
 	Snapshot    flagText `json:"snapshot,omitempty" jsonschema:"snapshot ID instead of machine and at or latest"`
 	Machine     flagText `json:"machine,omitempty"  jsonschema:"machine name or UUID, requires at or latest"`
 	Destination string   `json:"destination"        jsonschema:"new file or directory under the recovery root"`
-	Format      string   `json:"format,omitempty"   jsonschema:"raw or qcow2"`
+	Format      flagText `json:"format,omitempty"   jsonschema:"raw or qcow2"`
 	Name        flagText `json:"name,omitempty"     jsonschema:"new name of the recovered machine"`
-	Disks       []string `json:"disks,omitempty"    jsonschema:"disk names; omit for the entire machine"`
+	Disks       diskList `json:"disks,omitempty"    jsonschema:"one or more disk names; omit for the entire machine"`
 	Define      bool     `json:"define,omitempty"   jsonschema:"register the VM in libvirt without starting it"`
 }
 
@@ -75,7 +97,7 @@ func (s *settings) addRecovery(server *mcp.Server, root string) {
 
 			options := input.appendOptions(input.options())
 			if input.Format != "" {
-				options = append(options, "-format="+input.Format)
+				options = append(options, "-format="+string(input.Format))
 			}
 
 			if input.Name != "" {

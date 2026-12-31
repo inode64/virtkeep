@@ -330,6 +330,7 @@ func TestAssistantExplicitOptions(t *testing.T) {
 		{map[string]string{snapshotField: "", machineField: webName, "at": "1d", destinationField: target}, restoreName},
 		{map[string]string{snapshotField: storedID, machineField: "", destinationField: target}, restoreName},
 		{map[string]string{"name": "", snapshotField: storedID, destinationField: target}, restoreName},
+		{map[string]string{"format": "", snapshotField: storedID, destinationField: target}, restoreName},
 		{map[string]string{"at": "", machineField: webName, "directory": "mnt"}, browseName},
 		{map[string]string{limitField: "", machineField: webName, "directory": "mnt"}, browseName},
 	} {

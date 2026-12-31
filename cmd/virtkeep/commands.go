@@ -298,7 +298,7 @@ func restoreCommand(ctx context.Context, arguments []string, stdout, stderr io.W
 	selection := values.addSelection()
 	values.addSecondary()
 	values.addLibvirt()
-	format := values.flags.String("format", "",
+	format := values.addText("format",
 		"`format` of the images, qcow2 or raw (default qcow2 for a machine and raw for its disks)")
 	name := values.addText("name", "give the machine this `name`, and a new UUID and MAC addresses")
 	define := values.flags.Bool("define", false, "define the restored machine in libvirt, without starting it")

@@ -115,6 +115,21 @@ func archive(t *testing.T, files map[string]string) string {
 	return path
 }
 
+func TestRestoreRejectsEmptyDisks(t *testing.T) {
+	t.Parallel()
+
+	session := connectAssistant(t, "libvirt: {socket: /nonexistent}", "echo '[]'", true)
+
+	for _, disks := range []any{[]string{}, nil} {
+		text, failed := ask(t, session, restoreName, map[string]any{
+			snapshotField: storedID, destinationField: "copy", "disks": disks,
+		})
+		if !failed || !strings.Contains(text, "disks") {
+			t.Errorf("disks %#v: %s", disks, text)
+		}
+	}
+}
+
 // TestRestoreWarnsTheAssistant restores a machine that needs files of the original host. An assistant sees no log.
 func TestRestoreWarnsTheAssistant(t *testing.T) {
 	t.Parallel()

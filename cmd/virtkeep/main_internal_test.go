@@ -234,6 +234,8 @@ func TestEmptyArguments(t *testing.T) {
 		{browseName, webName, ""},
 		{mountName, webName, ""},
 		{restoreCommandName, "-name", "", storedID, target},
+		{restoreCommandName, "-format", "", storedID, target},
+		{restoreCommandName, "-format=qcow2", "-format=", "-disk", "vda", storedID, target},
 		{config.Verify, "-read", ""},
 	} {
 		line := slices.Concat(arguments[:1], []string{configOption, file, resticOption, missingFile}, arguments[1:])
