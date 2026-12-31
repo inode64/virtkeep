@@ -213,7 +213,12 @@ el registro indica si se usó el temporal (`staged`), los bytes que se escribier
 el tiempo desde el inicio de la lectura hasta el cierre de la captura (`since_read_start`). La congelación
 del invitado se mide por separado.
 
-Las VM reciben su primer turno (`parallel`) en el orden de la configuración o de la línea de órdenes.
+Sin nombres, `virtkeep backup` sigue el orden de `machines`. Los nombres explícitos sustituyen esa lista
+para una ejecución. Por ejemplo, `virtkeep backup -dry-run database web database` muestra la previsión
+de `database` y después la de `web`, una vez por VM. Cada una conserva sus opciones. Una VM ajena a la
+lista usa las opciones generales e incluye todos los discos con permiso de escritura.
+
+Las VM reciben su primer turno (`parallel`) en ese orden.
 Ahí empieza a contar `elapsed`. Si hay que leer un disco entero, la VM puede tener que esperar otro turno
 (`parallel_full`). Con varias copias en paralelo, esas lecturas pueden empezar en otro orden.
 La espera cuenta para `elapsed` y queda fuera de `timeout`.
@@ -454,8 +459,12 @@ Usa `exclude_machines: [laboratorio]` para silenciar ese aviso. La selección de
 `inspect` acepta un ID o un prefijo único de al menos ocho caracteres y admite `-secondary`. Lee el manifiesto
 y contrasta el UUID de la VM y el ID de ejecución con las etiquetas del snapshot. Si difieren, detiene la
 inspección incluso con `-allow-incomplete`. Esa opción comprueba además el listado de archivos y los tamaños de las
-regiones. Para probar la lectura de los datos, usa `verify -snapshot ID -restore`. La consulta MCP
-`inspect_snapshot` devuelve el mismo detalle. Los tamaños JSON se expresan en bytes.
+regiones. La consulta MCP `inspect_snapshot` devuelve el mismo detalle. Los tamaños JSON se expresan en bytes.
+
+`verify` comprueba la estructura del repositorio elegido. Incluso con `-snapshot`, `-read 5%` toma la muestra
+del conjunto del repositorio. Para leer todos los datos de una copia completa, usa `verify -snapshot ID -restore`
+con su identificador o un prefijo único de al menos ocho caracteres. Al usar `-snapshot`, omite los nombres
+de VM y `-all`. La prueba usa por defecto `backup.directory` y borra los temporales sin arrancar la copia.
 
 `list`, `repositories`, `snapshots`, `inspect`, `status` y `mounts` admiten `-json`.
 
@@ -518,6 +527,10 @@ En `get_status`, usa `{"max_age":"26h"}` para fijar el límite general de antig�
 `doctor` comprueba el entorno sin enviar avisos. `get_version` y `get_completion` devuelven la versión y
 el guion de Bash.
 
+Omite los selectores opcionales para usar los valores predeterminados. Por ejemplo, omite `from` para
+quitar el límite inicial de fechas. Una cadena vacía es un error. En `preview_backup` y `backup`, indica
+enteros positivos en `parallel` y `parallel_full` u omítelos para mantener los límites de la configuración.
+
 #### Operaciones con escritura
 
 Para permitir acciones a un cliente de confianza, inicia el servidor con `virtkeep mcp -allow-write`.
@@ -528,7 +541,7 @@ el programa de Restic y la conexión a libvirt bajo control del administrador.
 | --- | --- |
 | `backup` | `backup` con las opciones de la vista previa |
 | `replicate` | `replicate` a los secundarios configurados |
-| `verify` | `verify` con `snapshot`, `all`, `read` y `restore` opcionales |
+| `verify` | `verify` con `machines`, `secondary`, `snapshot`, `all`, `read` y `restore` opcionales |
 | `consolidate` | `consolidate`, con `prune` activado por defecto |
 | `mount` | `mount` en segundo plano, responde cuando el montaje está listo |
 | `browse` | `browse` hasta cancelar la petición, desmontar o alcanzar el límite |
@@ -536,6 +549,10 @@ el programa de Restic y la conexión a libvirt bajo control del administrador.
 | `restore` | `restore` de la VM o los discos, con `format`, `name` y `define` opcionales |
 | `notify_status` | `status -notify` |
 | `test_notifications` | `doctor -notify` |
+
+Para probar una restauración, llama a `verify` con `{"snapshot":"1a2b3c4d","restore":true}` y un ID de
+`list_snapshots`. Omite `machines` y `all`. Para inspeccionar todas las copias completas de una VM,
+usa `{"machines":["web"],"all":true}`.
 
 Consulta antes `preview_consolidation` con la selección deseada. Para borrar, llama a `consolidate`
 con la misma selección y `"confirm": true`. La política se evalúa de nuevo en el momento de la operación.

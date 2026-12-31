@@ -214,7 +214,11 @@ For a local copy that survives a network outage, use a local repository and `vir
 if the temporary file was used (`staged`), the bytes written to it (`temporary_bytes`) and the time from the start of
 the reading to the end of the capture (`since_read_start`). The guest freeze is timed separately.
 
-Machines get their first slot (`parallel`) in configuration or command line order. That is when `elapsed` starts.
+With no names, `virtkeep backup` follows the order in `machines`. Explicit names replace that list for one run.
+For example, `virtkeep backup -dry-run database web database` previews `database` and then `web`, once each.
+Each keeps its configured options. A machine outside the list uses the general settings and all writable disks.
+
+Machines get their first slot (`parallel`) in that order. That is when `elapsed` starts.
 A machine that needs a whole disk read may have to wait for a `parallel_full` slot. With concurrent backups,
 those reads can start in a different order. The wait counts towards `elapsed` and is excluded from `timeout`.
 
@@ -448,8 +452,14 @@ Use `exclude_machines: [sandbox]` to silence that warning. The selection of back
 
 `inspect` accepts an ID or a unique prefix of at least eight characters, and `-secondary`. It reads the manifest
 and checks the machine UUID and run ID against the snapshot tags. A mismatch stops inspection even with
-`-allow-incomplete`. That option also checks the file list and region sizes. To test reading the data, use
-`verify -snapshot ID -restore`. The MCP query `inspect_snapshot` returns the same detail. JSON sizes are in bytes.
+`-allow-incomplete`. That option also checks the file list and region sizes. The MCP query `inspect_snapshot`
+returns the same detail. JSON sizes are in bytes.
+
+`verify` checks the structure of the chosen repository. Even with `-snapshot`, `-read 5%` draws its sample
+from the entire repository. To read all the data of one complete backup, use `verify -snapshot ID -restore`
+with its ID or a unique prefix of at least eight characters. Omit machine names and `-all` when using
+`-snapshot`. The trial restore uses `backup.directory` by default and deletes the temporary files without
+booting the copy.
 
 `list`, `repositories`, `snapshots`, `inspect`, `status` and `mounts` accept `-json`.
 
@@ -508,6 +518,10 @@ a list of `machines`. The first one accepts the backup policies, for example
 `{"machines":["web"],"staging":"never","region_size":"2MiB"}`. The second one accepts `secondary`. `doctor` checks the
 environment without sending notifications. `get_version` and `get_completion` return the version and the Bash script.
 
+Omit optional selectors to use the defaults. For example, leave out `from` to remove the lower time bound.
+An empty string is an error. For `preview_backup` and `backup`, set `parallel` and `parallel_full` to positive
+integers or omit them to keep the configured limits.
+
 #### Operations that write
 
 To allow actions to a trusted client, start the server with `virtkeep mcp -allow-write`. The client acts with the
@@ -518,7 +532,7 @@ connection to libvirt under the control of the administrator.
 | --- | --- |
 | `backup` | `backup` with the options of the preview |
 | `replicate` | `replicate` to the configured secondary repositories |
-| `verify` | `verify` with optional `snapshot`, `all`, `read` and `restore` |
+| `verify` | `verify` with optional `machines`, `secondary`, `snapshot`, `all`, `read` and `restore` |
 | `consolidate` | `consolidate`, with `prune` on by default |
 | `mount` | `mount` in the background, answers when the mount is ready |
 | `browse` | `browse` until the request is cancelled, it is unmounted or the limit is reached |
@@ -526,6 +540,10 @@ connection to libvirt under the control of the administrator.
 | `restore` | `restore` of the machine or the disks, with optional `format`, `name` and `define` |
 | `notify_status` | `status -notify` |
 | `test_notifications` | `doctor -notify` |
+
+To test a restore, call `verify` with `{"snapshot":"1a2b3c4d","restore":true}` using an ID from
+`list_snapshots`. Omit `machines` and `all`. To inspect every complete backup of one machine, use
+`{"machines":["web"],"all":true}` instead.
 
 Query `preview_consolidation` first with the selection that you want. To delete, call `consolidate` with the same
 selection and `"confirm": true`. The policy is evaluated again at the moment of the operation. For example,

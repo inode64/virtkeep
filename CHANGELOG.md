@@ -50,3 +50,6 @@ This will be the first published version. Until now virtkeep was built from its 
   bytes that changed, the ones that were read and the ones that were stored.
 - `verify` and `consolidate` now warn that they wait when another program is using the repository, such as a backup or a
   mount. They could seem to do nothing for up to half an hour.
+- MCP now rejects empty selectors, backup policies, time limits, restore names and verification samples.
+  Previously an empty `snapshot` could make `verify` check the default selection. Omit unused options.
+  Explicit `parallel` and `parallel_full` values must be positive.

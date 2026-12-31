@@ -127,6 +127,9 @@ Servidor MCP por la entrada y salida estándar, con el SDK oficial. Por defecto 
 Cada petición elige su repositorio sin cambiar el de las demás. Para consultar otro equipo se ejecuta por SSH.
 El servidor no abre puertos de red. Las acciones requieren `-allow-write` al arrancar el servidor.
 La CLI y MCP comparten validaciones, selección de VM y política de retención.
+Al decodificar las peticiones, MCP distingue una opción omitida de un selector vacío. Así, por ejemplo,
+`verify` rechaza `{"snapshot":""}` antes de abrir el repositorio. Los límites de paralelismo explícitos
+deben ser positivos en la vista previa y en la copia.
 La [política de recuperación de MCP](docs/adr/0014-operaciones-mcp.md) limita los destinos de las acciones.
 
 ### Recuperación (`internal/recovery`)
