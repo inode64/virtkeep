@@ -3,8 +3,10 @@
 ## 1. Principios
 
 - Un punto de recuperación es un snapshot. No hay cadenas que resolver.
-- Las selecciones de VM por fecha o última copia fijan un ID antes de leer el manifiesto.
-  Véase el [ADR 15](docs/adr/0015-seleccion-temporal.md).
+- Las selecciones de VM por fecha o última copia fijan un ID antes de leer el manifiesto
+  ([ADR 15](docs/adr/0015-seleccion-temporal.md)). Una fecha incluye hasta el último instante de ese día local.
+  Una hora que el reloj se saltó detiene la selección antes de consultar el catálogo
+  ([ADR 21](docs/adr/0021-limites-del-dia-local.md)).
 - El repositorio basta para restaurar o navegar: no se necesita el hipervisor original ni ningún estado local.
 - Nunca se modifica la VM original salvo petición explícita.
 

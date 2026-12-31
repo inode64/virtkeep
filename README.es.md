@@ -130,6 +130,10 @@ sudoedit /etc/virtkeep/virtkeep.yaml
 sudo virtkeep doctor
 ```
 
+En el código fuente y en el archivo de la versión, `virtkeep.yaml` y `virtkeep.cron` están en `examples/`.
+Tras `make install`, búscalos por defecto en `/usr/local/share/doc/virtkeep/`. El paquete Debian y
+`make install PREFIX=/usr` los instalan en `/usr/share/doc/virtkeep/`.
+
 En el YAML indica el mismo repositorio y fichero de contraseña, las VM y la retención. Quita los secundarios y
 avisos de ejemplo que no vayas a usar. `doctor` intenta abrir cada secundario y comprueba los permisos de escritura,
 el montaje local y la reserva de espacio del directorio de trabajo y del scratch de cada VM. Si faltan directorios,
@@ -358,8 +362,8 @@ sin arrancar ni copiar la sustituta. Consulta [VM apagadas](BACKUP_DESIGN.md#7-v
 Para `restore` puedes indicar el ID que muestra `snapshots` o usar `-latest` o `-at` junto al nombre o UUID
 de la VM. El destino debe ser nuevo. En `mount` y `browse` basta el nombre para elegir la última copia completa.
 
-En `snapshots`, `-from` y `-to` incluyen ambos límites. Una fecha sin hora empieza a medianoche para
-`-from` y termina al final del día para `-to`. Con `-latest` se muestra el último punto de cada VM
+En `snapshots`, `-from` y `-to` incluyen ambos límites. Para una fecha sin hora, incluido `yesterday`,
+`-from` toma el primer instante de ese día local y `-to` el último. Con `-latest` se muestra el último punto de cada VM
 dentro del intervalo, aunque esté incompleto. Así se puede detectar un fallo reciente aunque aún
 se pueda restaurar una copia anterior. Para ver solo las copias con resultado `ok` usa `-only-valid`.
 Para ver los fallos y los resultados desconocidos usa `-only-errors`. Son excluyentes y se aplican antes
@@ -376,9 +380,18 @@ Para comprobar el contenido de una copia, utiliza `verify -snapshot ID -restore`
 
 Para recuperar, usa `-latest` (equivale a `-at latest`) o `-at` con una fecha u hora límite incluida.
 Se elige la última copia completa hasta ese momento, incluso si es de un día anterior. Una fecha sin hora
-abarca el día entero. Se usa la hora local del servidor, salvo que indiques una zona en formato RFC 3339.
-`yesterday` equivale al final de ayer, `12h` resta doce horas y `2d` o `1w` retroceden dos días o una semana
-a la misma hora local. Si no hay una copia completa que cumpla el límite, la operación falla.
+abarca el día entero. Por ejemplo, `-at yesterday` incluye las copias hasta el final de ayer.
+Si no hay una copia completa que cumpla el límite, la operación falla.
+
+`-at`, `-from` y `-to` usan la hora local del servidor, salvo que indiques el desplazamiento UTC en formato RFC 3339.
+`12h` resta doce horas transcurridas. `2d` y `1w` retroceden dos días o una semana a la misma hora local.
+Si el reloj se saltó esa hora, virtkeep rechaza la selección. Cuando el reloj se atrasa, el desplazamiento permite
+distinguir las dos apariciones de una misma hora. Este ejemplo lista las copias entre la primera y la segunda vez
+que el reloj marcó las 02:30 en Madrid, con una hora de diferencia.
+
+```sh
+virtkeep snapshots -from 2026-10-25T02:30:00+02:00 -to 2026-10-25T02:30:00+01:00 web
+```
 
 Si se descartan puntos más recientes de la VM dentro del plazo, se muestran sus ID, fechas y resultados
 junto al punto elegido. Con un ID explícito nunca se cambia de copia. Antes de montar o restaurar se
@@ -460,6 +473,10 @@ varios UUID, elige uno por UUID. La navegación requiere las etiquetas `vm` y `r
 - Los canales de `notifiers` reciben los fallos de las copias y de esas tres tareas de mantenimiento por correo,
   Slack, Telegram o webhook. Ejecuta `virtkeep status -notify` para avisar si hay VM sin copias o con copias atrasadas,
   o si falla la consulta de antigüedad. Cada ejecución que encuentra un problema vuelve a avisar.
+
+Si otra copia mantiene el bloqueo de la VM, `backup` omite esa máquina, la incluye en el resumen y termina
+con código 1. Si está configurado, Healthchecks recibe el registro en `/log` sin cambiar el estado del check.
+El aviso `backup_failed` solo incluye los fallos. Una omisión por sí sola no genera ese aviso.
 
 `virtkeep doctor -notify` envía un mensaje de prueba a cada canal de `notifiers`. Los checks de Healthchecks
 quedan intactos. Protege las URL de los webhooks y de los checks como contraseñas. Si un servicio HTTP rechaza

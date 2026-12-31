@@ -131,6 +131,10 @@ sudoedit /etc/virtkeep/virtkeep.yaml
 sudo virtkeep doctor
 ```
 
+The source tree and the release archive keep `virtkeep.yaml` and `virtkeep.cron` in `examples/`.
+After `make install`, look in `/usr/local/share/doc/virtkeep/` by default. The Debian package and
+`make install PREFIX=/usr` put both files in `/usr/share/doc/virtkeep/`.
+
 In the YAML, set the same repository and password file, the machines and the retention. Remove the secondary
 repositories and the notifiers of the example that you are not going to use. `doctor` tries to open each secondary
 repository and checks the write permissions, the local mount and the space reserve of the working directory and of the
@@ -355,8 +359,9 @@ without starting or copying the replacement. See [powered-off machines](BACKUP_D
 For `restore` you can give the ID that `snapshots` shows, or use `-latest` or `-at` with the name or UUID of the
 machine. The destination must be new. For `mount` and `browse` the name is enough to choose the last complete backup.
 
-In `snapshots`, `-from` and `-to` include both limits. A date without a time starts at midnight for `-from` and ends at
-the end of the day for `-to`. `-latest` shows the last point of each machine in the interval, even if it is incomplete.
+In `snapshots`, `-from` and `-to` include both limits. For a date without a time, including `yesterday`,
+`-from` uses the first instant of that local day and `-to` uses the last.
+`-latest` shows the last point of each machine in the interval, even if it is incomplete.
 That way a recent failure can be seen even if an earlier backup can still be restored. To see only the backups with the
 result `ok`, use `-only-valid`. To see the failures and the unknown results, use `-only-errors`. They exclude each
 other and are applied before `-latest`. For example, `virtkeep snapshots -only-valid -latest web` shows the last
@@ -370,10 +375,19 @@ newest point recorded. `STATE`, the age and the ID still refer to the last compl
 snapshot is not in the catalog. To check the contents of a backup, use `verify -snapshot ID -restore`.
 
 To recover, use `-latest` (the same as `-at latest`) or `-at` with a date or time, which is included. The last complete
-backup up to that moment is chosen, even if it is from an earlier day. A date without a time covers the whole day. The
-local time of the server is used, unless you give a zone in RFC 3339 format. `yesterday` means the end of yesterday,
-`12h` goes back twelve hours, and `2d` or `1w` go back two days or one week to the same local time. If no complete
-backup meets the limit, the operation fails.
+backup up to that moment is chosen, even if it is from an earlier day. A date without a time includes the whole day.
+For example, `-at yesterday` includes backups through the end of yesterday. If no complete backup meets the limit,
+the operation fails.
+
+`-at`, `-from` and `-to` use the server's local time unless you give an RFC 3339 timestamp with a UTC offset.
+`12h` subtracts twelve elapsed hours. `2d` and `1w` go back two days or one week at the same local time.
+If the clock skipped that time, virtkeep rejects the selection. When the clock goes back, use offsets to
+distinguish the two occurrences. This example lists backups from the first occurrence of 02:30 in Madrid
+through the second, one hour later.
+
+```sh
+virtkeep snapshots -from 2026-10-25T02:30:00+02:00 -to 2026-10-25T02:30:00+01:00 web
+```
 
 If newer points of the machine within the limit are discarded, their IDs, dates and results are shown next to the
 chosen point. With an explicit ID the backup is never changed for another. Before mounting or restoring, the manifest,
@@ -452,6 +466,10 @@ choose one by UUID. Browsing needs the `vm` and `run` tags of the snapshot.
 - The channels in `notifiers` receive failures of backups and of those three maintenance tasks by email, Slack,
   Telegram or webhook. Run `virtkeep status -notify` to report machines with late or missing backups, or a failure
   to check their age. Each run that finds a problem sends a new alert.
+
+If another backup holds the machine's lock, `backup` skips that machine, lists it in the summary and exits
+with status 1. If configured, Healthchecks receives the log at `/log` without changing the check's status.
+The `backup_failed` notification only lists failures. A skipped backup alone sends no such notification.
 
 `virtkeep doctor -notify` sends a test message to each channel in `notifiers`. It leaves the Healthchecks
 checks untouched. Treat webhook and check URLs as passwords. When an HTTP service rejects a message,

@@ -1,16 +1,23 @@
 # Prototipo
 
-Código desechable que respalda la evidencia de `RESTIC_DESIGN.md`, apartado 4. No forma parte de virtkeep: es un módulo
-Go independiente y no se distribuye.
+El prototipo `regionfs` reproduce las pruebas de regiones del
+[apartado 4 del diseño de Restic](../RESTIC_DESIGN.md#4-evidencia). Es un módulo Go independiente
+que se ejecuta sin root y queda fuera de la distribución. Se retirará cuando la suite de integración
+cubra la prueba de escala.
 
-`regionfs` demuestra que Restic reutiliza las regiones que devuelven `EIO`, y cómo se detecta un snapshot incompleto. Se
-ejecuta sin root. Trabaja en un directorio temporal que borra al terminar y devuelve un código distinto de cero si algo
-no cuadra.
+Necesitas Bash, la versión de Go de [go.mod](regionfs/go.mod), `restic`, `jq`, `fusermount3`
+y acceso a `/dev/fuse`. Ejecuta desde la raíz del repositorio y deja unos 2 GB libres en
+`$TMPDIR` (por defecto, `/tmp`) para la prueba de escala.
 
 ```sh
-./regionfs/run.sh          # unos segundos
-./regionfs/run.sh escala   # 262.144 ficheros; medio minuto y unos 2 GB en $TMPDIR
+./spikes/regionfs/run.sh
+./spikes/regionfs/run.sh escala
 ```
 
-Necesita Go, `restic`, `jq` y `fusermount3`. Se eliminará cuando `internal/integration` incluya la prueba de escala; los
-prototipos de NBD y de navegación ya se eliminaron por eso.
+La primera prueba lee 3 de 64 regiones en el incremental. Las demás devuelven `EIO` si se leen.
+Al repetir sin padre, se espera el código 3 de Restic y un snapshot incompleto. Tras borrar las otras
+copias, la prueba restaura el incremental, compara el disco byte a byte y ejecuta `restic check`.
+
+La prueba de escala lee 1.024 de 262.144 regiones. Usa ficheros de 2 KiB para reproducir con
+512 MiB de datos el número de regiones de un disco de 1 TiB dividido en bloques de 4 MiB.
+Ambas pruebas borran su directorio temporal al salir e imprimen `CORRECTO` si pasan.

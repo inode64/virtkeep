@@ -105,7 +105,7 @@ se repite con el script de [`spikes/`](spikes/README.md). El circuito completo, 
 | Olvidar los demás snapshots, `prune` y restaurar | Disco idéntico; `restic check` correcto |
 | Sin padre, marcadores legibles | Código 0 y **contenido corrupto** |
 | Sin padre, marcadores con `EIO` | Código 3 y snapshot incompleto |
-| 262.144 ficheros (1 TiB a 4 MiB), 1024 modificados y repartidos | 4,6 s; unos 11 MB de metadatos nuevos |
+| 262.144 ficheros de 2 KiB (tantos como en 1 TiB a 4 MiB), 1024 modificados | 4,6 s y unos 11 MB de metadatos nuevos |
 | `restic ls --json` de esos 262.144 ficheros | 1,8 s |
 | FULL y 30 incrementales de dos discos con libvirt, escribiendo durante cada captura | Discos idénticos |
 | Incremental sin cambios | Cero regiones leídas |
