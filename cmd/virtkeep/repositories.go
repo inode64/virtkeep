@@ -20,9 +20,8 @@ func (s *settings) repositories() []repositoryInfo {
 	list[0].Role = "primary"
 
 	for _, name := range s.SecondaryNames() {
-		protect := s.Secondaries[name].ProtectPending
 		list = append(list, repositoryInfo{
-			Name: name, Role: "secondary", ProtectPending: new(protect == nil || *protect),
+			Name: name, Role: "secondary", ProtectPending: new(s.Secondaries[name].ProtectsPending()),
 		})
 	}
 

@@ -71,7 +71,7 @@ type Restic struct {
 	Rotation *Rotation `yaml:"rotation"`
 	// Environment holds other variables of restic, such as the credentials of a remote repository.
 	Environment map[string]string `yaml:"environment"`
-	// ProtectPending defaults to true. Only a secondary can opt out of holding backups on the primary.
+	// Only a secondary can opt out of holding backups on the primary.
 	ProtectPending *bool `yaml:"protect_pending"`
 	// UploadLimit and DownloadLimit are bytes per second for each process. Zero means that there is no limit, also for
 	// a secondary repository when the main one has it.
@@ -180,6 +180,11 @@ func (c *Config) Machine(name string) Machine {
 // Configured reports whether the file lists the machine.
 func (c *Config) Configured(name string) bool {
 	return slices.ContainsFunc(c.Machines, func(machine Machine) bool { return machine.Name == name })
+}
+
+// ProtectsPending reports whether the primary must keep backups until this secondary receives them.
+func (r Restic) ProtectsPending() bool {
+	return r.ProtectPending == nil || *r.ProtectPending
 }
 
 // SecondaryNames returns the secondary repositories in the order used for checks and replication.

@@ -136,6 +136,10 @@ func TestConsolidate(t *testing.T) {
 			configuration: keepOne + "\nsecondaries: {daily: {repository: /copy}}", arguments: nil, code: 0,
 			calls: "unlock\n" + list + list + "forget s3 s1 s4\n" + prune, output: "pending=0",
 		},
+		"unprotected secondary is not queried": {
+			configuration: keepOne + "\nsecondaries: {usb: {repository: /copy, protect_pending: false}}",
+			arguments:     nil, code: 0, calls: "unlock\n" + list + "forget s3 s1 s4\n" + prune, output: "pending=0",
+		},
 		"explicitly empty machine list": {
 			configuration: keepOne + "\nmachines: []", arguments: nil, code: 0,
 			calls: "unlock\n" + list + "forget s3 s1 s4\n" + prune, output: "s3",

@@ -158,8 +158,7 @@ func (p Point) Skipped(points []Point, reference string, before time.Time) []Poi
 			break
 		}
 
-		if point.identified() && point.UUID == p.UUID && !point.Complete &&
-			(before.IsZero() || !point.Time.After(before)) {
+		if !point.Complete && point.inHistory(p.UUID, before) {
 			skipped = append(skipped, point)
 		}
 	}
@@ -168,6 +167,11 @@ func (p Point) Skipped(points []Point, reference string, before time.Time) []Poi
 }
 
 func (p Point) identified() bool { return p.UUID != "" && p.Run != "" }
+
+// A recovery and its report of skipped snapshots share the same inclusive cutoff.
+func (p Point) inHistory(uuid string, before time.Time) bool {
+	return p.identified() && p.UUID == uuid && (before.IsZero() || !p.Time.After(before))
+}
 
 // Select includes the whole history of every UUID that used one of the names. Without filters it lists all points.
 func Select(points []Point, machines ...string) []Point {
@@ -262,8 +266,7 @@ func findReference(points []Point, reference string, before time.Time, allowSnap
 	}
 
 	for _, point := range slices.Backward(points) {
-		if point.identified() && point.UUID == identifier && point.Complete &&
-			(before.IsZero() || !point.Time.After(before)) {
+		if point.Complete && point.inHistory(identifier, before) {
 			return point, nil
 		}
 	}

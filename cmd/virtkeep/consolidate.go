@@ -188,10 +188,11 @@ func (s *settings) pending(
 	}
 
 	for _, name := range s.SecondaryNames() {
-		values, _ := s.Secondary(name)
-		if values.ProtectPending != nil && !*values.ProtectPending {
+		if !s.Secondaries[name].ProtectsPending() {
 			continue
 		}
+
+		values, _ := s.Secondary(name)
 
 		copied, err := catalog.Points(ctx, open(values))
 		if err != nil {
