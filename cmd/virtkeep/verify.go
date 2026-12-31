@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -78,6 +80,11 @@ func verifyCommand(ctx context.Context, arguments []string, stdout, stderr io.Wr
 		return err
 	}
 
+	if selection.allSecondaries {
+		// Secondary repositories cannot use rotation, and -all-secondaries never accesses the primary.
+		values.Restic.Rotation = nil
+	}
+
 	return values.maintain(
 		ctx,
 		config.Verify,
@@ -141,8 +148,8 @@ func (s *settings) verifySecondaries(
 			return
 		}
 
-		// Isolate concurrent trial restores per secondary so their lock directories do not collide.
-		trialDirectory := filepath.Join(s.Backup.Directory, name)
+		// Isolate concurrent trial restores per secondary under a path derived safely from the name.
+		trialDirectory := secondaryTrialDirectory(s.Backup.Directory, name)
 
 		rows, verifyErr := target.verifyRepository(
 			ctx,
@@ -186,13 +193,13 @@ func (s *settings) verifyRepository(
 		failure = fmt.Errorf("check the repository: %w", failure)
 	}
 
-	groups, err := s.verificationGroups(ctx, repository, selection.snapshot)
+	groups, machines, err := s.verificationGroups(ctx, repository, selection.snapshot)
 	if err != nil {
 		return nil, errors.Join(failure, err)
 	}
 
-	if selection.snapshot == "" && s.flags.NArg() == 0 && len(s.Machines) != 0 {
-		if absent := absentMachines(s.Machines, groups); len(absent) != 0 {
+	if selection.snapshot == "" && s.flags.NArg() == 0 && len(machines) != 0 {
+		if absent := absentMachines(machines, groups); len(absent) != 0 {
 			failure = errors.Join(failure, fmt.Errorf("%w: %q", errNoBackups, absent))
 		}
 	}
@@ -218,24 +225,30 @@ func (s *settings) verifyRepository(
 	return rows, failure
 }
 
+func secondaryTrialDirectory(base, name string) string {
+	sum := sha256.Sum256([]byte(name))
+
+	return filepath.Join(base, "trial-secondaries", hex.EncodeToString(sum[:8]))
+}
+
 func (s *settings) verificationGroups(
 	ctx context.Context, repository catalog.Repository, snapshot string,
-) ([]machineBackups, error) {
+) ([]machineBackups, []config.Machine, error) {
 	if snapshot == "" {
 		return s.selected(ctx, repository)
 	}
 
 	points, err := catalog.Points(ctx, repository)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	point, err := catalog.FindSnapshot(points, snapshot)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
-	return []machineBackups{{name: point.Machine, local: "", points: []catalog.Point{point}}}, nil
+	return []machineBackups{{name: point.Machine, local: "", points: []catalog.Point{point}}}, nil, nil
 }
 
 // absentMachines returns the machines that have no backups in groups.

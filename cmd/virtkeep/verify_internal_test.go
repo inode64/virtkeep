@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -182,5 +183,60 @@ secondaries:
 	if code != exitFailure || !strings.Contains(stdout.String(), "alpha") ||
 		!strings.Contains(stdout.String(), storedID) || !strings.Contains(stderr.String(), "secondary broken") {
 		t.Errorf("code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+}
+
+func TestVerifyAllSecondariesIgnoresPrimaryRotation(t *testing.T) {
+	t.Parallel()
+
+	const repoID = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+	script := `case "$RESTIC_REPOSITORY" in
+/private/alpha) ` + storedBackupScript(2, `"files=2"`) + ` ;;
+*) exit 1 ;;
+esac`
+	file := configure(t, `libvirt: {socket: /nonexistent}
+restic:
+  repository: /mnt/offline-usb/virtkeep
+  rotation:
+    mount: /mnt/offline-usb
+    ids: [`+repoID+`]
+secondaries:
+  alpha: {repository: /private/alpha}
+`)
+	program := fakeProgram(t, script)
+
+	var stdout, stderr strings.Builder
+
+	code := run(
+		t.Context(),
+		[]string{config.Verify, configOption, file, resticOption, program, allSecondariesOption},
+		&stdout,
+		&stderr,
+	)
+	if code != 0 || !strings.Contains(stdout.String(), "alpha") || !strings.Contains(stdout.String(), storedID) {
+		t.Errorf("code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+}
+
+func TestSecondaryTrialDirectoryIsConfined(t *testing.T) {
+	t.Parallel()
+
+	base := filepath.Join(t.TempDir(), "work")
+	prefix := filepath.Join(base, "trial-secondaries") + string(filepath.Separator)
+
+	seen := make(map[string]bool)
+
+	for _, name := range []string{"../escape", "nested/name", "trial", "usb", "offsite"} {
+		dir := secondaryTrialDirectory(base, name)
+		if !strings.HasPrefix(dir, prefix) {
+			t.Errorf("secondaryTrialDirectory(%q) = %q, escaped %q", name, dir, prefix)
+		}
+
+		if seen[dir] {
+			t.Errorf("secondaryTrialDirectory(%q) collided on %q", name, dir)
+		}
+
+		seen[dir] = true
 	}
 }

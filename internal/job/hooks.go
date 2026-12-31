@@ -15,6 +15,8 @@ import (
 	"time"
 	"uuid"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/inode64/virtkeep/internal/hypervisor"
 )
 
@@ -108,8 +110,13 @@ func (h *Hook) check(name string) error {
 		return fmt.Errorf("%w: %s hook %s: %w", errHookCheck, name, h.Command[0], err)
 	}
 
-	if !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
-		return fmt.Errorf("%w: %s hook %s is not an executable file", errHookCheck, name, h.Command[0])
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("%w: %s hook %s is not a regular file", errHookCheck, name, h.Command[0])
+	}
+
+	err = unix.Faccessat(unix.AT_FDCWD, h.Command[0], unix.X_OK, unix.AT_EACCESS)
+	if err != nil {
+		return fmt.Errorf("%w: %s hook %s: %w", errHookCheck, name, h.Command[0], err)
 	}
 
 	return nil

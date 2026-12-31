@@ -68,7 +68,7 @@ func (s *settings) replicate(
 
 	source := openShared(s.Restic)
 
-	groups, err := s.selected(ctx, source)
+	groups, _, err := s.selected(ctx, source)
 	if err != nil {
 		return err
 	}

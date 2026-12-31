@@ -323,7 +323,12 @@ func (s *settings) resolveStatusMachines(
 	ctx context.Context, warnings io.Writer,
 ) ([]config.Machine, map[string]string, error) {
 	if s.Discover != nil {
-		return s.resolveMachines(ctx)
+		machines, identifiers, err := s.resolveMachines(ctx)
+		if err == nil && len(machines) == 0 {
+			return nil, nil, errNoDiscovered
+		}
+
+		return machines, identifiers, err
 	}
 
 	identifiers, err := s.domainIDs(ctx, warnings)

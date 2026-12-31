@@ -418,12 +418,34 @@ func requireHooksValues(scope string, container map[string]any) error {
 			return fmt.Errorf("%w: %s.hooks.%s needs a value", errInvalid, scope, phase)
 		}
 
-		if command, hasCmd := hook["command"]; hasCmd && command == nil {
-			return fmt.Errorf("%w: %s.hooks.%s.command needs a value", errInvalid, scope, phase)
+		if command, hasCmd := hook["command"]; hasCmd {
+			err := checkHookCommand(scope, phase, command)
+			if err != nil {
+				return err
+			}
 		}
 
 		if timeout, hasTimeout := hook["timeout"]; hasTimeout && timeout == nil {
 			return fmt.Errorf("%w: %s.hooks.%s.timeout needs a value", errInvalid, scope, phase)
+		}
+	}
+
+	return nil
+}
+
+func checkHookCommand(scope, phase string, value any) error {
+	if value == nil {
+		return fmt.Errorf("%w: %s.hooks.%s.command needs a value", errInvalid, scope, phase)
+	}
+
+	items, ok := value.([]any)
+	if !ok {
+		return fmt.Errorf("%w: %s.hooks.%s.command must be a list", errInvalid, scope, phase)
+	}
+
+	for _, item := range items {
+		if item == nil {
+			return fmt.Errorf("%w: %s.hooks.%s.command contains a null entry", errInvalid, scope, phase)
 		}
 	}
 

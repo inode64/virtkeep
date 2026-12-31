@@ -206,12 +206,13 @@ machines:
 	}
 
 	for name, data := range map[string]string{
-		"null backup hooks":   "backup: {hooks: null}",
-		"null pre hook":       "backup: {hooks: {pre: null}}",
-		"null hook command":   "backup: {hooks: {pre: {command: null}}}",
-		"null hook timeout":   "backup: {hooks: {pre: {command: [/bin/true], timeout: null}}}",
-		"relative executable": "machines: [{name: db, hooks: {pre: {command: [script.sh]}}}]",
-		"negative timeout":    "machines: [{name: db, hooks: {post: {command: [/bin/true], timeout: -1s}}}]",
+		"null backup hooks":      "backup: {hooks: null}",
+		"null pre hook":          "backup: {hooks: {pre: null}}",
+		"null hook command":      "backup: {hooks: {pre: {command: null}}}",
+		"null hook command item": "backup: {hooks: {pre: {command: [/bin/true, null]}}}",
+		"null hook timeout":      "backup: {hooks: {pre: {command: [/bin/true], timeout: null}}}",
+		"relative executable":    "machines: [{name: db, hooks: {pre: {command: [script.sh]}}}]",
+		"negative timeout":       "machines: [{name: db, hooks: {post: {command: [/bin/true], timeout: -1s}}}]",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

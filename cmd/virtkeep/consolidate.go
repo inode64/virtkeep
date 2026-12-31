@@ -145,7 +145,7 @@ func warnInUse(ctx context.Context, repository *restic.Repository, logger *slog.
 func (s *settings) excess(
 	ctx context.Context, open func(config.Restic) *restic.Repository, logger *slog.Logger,
 ) ([]catalog.Point, error) {
-	groups, err := s.selected(ctx, open(s.Restic))
+	groups, _, err := s.selected(ctx, open(s.Restic))
 	if err != nil {
 		return nil, err
 	}
@@ -235,17 +235,19 @@ func (s *settings) pending(
 	return pending, nil
 }
 
-// selected returns the backups of each machine in the arguments, of each configured machine of this host or, without
-// any of them, of all the machines.
-func (s *settings) selected(ctx context.Context, repository catalog.Repository) ([]machineBackups, error) {
+// selected returns the backups of each machine in the arguments, of each configured/discovered machine of this host
+// or, without any of them, of all the machines. It also returns the resolved local machine list.
+func (s *settings) selected(
+	ctx context.Context, repository catalog.Repository,
+) ([]machineBackups, []config.Machine, error) {
 	points, err := catalog.Points(ctx, repository)
 	if err != nil {
-		return nil, fmt.Errorf("find the backups: %w", err)
+		return nil, nil, fmt.Errorf("find the backups: %w", err)
 	}
 
 	host, err := hostName()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	machines := s.Machines
@@ -254,30 +256,34 @@ func (s *settings) selected(ctx context.Context, repository catalog.Repository) 
 
 	if s.Discover != nil && s.flags.NArg() == 0 {
 		machines, identifiers, err = s.resolveMachines(ctx)
+		if err == nil && len(machines) == 0 {
+			// Never silently widen maintenance to every machine in the repository when discovery matched nothing.
+			return nil, nil, errNoDiscovered
+		}
 	} else {
 		identifiers, err = s.domainIDs(ctx, nil)
 	}
 
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	expected, err := s.expected(machines, points, host, identifiers)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	groups, err := selectMachines(catalog.Machines(points), expected, host, s.flags.Args())
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	if len(groups) == 0 && s.flags.NArg() == 0 && len(machines) != 0 {
 		// If it did nothing without a complaint, a computer with another name would seem to work.
-		return nil, fmt.Errorf("%w made by this host: %q", errNoBackups, absentMachines(machines, nil))
+		return nil, nil, fmt.Errorf("%w made by this host: %q", errNoBackups, absentMachines(machines, nil))
 	}
 
-	return groups, nil
+	return groups, machines, nil
 }
 
 // selectMachines uses local names for configured domains. Explicit arguments can also select other hosts.

@@ -45,11 +45,16 @@ type fakeHypervisor struct {
 	Hypervisor
 
 	mergeErr    error
+	diskSizeErr error
 	checkpoints []string
 	capacity    uint64
 }
 
 func (h *fakeHypervisor) DiskSize(context.Context, hypervisor.Domain, string) (uint64, error) {
+	if h.diskSizeErr != nil {
+		return 0, h.diskSizeErr
+	}
+
 	return h.capacity, nil
 }
 
@@ -190,7 +195,9 @@ func testRepository(t *testing.T, snapshots ...restic.Snapshot) fakeRepository {
 }
 
 func testBackup(checkpoints []string, repository Repository) (*Backup, *fakeHypervisor) {
-	machine := &fakeHypervisor{Hypervisor: nil, checkpoints: checkpoints, capacity: testSize, mergeErr: nil}
+	machine := &fakeHypervisor{
+		Hypervisor: nil, checkpoints: checkpoints, capacity: testSize, mergeErr: nil, diskSizeErr: nil,
+	}
 
 	return &Backup{
 		Retire: nil, RepositoryID: "",
@@ -659,6 +666,30 @@ func TestPreviewCompareEstimate(t *testing.T) {
 	}
 	if err != nil || got != want {
 		t.Errorf("compare preview = %+v, %v, want %+v", got, err, want)
+	}
+}
+
+func TestPreviewDiskSizeFailureHandling(t *testing.T) {
+	t.Parallel()
+
+	repository := testRepository(t, testSnapshot(olderRun, 3))
+	backup, machine := testBackup([]string{older}, repository)
+	machine.diskSizeErr = errFake
+
+	domain := testDomain(testDisk)
+
+	// Size comparison against the parent is required for an incremental forecast.
+	_, err := backup.Preview(t.Context(), domain, false)
+	if !errors.Is(err, errFake) {
+		t.Fatalf("incremental preview error = %v, want errFake", err)
+	}
+
+	// Without a checkpointed disk, size estimation is best-effort and must not abort a FULL forecast.
+	domain.Whole = domain.Disks
+
+	got, err := backup.Preview(t.Context(), domain, false)
+	if err != nil || !got.Full || got.DiskBytes != 0 || got.WholeBytes != 0 {
+		t.Errorf("full preview with unavailable size = %+v, %v", got, err)
 	}
 }
 

@@ -23,37 +23,37 @@ func (b *Backup) Preview(ctx context.Context, domain hypervisor.Domain, compare 
 		return Forecast{}, parentErr
 	}
 
-	sizes, diskBytes, sizeErr := b.previewDiskSizes(ctx, domain)
-	if sizeErr != nil {
-		return Forecast{}, sizeErr
-	}
-
 	base := prior.base
 
 	switch {
 	case !domain.Checkpointed():
-		return Forecast{Full: true, Reason: "no disk records changes", DiskBytes: diskBytes, WholeBytes: diskBytes}, nil
+		return b.fullForecast(ctx, domain, "no disk records changes", nil), nil
 	case base == nil:
-		return Forecast{Full: true, Reason: parentErr.Error(), DiskBytes: diskBytes, WholeBytes: diskBytes}, nil
+		return b.fullForecast(ctx, domain, parentErr.Error(), nil), nil
 	case base.fullReason != "":
-		return Forecast{Full: true, Reason: base.fullReason, DiskBytes: diskBytes, WholeBytes: diskBytes}, nil
+		return b.fullForecast(ctx, domain, base.fullReason, nil), nil
 	}
+
+	known := make(map[string]uint64, len(domain.Disks))
 
 	for _, disk := range base.manifest.Disks {
 		if !domain.Records(disk.Name) {
 			continue
 		}
 
-		if sizes[disk.Name] != disk.Size {
-			return Forecast{
-				Full:       true,
-				Reason:     "size changed for " + disk.Name,
-				DiskBytes:  diskBytes,
-				WholeBytes: diskBytes,
-			}, nil
+		size, err := b.Hypervisor.DiskSize(ctx, domain, disk.Name)
+		if err != nil {
+			return Forecast{}, err
+		}
+
+		known[disk.Name] = size
+
+		if size != disk.Size {
+			return b.fullForecast(ctx, domain, "size changed for "+disk.Name, known), nil
 		}
 	}
 
+	sizes, diskBytes := b.estimateDiskSizes(ctx, domain, known)
 	reason := "parent " + base.snapshotID
 
 	var whole uint64
@@ -70,25 +70,46 @@ func (b *Backup) Preview(ctx context.Context, domain hypervisor.Domain, compare 
 	return Forecast{Full: false, Reason: reason, DiskBytes: diskBytes, WholeBytes: whole}, nil
 }
 
-func (b *Backup) previewDiskSizes(ctx context.Context, domain hypervisor.Domain) (map[string]uint64, uint64, error) {
+func (b *Backup) fullForecast(
+	ctx context.Context, domain hypervisor.Domain, reason string, known map[string]uint64,
+) Forecast {
+	_, diskBytes := b.estimateDiskSizes(ctx, domain, known)
+
+	return Forecast{Full: true, Reason: reason, DiskBytes: diskBytes, WholeBytes: diskBytes}
+}
+
+// estimateDiskSizes queries any remaining disk sizes on a best-effort basis so preview can still report
+// a forecast even if libvirt cannot report capacity for an inactive or non-checkpointed disk.
+func (b *Backup) estimateDiskSizes(
+	ctx context.Context, domain hypervisor.Domain, known map[string]uint64,
+) (map[string]uint64, uint64) {
 	sizes := make(map[string]uint64, len(domain.Disks))
 
 	var total uint64
 
 	for _, disk := range domain.Disks {
-		size, err := b.Hypervisor.DiskSize(ctx, domain, disk)
-		if err != nil {
-			return nil, 0, err
+		size, ok := known[disk]
+		if !ok {
+			var err error
+
+			size, err = b.Hypervisor.DiskSize(ctx, domain, disk)
+			if err != nil {
+				return nil, 0
+			}
 		}
 
 		sizes[disk] = size
 		total += size
 	}
 
-	return sizes, total, nil
+	return sizes, total
 }
 
 func sumDiskSizes(sizes map[string]uint64, disks []string) uint64 {
+	if len(sizes) == 0 {
+		return 0
+	}
+
 	var total uint64
 
 	for _, disk := range disks {
