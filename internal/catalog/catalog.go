@@ -444,12 +444,23 @@ func Resolve(points []Point, name, host string) (string, error) {
 
 // Everything expects a backup of each machine that has ever had one.
 func Everything(points []Point, maxAge time.Duration) []Expected {
-	groups := Machines(points)
-	machines := make([]Expected, 0, len(groups))
+	machines := make([]Expected, 0)
+	positions := make(map[string]int)
 
-	for _, group := range groups {
-		last := group[len(group)-1]
-		machines = append(machines, Expected{Name: last.Machine, UUID: last.UUID, Host: "", MaxAge: maxAge})
+	// Preserve the first appearance of each UUID but use its most recent name.
+	for _, point := range points {
+		if !point.identified() {
+			continue
+		}
+
+		if index, found := positions[point.UUID]; found {
+			machines[index].Name = point.Machine
+
+			continue
+		}
+
+		positions[point.UUID] = len(machines)
+		machines = append(machines, Expected{Name: point.Machine, UUID: point.UUID, Host: "", MaxAge: maxAge})
 	}
 
 	return machines
@@ -457,10 +468,32 @@ func Everything(points []Point, maxAge time.Duration) []Expected {
 
 // Check compares the backups with what is expected at the given time.
 func Check(points []Point, expected []Expected, now time.Time) []Status {
-	statuses := make([]Status, 0, len(expected))
+	statuses := make([]Status, len(expected))
+	// The same UUID can be monitored on a specific host and across all hosts.
+	positions := make(map[string][]int, len(expected))
 
-	for _, machine := range expected {
-		statuses = append(statuses, summarize(points, machine, now))
+	for index, machine := range expected {
+		positions[machine.UUID] = append(positions[machine.UUID], index)
+		statuses[index] = Status{
+			Machine: machine.Name, State: StateNever, Last: time.Time{}, UUID: "", Host: machine.Host, Snapshot: "",
+			AgeSeconds: 0, Complete: 0, Incomplete: 0, LatestTime: time.Time{}, LatestResult: "",
+		}
+	}
+
+	for _, point := range points {
+		if !point.identified() {
+			continue
+		}
+
+		for _, index := range positions[point.UUID] {
+			if host := expected[index].Host; host == "" || host == point.Host {
+				recordPoint(&statuses[index], point)
+			}
+		}
+	}
+
+	for index, machine := range expected {
+		checkAge(&statuses[index], now, machine.MaxAge)
 	}
 
 	slices.SortStableFunc(statuses, func(a, b Status) int { return cmp.Compare(a.Machine, b.Machine) })
@@ -468,42 +501,30 @@ func Check(points []Point, expected []Expected, now time.Time) []Status {
 	return statuses
 }
 
-func summarize(points []Point, machine Expected, now time.Time) Status {
-	status := Status{
-		Machine: machine.Name, State: StateNever, Last: time.Time{}, UUID: "", Host: machine.Host, Snapshot: "",
-		AgeSeconds: 0, Complete: 0, Incomplete: 0, LatestTime: time.Time{}, LatestResult: "",
+func recordPoint(status *Status, point Point) {
+	status.UUID = point.UUID
+	status.LatestTime, status.LatestResult = point.Time, point.Result
+
+	if !point.Complete {
+		status.Incomplete++
+
+		return
 	}
 
-	for _, point := range points {
-		if !point.identified() || point.UUID != machine.UUID ||
-			(machine.Host != "" && point.Host != machine.Host) {
-			continue
-		}
+	status.Complete++
+	status.Last, status.Host, status.Snapshot = point.Time, point.Host, point.Snapshot
+}
 
-		status.UUID = point.UUID
-		status.LatestTime, status.LatestResult = point.Time, point.Result
-
-		if !point.Complete {
-			status.Incomplete++
-
-			continue
-		}
-
-		status.Complete++
-		status.Last, status.Host, status.Snapshot = point.Time, point.Host, point.Snapshot
-	}
-
+func checkAge(status *Status, now time.Time, maxAge time.Duration) {
 	if status.Complete == 0 {
-		return status
+		return
 	}
 
 	age := now.Sub(status.Last)
 	status.AgeSeconds = int64(age / time.Second)
 	status.State = StateRecent
 
-	if age > machine.MaxAge || IsFuture(status.Last, now) {
+	if age > maxAge || IsFuture(status.Last, now) {
 		status.State = StateLate
 	}
-
-	return status
 }

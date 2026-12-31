@@ -275,6 +275,46 @@ func TestEverything(t *testing.T) {
 	}
 }
 
+func TestStatusPerHost(t *testing.T) {
+	t.Parallel()
+
+	points := samplePoints(t)
+	moved := points[0]
+	moved.Host, moved.Time, moved.Snapshot = "h2", at(5), "s5"
+	unknown := moved
+	unknown.Run, unknown.Machine = "", "other"
+	points = append(points, moved, unknown)
+
+	all := catalog.Everything(points, time.Hour)
+	if len(all) != 2 || all[0].UUID != webID || all[0].Name != moved.Machine || all[1].UUID != databaseID {
+		t.Fatalf("unexpected machines or order: %+v", all)
+	}
+
+	got := catalog.Check(points, []catalog.Expected{
+		{Name: moved.Machine, UUID: webID, Host: host, MaxAge: time.Hour},
+		{Name: moved.Machine, UUID: webID, Host: moved.Host, MaxAge: time.Hour},
+		{Name: moved.Machine, UUID: webID, Host: "", MaxAge: time.Hour},
+		{Name: moved.Machine, UUID: webID, Host: "", MaxAge: time.Minute},
+	}, at(6))
+
+	local := catalog.Status{
+		Machine: moved.Machine, UUID: webID, Host: host, Snapshot: "s3", Last: at(3), State: catalog.StateLate,
+		AgeSeconds: 10800, Complete: 2, Incomplete: 1, LatestTime: at(4), LatestResult: catalog.ResultFailed,
+	}
+	remote := catalog.Status{
+		Machine: moved.Machine, UUID: webID, Host: moved.Host, Snapshot: "s5", Last: at(5), State: catalog.StateRecent,
+		AgeSeconds: 3600, Complete: 1, Incomplete: 0, LatestTime: at(5), LatestResult: catalog.ResultOK,
+	}
+	combined := remote
+	combined.Complete, combined.Incomplete = 3, 1
+	late := combined
+	late.State = catalog.StateLate
+
+	if !slices.Equal(got, []catalog.Status{local, remote, combined, late}) {
+		t.Errorf("unexpected statuses: %+v", got)
+	}
+}
+
 func TestPending(t *testing.T) {
 	t.Parallel()
 
