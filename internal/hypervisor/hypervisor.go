@@ -31,6 +31,9 @@ var (
 	// ErrDisconnected reports that the connection to libvirt was lost.
 	ErrDisconnected = errors.New("the connection to libvirt was lost")
 
+	// ErrReplaced reports that the machine found by name is not the one locked for the backup.
+	ErrReplaced = errors.New("the name belongs to another machine now")
+
 	// ErrExists reports that a new domain would replace another one.
 	ErrExists = errors.New("a domain with the same name or UUID already exists")
 
@@ -80,6 +83,15 @@ type Domain struct {
 
 	handle libvirt.Domain
 	UUID   uuid.UUID
+}
+
+// CheckUUID guards against a name being reused between the lock and a later lookup.
+func (d *Domain) CheckUUID(locked string) error {
+	if d.UUID.String() != locked {
+		return fmt.Errorf("%w: %s", ErrReplaced, d.Name)
+	}
+
+	return nil
 }
 
 // Records reports whether the modified blocks of a disk are recorded.

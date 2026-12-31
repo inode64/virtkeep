@@ -164,6 +164,7 @@ func TestForeignNetworkBackup(t *testing.T) {
 	}
 
 	machine.command("virsh", "domjobabort", machine.name)
+	machine.waitNoJob()
 	requireIncremental(machine, backup, 1)
 }
 

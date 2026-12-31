@@ -83,6 +83,8 @@ type fakeRepository struct {
 	files      []restic.File
 }
 
+func (r fakeRepository) Check(context.Context) error { return r.err }
+
 func (r fakeRepository) Snapshots(context.Context, ...string) ([]restic.Snapshot, error) {
 	return r.snapshots, r.err
 }

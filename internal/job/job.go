@@ -24,7 +24,6 @@ var (
 	errNoParent      = errors.New("no checkpoint has a usable snapshot")
 	errTimeout       = errors.New("the backup took longer than the configured limit")
 	errLayoutChanged = errors.New("the disks changed since the parent snapshot")
-	errReplaced      = errors.New("the name belongs to another machine now")
 )
 
 const (
@@ -63,6 +62,7 @@ type Hypervisor interface {
 
 // Repository stores the snapshots. The implementation is in the restic package.
 type Repository interface {
+	Check(ctx context.Context) error
 	Backup(ctx context.Context, request restic.BackupRequest) (restic.Summary, error)
 	Snapshots(ctx context.Context, tags ...string) ([]restic.Snapshot, error)
 	Files(ctx context.Context, snapshotID string) ([]restic.File, error)
@@ -154,13 +154,13 @@ func (b *Backup) Run(ctx context.Context, request Request) (Result, error) {
 	labeled := *b
 	labeled.Logger = logger.With("run", request.Run)
 
-	space, err := labeled.lock(ctx, request.Machine)
+	space, locked, err := labeled.lock(ctx, request.Machine)
 	if err != nil {
 		return Result{}, err
 	}
 	defer func() { space.close(ctx, labeled.Logger) }()
 
-	domain, err := labeled.inspect(ctx, request)
+	domain, err := labeled.inspect(ctx, request, locked)
 	if err != nil {
 		return Result{}, err
 	}
@@ -171,18 +171,20 @@ func (b *Backup) Run(ctx context.Context, request Request) (Result, error) {
 }
 
 // lock reserves the machine before inspect can start it: another run may keep it off while it waits for its turn.
-func (b *Backup) lock(ctx context.Context, machine string) (*workspace, error) {
+func (b *Backup) lock(ctx context.Context, machine string) (*workspace, string, error) {
 	err := b.Hypervisor.Reconnect(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("inspect the domain: %w", err)
+		return nil, "", fmt.Errorf("inspect the domain: %w", err)
 	}
 
 	identifier, err := b.Hypervisor.UUID(ctx, machine)
 	if err != nil {
-		return nil, fmt.Errorf("inspect the domain: %w", err)
+		return nil, "", fmt.Errorf("inspect the domain: %w", err)
 	}
 
-	return openWorkspace(b.Directory, identifier)
+	space, err := openWorkspace(b.Directory, identifier)
+
+	return space, identifier, err
 }
 
 // advance continues the series of backups of the machine, or starts another one.
@@ -360,13 +362,9 @@ func (b *Backup) endInterrupted(ctx context.Context, domain hypervisor.Domain, s
 func (b *Backup) refresh(
 	ctx context.Context, request Request, domain hypervisor.Domain, base *parent,
 ) (hypervisor.Domain, error) {
-	current, err := b.inspect(ctx, request)
+	current, err := b.inspect(ctx, request, domain.UUID.String())
 	if err != nil {
 		return current, err
-	}
-
-	if current.UUID != domain.UUID {
-		return current, errors.Join(fmt.Errorf("%w: %s", errReplaced, request.Machine), b.stopIdle(ctx, current))
 	}
 
 	if base != nil && (!slices.Equal(current.Disks, domain.Disks) || !slices.Equal(current.Whole, domain.Whole) ||

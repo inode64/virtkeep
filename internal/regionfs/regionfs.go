@@ -44,7 +44,6 @@ type File struct {
 // Tree is a mounted tree.
 type Tree struct {
 	err       error
-	server    *fuse.Server
 	read      map[string]struct{}
 	directory string
 	mutex     sync.Mutex
@@ -66,7 +65,7 @@ func Mount(ctx context.Context, directory string, files []File) (*Tree, error) {
 	options := readOnly()
 	options.OnAdd = func(ctx context.Context) { tree.build(ctx, root, files) }
 
-	tree.server, err = fs.Mount(directory, root, options)
+	_, err = fs.Mount(directory, root, options)
 	if err != nil {
 		return nil, fmt.Errorf("mount the region tree on %s: %w", directory, err)
 	}
@@ -104,18 +103,15 @@ func (t *Tree) Err() error {
 // Close removes the tree. Nobody needs it any more when restic has ended, so if another program is still looking at it,
 // such as an indexer, the tree disappears at once and the kernel frees it when that program finishes.
 func (t *Tree) Close(ctx context.Context) error {
-	return unmount(ctx, t.server, t.directory)
+	return unmount(ctx, t.directory)
 }
 
-func unmount(ctx context.Context, server *fuse.Server, directory string) error {
-	err := server.Unmount()
-	if err == nil {
-		return nil
-	}
-
-	detachErr := mount.Detach(context.WithoutCancel(ctx), directory)
-	if detachErr != nil {
-		return fmt.Errorf("unmount the region tree: %w", errors.Join(err, detachErr))
+// Server.Unmount waits for every reference to the file system, including copies
+// inherited by private mount namespaces. Only our own mount needs to disappear.
+func unmount(ctx context.Context, directory string) error {
+	err := mount.Detach(context.WithoutCancel(ctx), directory)
+	if err != nil {
+		return fmt.Errorf("unmount the region tree: %w", err)
 	}
 
 	return nil

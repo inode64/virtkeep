@@ -210,6 +210,6 @@ func ServeImages(ctx context.Context, target, source string, disks []manifest.Di
 	case <-unmounted:
 		return nil
 	case <-ctx.Done():
-		return unmount(ctx, server, target)
+		return unmount(ctx, target)
 	}
 }

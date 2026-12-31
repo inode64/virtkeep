@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"syscall"
 	"testing"
 	"time"
 
@@ -83,6 +84,37 @@ func TestTreeInUse(t *testing.T) {
 	}
 
 	check(t, visitor.Close())
+}
+
+// A private mount namespace can keep another reference to the tree long after Restic exits.
+func TestTreeMountedElsewhere(t *testing.T) {
+	t.Parallel()
+
+	if !isSystem() {
+		t.Skip("only root can bind the tree to another directory")
+	}
+
+	tree, other := t.TempDir(), t.TempDir()
+	mounted := mountRegion(t, tree)
+	check(t, syscall.Mount(tree, other, "", syscall.MS_BIND, ""))
+	t.Cleanup(func() { check(t, syscall.Unmount(other, 0)) })
+
+	closed := make(chan error, 1)
+	go func() { closed <- mounted.Close(t.Context()) }()
+
+	select {
+	case err := <-closed:
+		check(t, err)
+	case <-time.After(readyLimit):
+		t.Fatal("closing the tree waited for the other mount")
+	}
+
+	entries, err := os.ReadDir(tree)
+	check(t, err)
+
+	if len(entries) != 0 {
+		t.Error("the tree is still mounted")
+	}
 }
 
 func mountRegion(t *testing.T, directory string) *regionfs.Tree {

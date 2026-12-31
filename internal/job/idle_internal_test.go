@@ -71,7 +71,7 @@ func (h *poweredOffHypervisor) Domain(
 
 func (h *poweredOffHypervisor) StartIdle(
 	_ context.Context,
-	name string,
+	name, _ string,
 	_ hypervisor.DiskSelection,
 ) (hypervisor.Domain, error) {
 	h.mutex.Lock()
@@ -142,6 +142,8 @@ func namedDomain(name string) hypervisor.Domain {
 
 type emptyRepository struct{ Repository }
 
+func (emptyRepository) Check(context.Context) error { return nil }
+
 func (emptyRepository) Snapshots(context.Context, ...string) ([]restic.Snapshot, error) {
 	return []restic.Snapshot{}, nil
 }
@@ -156,7 +158,7 @@ func TestMachinesWaitTurnedOff(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		names := []string{"a", "b", "c", "d", "e"}
 		machines := poweredOff()
-		runAll(t, machines, directory, NewSlots(2, 1), names)
+		startAll(t, machines, directory, NewSlots(2, 1), names).Wait()
 
 		// One is being read, and another one can be finding out that it has to wait.
 		if machines.most > 2 || !slices.Equal(slices.Sorted(slices.Values(machines.begun)), names) {
@@ -178,10 +180,7 @@ func TestOmittedRunStartsNothing(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		machines := poweredOff()
 
-		var wait sync.WaitGroup
-
-		wait.Go(func() { runAll(t, machines, directory, NewSlots(2, 1), []string{"a", "b"}) })
-		synctest.Sleep(time.Minute)
+		wait := startAll(t, machines, directory, NewSlots(2, 1), []string{"a", "b"})
 
 		backup, _ := testBackup(nil, emptyRepository{Repository: nil})
 		backup.Hypervisor, backup.Directory = machines, directory
@@ -192,6 +191,10 @@ func TestOmittedRunStartsNothing(t *testing.T) {
 		})
 		if !errors.Is(err, ErrBusy) {
 			t.Errorf("error = %v, want ErrBusy", err)
+		}
+
+		if !machines.isOn("a") {
+			t.Error("the omitted run interrupted the first backup")
 		}
 
 		if machines.isOn("b") {
@@ -213,12 +216,74 @@ func TestTurnedOffWhileWaiting(t *testing.T) {
 		machines := poweredOff("b")
 		machines.stopsLater = "b"
 
-		runAll(t, machines, directory, NewSlots(2, 1), names)
+		startAll(t, machines, directory, NewSlots(2, 1), names).Wait()
 
 		if !slices.Equal(machines.begun, names) || len(machines.running) != 0 {
 			t.Errorf("the backups were %v, and these machines are still on: %v", machines.begun, machines.running)
 		}
 	})
+}
+
+func TestOfflineRepositoryKeepsMachineOff(t *testing.T) {
+	t.Parallel()
+
+	machines := poweredOff()
+	repository := testRepository(t)
+	repository.err = errFake
+	backup, _ := testBackup(nil, repository)
+	backup.Hypervisor, backup.Directory = machines, t.TempDir()
+
+	_, err := backup.Run(t.Context(), Request{
+		Machine: "a", PoweredOff: PoweredOffStart, Freeze: FreezeNever, Run: uuid.New(),
+		Started: nil, Entered: nil, Disks: hypervisor.DiskSelection{}, Compare: false,
+	})
+	if !errors.Is(err, errFake) || machines.most != 0 {
+		t.Errorf("error = %v, machines started = %d", err, machines.most)
+	}
+}
+
+// replacedHypervisor resolves the name to a different machine immediately after locking.
+type replacedHypervisor struct{ *poweredOffHypervisor }
+
+func (*replacedHypervisor) UUID(context.Context, string) (string, error) {
+	return namedDomain("a").UUID.String(), nil
+}
+
+func TestReplacedAfterLock(t *testing.T) {
+	t.Parallel()
+
+	directory := t.TempDir()
+
+	synctest.Test(t, func(t *testing.T) {
+		machines := poweredOff("b")
+		backup, _ := testBackup(nil, emptyRepository{Repository: nil})
+		backup.Hypervisor, backup.Directory, backup.Timeout = &replacedHypervisor{machines}, directory, 2*time.Hour
+
+		_, err := backup.Run(t.Context(), Request{
+			Machine: "b", PoweredOff: PoweredOffStart, Freeze: FreezeNever, Run: uuid.New(),
+			Started: nil, Entered: nil, Disks: hypervisor.DiskSelection{}, Compare: false,
+		})
+		if !errors.Is(err, hypervisor.ErrReplaced) || len(machines.begun) != 0 || !machines.isOn("b") {
+			t.Errorf("error = %v, backups = %v, replacement running = %t", err, machines.begun, machines.isOn("b"))
+		}
+	})
+}
+
+func TestReplacedWhileWaiting(t *testing.T) {
+	t.Parallel()
+
+	machines := poweredOff("b")
+	backup, _ := testBackup(nil, nil)
+	backup.Hypervisor = machines
+
+	var request Request
+
+	request.Machine = "b"
+
+	_, err := backup.refresh(t.Context(), request, namedDomain("a"), nil)
+	if !errors.Is(err, hypervisor.ErrReplaced) || !machines.isOn("b") {
+		t.Errorf("error = %v, replacement running = %t", err, machines.isOn("b"))
+	}
 }
 
 // restartedHypervisor has lost its connection.
@@ -254,35 +319,34 @@ func TestReconnectsAfterWaiting(t *testing.T) {
 
 	request.Machine = "a"
 
-	_, err := backup.inspect(t.Context(), request)
+	_, err := backup.inspect(t.Context(), request, namedDomain("a").UUID.String())
 	if err != nil {
 		t.Error(err)
 	}
 }
 
-// runAll starts a backup of each machine when the one before has its turn, and waits for all of them.
-func runAll(t *testing.T, machines Hypervisor, directory string, slots *Slots, names []string) {
+// startAll lets each machine reach the full backup queue before the next one starts.
+// Entered alone only guarantees a general slot, so a later machine could get the full slot first.
+func startAll(t *testing.T, machines Hypervisor, directory string, slots *Slots, names []string) *sync.WaitGroup {
 	t.Helper()
 
 	backup, _ := testBackup(nil, emptyRepository{Repository: nil})
 	backup.Hypervisor, backup.Directory, backup.Slots, backup.Timeout = machines, directory, slots, 2*time.Hour
 
-	var wait sync.WaitGroup
+	wait := new(sync.WaitGroup)
 
 	for _, name := range names {
-		entered := make(chan struct{})
-
 		wait.Go(func() {
 			_, err := backup.Run(t.Context(), Request{
 				Machine: name, PoweredOff: PoweredOffStart, Freeze: FreezeNever, Run: uuid.New(),
-				Started: nil, Entered: func() { close(entered) }, Disks: hypervisor.DiskSelection{}, Compare: false,
+				Started: nil, Entered: nil, Disks: hypervisor.DiskSelection{}, Compare: false,
 			})
 			if !errors.Is(err, errFake) {
 				t.Errorf("machine %s: %v", name, err)
 			}
 		})
-		<-entered
+		synctest.Wait()
 	}
 
-	wait.Wait()
+	return wait
 }

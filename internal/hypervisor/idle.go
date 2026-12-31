@@ -80,8 +80,13 @@ func rejectHostDevices(description string) error {
 
 // StartIdle starts a machine that is off, without running its processors, because libvirt only backs up the ones that
 // are active. It is marked, so that StopIdle can recognize it later, also from another process.
-func (c *Client) StartIdle(ctx context.Context, name string, selection DiskSelection) (Domain, error) {
+func (c *Client) StartIdle(ctx context.Context, name, locked string, selection DiskSelection) (Domain, error) {
 	domain, err := c.Startable(ctx, name, selection)
+	if err != nil {
+		return Domain{}, err
+	}
+
+	err = domain.CheckUUID(locked)
 	if err != nil {
 		return Domain{}, err
 	}

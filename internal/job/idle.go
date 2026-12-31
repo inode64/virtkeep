@@ -11,7 +11,7 @@ import (
 
 // IdleMachine starts the machines that are off, only for their backup.
 type IdleMachine interface {
-	StartIdle(ctx context.Context, name string, selection hypervisor.DiskSelection) (hypervisor.Domain, error)
+	StartIdle(ctx context.Context, name, locked string, selection hypervisor.DiskSelection) (hypervisor.Domain, error)
 	Idle(ctx context.Context, domain hypervisor.Domain) (bool, error)
 	StopIdle(ctx context.Context, domain hypervisor.Domain) (bool, error)
 }
@@ -35,7 +35,7 @@ func (p *PoweredOff) UnmarshalText(text []byte) error {
 func (p PoweredOff) MarshalText() ([]byte, error) { return []byte(p), nil }
 
 // inspect returns the machine, and starts it before if it is off and the request allows it.
-func (b *Backup) inspect(ctx context.Context, request Request) (hypervisor.Domain, error) {
+func (b *Backup) inspect(ctx context.Context, request Request, locked string) (hypervisor.Domain, error) {
 	// Libvirt can have restarted while the machine waited for its turn, which can take hours.
 	err := b.Hypervisor.Reconnect(ctx)
 	if err != nil {
@@ -44,16 +44,24 @@ func (b *Backup) inspect(ctx context.Context, request Request) (hypervisor.Domai
 
 	domain, err := b.Hypervisor.Domain(ctx, request.Machine, request.Disks)
 	if errors.Is(err, hypervisor.ErrInactive) && request.PoweredOff == PoweredOffStart {
-		b.Logger.InfoContext(ctx, "the machine is off, so it is started in pause for the backup")
+		// Even a paused start runs libvirt hooks and reserves host resources.
+		err = b.Repository.Check(ctx)
+		if err != nil {
+			return hypervisor.Domain{}, fmt.Errorf("open the repository before starting the machine: %w", err)
+		}
 
-		domain, err = b.Hypervisor.StartIdle(ctx, request.Machine, request.Disks)
+		b.Logger.InfoContext(ctx, "the machine is off, trying to start it in pause for the backup")
+
+		domain, err = b.Hypervisor.StartIdle(ctx, request.Machine, locked, request.Disks)
 	}
 
 	if err != nil {
 		return hypervisor.Domain{}, fmt.Errorf("inspect the domain: %w", err)
 	}
 
-	return domain, nil
+	err = domain.CheckUUID(locked)
+
+	return domain, err
 }
 
 // stopIdle turns off the machine if a backup started it, although that was an interrupted run.

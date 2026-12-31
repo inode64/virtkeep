@@ -40,6 +40,29 @@ func off(t *testing.T) (*lab, *job.Backup, job.Request) {
 
 func (l *lab) state() string { return strings.TrimSpace(l.command("virsh", "domstate", l.name)) }
 
+// renamedMachine simulates a name reassigned after the UUID lookup for the lock.
+type renamedMachine struct{ job.Hypervisor }
+
+func (renamedMachine) UUID(context.Context, string) (string, error) {
+	return uuid.UUID{}.String(), nil
+}
+
+func TestReplacedWhileOff(t *testing.T) {
+	t.Parallel()
+
+	machine, backup, request := off(t)
+	backup.Hypervisor = renamedMachine{backup.Hypervisor}
+
+	_, err := backup.Run(t.Context(), request)
+	if !errors.Is(err, hypervisor.ErrReplaced) {
+		t.Errorf("backup of a replacement machine: %v", err)
+	}
+
+	if state := machine.state(); state != shutOff {
+		t.Errorf("the replacement machine is %q", state)
+	}
+}
+
 func TestPoweredOffMachine(t *testing.T) {
 	t.Parallel()
 
@@ -49,7 +72,10 @@ func TestPoweredOffMachine(t *testing.T) {
 	request.Freeze = job.FreezeRequire
 
 	// The previous run died after starting the machine.
-	_, err := machine.client.StartIdle(t.Context(), machine.name, hypervisor.DiskSelection{})
+	identifier, err := machine.client.UUID(t.Context(), machine.name)
+	check(t, err)
+
+	_, err = machine.client.StartIdle(t.Context(), machine.name, identifier, hypervisor.DiskSelection{})
 	check(t, err)
 
 	for _, regions := range []int{1, 0} {
