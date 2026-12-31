@@ -83,3 +83,5 @@ This will be the first published version. Until now virtkeep was built from its 
   UEFI NVRAM and TPM state without downloading or writing disk images.
 - Added `-secondary` to `virtkeep replicate` (and `secondary` to MCP `replicate`) to replicate to a single
   configured secondary repository.
+- Added `-parallel` to `virtkeep replicate` and `virtkeep verify` (and `-all-secondaries` to `verify`, plus
+  matching MCP options) to process multiple secondary repositories concurrently with deterministic output.

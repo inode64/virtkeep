@@ -25,14 +25,31 @@ type consolidationInput struct {
 	Confirm  bool     `json:"confirm"            jsonschema:"approve deletion under current retention"`
 }
 
+type replicateInput struct {
+	retentionInput
+
+	Parallel parallelism `json:"parallel,omitempty" jsonschema:"maximum simultaneous secondary repositories"`
+}
+
+func (input *replicateInput) options() []string {
+	options := input.repositoryInput.options()
+	if input.Parallel != 0 {
+		options = append(options, "-parallel="+strconv.Itoa(int(input.Parallel)))
+	}
+
+	return options
+}
+
 type verifyInput struct {
 	repositoryInput
 
-	Snapshot flagText `json:"snapshot,omitempty" jsonschema:"check one snapshot by ID or unique prefix"`
-	Read     flagText `json:"read,omitempty"     jsonschema:"additionally read this subset of the data such as 5% or 1/7"`
-	Machines []string `json:"machines,omitempty" jsonschema:"names or UUIDs of the machines to check"`
-	All      bool     `json:"all,omitempty"      jsonschema:"check every complete backup of the selected machines"`
-	Restore  bool     `json:"restore,omitempty"  jsonschema:"test restore in the configured working directory"`
+	Snapshot       flagText    `json:"snapshot,omitempty"        jsonschema:"check one snapshot by ID or unique prefix"`
+	Read           flagText    `json:"read,omitempty"            jsonschema:"read a data subset such as 5% or 1/7"`
+	Machines       []string    `json:"machines,omitempty"        jsonschema:"names or UUIDs of the machines to check"`
+	Parallel       parallelism `json:"parallel,omitempty"        jsonschema:"maximum simultaneous secondary repositories"`
+	All            bool        `json:"all,omitempty"             jsonschema:"check every complete backup of each VM"`
+	AllSecondaries bool        `json:"all_secondaries,omitempty" jsonschema:"verify every configured secondary repository"`
+	Restore        bool        `json:"restore,omitempty"         jsonschema:"test restore in the working directory"`
 }
 
 type statusInput struct {
@@ -54,6 +71,14 @@ func (input *verifyInput) options() []string {
 
 	if input.All {
 		options = append(options, "-all")
+	}
+
+	if input.AllSecondaries {
+		options = append(options, "-all-secondaries")
+	}
+
+	if input.Parallel != 0 {
+		options = append(options, "-parallel="+strconv.Itoa(int(input.Parallel)))
 	}
 
 	if input.Restore {
@@ -80,7 +105,7 @@ func (s *settings) addActions(server *mcp.Server) {
 		config.Replicate,
 		"Copy pending snapshots to all configured secondary repositories, or only to the named secondary.",
 		false,
-		func(ctx context.Context, input retentionInput) (any, error) {
+		func(ctx context.Context, input replicateInput) (any, error) {
 			return s.callCLI(ctx, config.Replicate, input.options(), input.Machines...)
 		},
 	)

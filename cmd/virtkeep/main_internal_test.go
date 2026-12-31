@@ -24,12 +24,15 @@ import (
 )
 
 const (
-	resticOption = "-restic"
-	configOption = "-config"
-	socketOption = "-socket"
-	missingFile  = "/nonexistent"
-	webName      = "web"
-	usbSecondary = "usb"
+	resticOption         = "-restic"
+	configOption         = "-config"
+	socketOption         = "-socket"
+	missingFile          = "/nonexistent"
+	webName              = "web"
+	usbSecondary         = "usb"
+	secondaryOption      = "-secondary"
+	parallelOption       = "-parallel"
+	allSecondariesOption = "-all-secondaries"
 )
 
 // configure writes a configuration file. Every test needs its own one: the default file can describe real machines.
@@ -440,7 +443,7 @@ func TestOptionsWinOverSecondary(t *testing.T) {
 
 	err := values.parse([]string{
 		configOption, configure(t, "secondaries: {usb: {repository: /usb, command: /old/restic}}"),
-		resticOption, program, "-secondary", usbSecondary,
+		resticOption, program, secondaryOption, usbSecondary,
 	})
 	if err != nil || values.Restic.Command != program || values.Restic.Repository != "/usb" {
 		t.Errorf("settings = %+v, %v", values.Restic, err)

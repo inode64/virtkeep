@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"path/filepath"
 	"slices"
 	"time"
 
@@ -16,9 +17,19 @@ import (
 )
 
 type verification struct {
+	snapshot       string
+	parallel       int
+	all            bool
+	allSecondaries bool
+	restore        bool
+}
+
+type verifyRow struct {
+	machine  string
 	snapshot string
-	all      bool
-	restore  bool
+	when     string
+	size     string
+	duration string
 }
 
 // verifyCommand looks for problems before somebody needs a backup.
@@ -28,11 +39,15 @@ func verifyCommand(ctx context.Context, arguments []string, stdout, stderr io.Wr
 	subset := values.addText("read",
 		"also read this `part` of the data of the repository, such as 5%, 10G or 1/7, which takes longer")
 
-	var selection verification
+	selection := verification{snapshot: "", parallel: 1, all: false, allSecondaries: false, restore: false}
 
 	values.flags.BoolVar(&selection.restore, "restore", false,
 		"also restore each selected backup in a temporary directory, one at a time")
 	values.flags.BoolVar(&selection.all, "all", false, "inspect every complete backup of the selected machines")
+	values.flags.BoolVar(&selection.allSecondaries, "all-secondaries", false,
+		"verify every configured secondary repository")
+	values.flags.IntVar(&selection.parallel, "parallel", 1,
+		"verify this `number` of secondary repositories at the same time")
 	values.flags.Func(
 		"snapshot",
 		"inspect just this snapshot (at least eight characters of its ID)",
@@ -58,21 +73,108 @@ func verifyCommand(ctx context.Context, arguments []string, stdout, stderr io.Wr
 		return err
 	}
 
-	if selection.snapshot != "" && (selection.all || values.flags.NArg() != 0) {
-		return fmt.Errorf("%w: -snapshot cannot be combined with -all or machine names", errUsage)
+	err = validateVerifyOptions(values.secondary, values.flags.NArg(), selection)
+	if err != nil {
+		return err
 	}
 
-	return values.maintain(ctx, config.Verify, stderr, func(ctx context.Context, logger *slog.Logger) error {
-		return values.verify(ctx, logger, *subset, selection, stdout)
-	})
+	return values.maintain(
+		ctx,
+		config.Verify,
+		newLockedWriter(stderr),
+		func(ctx context.Context, logger *slog.Logger) error {
+			if selection.allSecondaries {
+				return values.verifySecondaries(ctx, logger, *subset, selection, stdout)
+			}
+
+			return values.verify(ctx, logger, *subset, selection, stdout)
+		},
+	)
+}
+
+func validateVerifyOptions(secondary string, machineCount int, selection verification) error {
+	switch {
+	case selection.parallel < 1:
+		return fmt.Errorf("%w: parallel must be at least 1", errUsage)
+	case selection.snapshot != "" && (selection.all || machineCount != 0):
+		return fmt.Errorf("%w: -snapshot cannot be combined with -all or machine names", errUsage)
+	case selection.allSecondaries && secondary != "":
+		return fmt.Errorf("%w: -all-secondaries cannot be combined with -secondary", errUsage)
+	case selection.allSecondaries && selection.snapshot != "":
+		return fmt.Errorf("%w: -all-secondaries cannot be combined with -snapshot", errUsage)
+	default:
+		return nil
+	}
 }
 
 func (s *settings) verify(
 	ctx context.Context, logger *slog.Logger, subset string, selection verification, stdout io.Writer,
 ) error {
+	rows, failure := s.verifyRepository(ctx, logger, subset, selection, s.Backup.Directory)
+
+	table := newTable(stdout, "MACHINE", "SNAPSHOT", "TIME", "RESTORED", "DURATION")
+	for _, row := range rows {
+		table.row(row.machine, row.snapshot, row.when, row.size, row.duration)
+	}
+
+	return errors.Join(failure, table.flush())
+}
+
+func (s *settings) verifySecondaries(
+	ctx context.Context, logger *slog.Logger, subset string, selection verification, stdout io.Writer,
+) error {
+	names := s.SecondaryNames()
+	if len(names) == 0 {
+		return errNoSecondaries
+	}
+
+	failures := make([]error, len(names))
+	results := make([][]verifyRow, len(names))
+
+	runParallel(len(names), selection.parallel, func(index int) {
+		name := names[index]
+
+		target, err := s.querySettings(repositoryInput{Secondary: &name})
+		if err != nil {
+			failures[index] = fmt.Errorf("secondary %s: %w", name, err)
+
+			return
+		}
+
+		// Isolate concurrent trial restores per secondary so their lock directories do not collide.
+		trialDirectory := filepath.Join(s.Backup.Directory, name)
+
+		rows, verifyErr := target.verifyRepository(
+			ctx,
+			logger.With("secondary", name),
+			subset,
+			selection,
+			trialDirectory,
+		)
+		results[index] = rows
+
+		if verifyErr != nil {
+			failures[index] = fmt.Errorf("secondary %s: %w", name, verifyErr)
+		}
+	})
+
+	table := newTable(stdout, "SECONDARY", "MACHINE", "SNAPSHOT", "TIME", "RESTORED", "DURATION")
+
+	for index, rows := range results {
+		for _, row := range rows {
+			table.row(names[index], row.machine, row.snapshot, row.when, row.size, row.duration)
+		}
+	}
+
+	return errors.Join(errors.Join(failures...), table.flush())
+}
+
+func (s *settings) verifyRepository(
+	ctx context.Context, logger *slog.Logger, subset string, selection verification, trialBase string,
+) ([]verifyRow, error) {
 	repository, err := s.unlock(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	warnInUse(ctx, repository, logger)
@@ -86,7 +188,7 @@ func (s *settings) verify(
 
 	groups, err := s.verificationGroups(ctx, repository, selection.snapshot)
 	if err != nil {
-		return errors.Join(failure, err)
+		return nil, errors.Join(failure, err)
 	}
 
 	if selection.snapshot == "" && s.flags.NArg() == 0 && len(s.Machines) != 0 {
@@ -95,18 +197,25 @@ func (s *settings) verify(
 		}
 	}
 
-	table := newTable(stdout, "MACHINE", "SNAPSHOT", "TIME", "RESTORED", "DURATION")
+	var rows []verifyRow
 
 	for _, group := range groups {
 		err = verifyMachine(ctx, group.points, selection.all, func(point catalog.Point) error {
-			return s.verifyPoint(ctx, repository, point, selection.restore, table)
+			row, pointErr := s.verifyPoint(ctx, repository, point, selection.restore, trialBase)
+			if pointErr != nil {
+				return pointErr
+			}
+
+			rows = append(rows, row)
+
+			return nil
 		})
 		if err != nil {
 			failure = errors.Join(failure, fmt.Errorf("%s: %w", group.name, err))
 		}
 	}
 
-	return errors.Join(failure, table.flush())
+	return rows, failure
 }
 
 func (s *settings) verificationGroups(
@@ -180,14 +289,14 @@ func verifyMachine(ctx context.Context, points []catalog.Point, all bool, verify
 }
 
 func (s *settings) verifyPoint(
-	ctx context.Context, repository *restic.Repository, point catalog.Point, restore bool, table *table,
-) error {
+	ctx context.Context, repository *restic.Repository, point catalog.Point, restore bool, trialBase string,
+) (verifyRow, error) {
 	// A backup that restore and browse would refuse is not good.
 	report, err := assess(ctx, repository, point)
 
 	err = errors.Join(err, report.Problem)
 	if err != nil {
-		return fmt.Errorf("inspect the snapshot %s: %w", point.Snapshot, err)
+		return verifyRow{}, fmt.Errorf("inspect the snapshot %s: %w", point.Snapshot, err)
 	}
 
 	size, duration := noValue, noValue
@@ -196,16 +305,20 @@ func (s *settings) verifyPoint(
 		started := time.Now()
 
 		written, err := recovery.Trial(
-			ctx, repository, point.Snapshot, s.Backup.Directory, uint64(s.Backup.ScratchReserve),
+			ctx, repository, point.Snapshot, trialBase, uint64(s.Backup.ScratchReserve),
 		)
 		if err != nil {
-			return fmt.Errorf("restore the snapshot %s: %w", point.Snapshot, err)
+			return verifyRow{}, fmt.Errorf("restore the snapshot %s: %w", point.Snapshot, err)
 		}
 
 		size, duration = config.Size(written).String(), time.Since(started).Round(time.Second).String()
 	}
 
-	table.row(point.Machine, point.Snapshot, formatTime(point.Time), size, duration)
-
-	return nil
+	return verifyRow{
+		machine:  point.Machine,
+		snapshot: point.Snapshot,
+		when:     formatTime(point.Time),
+		size:     size,
+		duration: duration,
+	}, nil
 }

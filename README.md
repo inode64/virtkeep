@@ -327,7 +327,9 @@ virtkeep status -json -max-age 26h  # set the default age limit for this check
 virtkeep consolidate    # delete the backups that the retention does not keep; accepts -dry-run
 virtkeep replicate      # copy to the secondary repositories what they lack
 virtkeep replicate -secondary usb  # copy only to that secondary repository
+virtkeep replicate -parallel 2     # copy to up to two secondary repositories at once
 virtkeep verify         # check repository structure and inspect the last complete backup of each machine
+virtkeep verify -all-secondaries -parallel 2  # verify every secondary repository in parallel
 virtkeep verify -read 5%  # also read a sample of the repository data
 virtkeep verify -snapshot 1a2b3c4d -restore  # try a restore and delete the temporary files
 virtkeep verify -all    # check every complete backup of the selected machines
@@ -611,8 +613,8 @@ connection to libvirt under the control of the administrator.
 | MCP action | Equivalent command |
 | --- | --- |
 | `backup` | `backup` with the options of the preview |
-| `replicate` | `replicate` to all configured secondary repositories, or to the named `secondary` |
-| `verify` | `verify` with optional `machines`, `secondary`, `snapshot`, `all`, `read` and `restore` |
+| `replicate` | `replicate` to configured secondary repositories, with optional `secondary` and `parallel` |
+| `verify` | `verify` (`machines`, `secondary`, `all_secondaries`, `parallel`, `snapshot`, `all`, `read`, `restore`) |
 | `consolidate` | `consolidate`, with `prune` on by default |
 | `mount` | `mount` in the background, answers when the mount is ready |
 | `browse` | `browse` until the request is cancelled, it is unmounted or the limit is reached |

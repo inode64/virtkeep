@@ -133,11 +133,54 @@ func TestVerifyCountsFiles(t *testing.T) {
 func TestVerifyRejectsInvalidSelectors(t *testing.T) {
 	t.Parallel()
 
-	for _, extra := range []string{"-all", webName, "-snapshot=1234"} {
+	for _, extra := range []string{"-all", webName, "-snapshot=1234", allSecondariesOption} {
 		err := verifyCommand(t.Context(), []string{configOption, configure(t, keepOne), "-snapshot", "12345678", extra},
 			t.Output(), t.Output())
 		if !errors.Is(err, errUsage) {
 			t.Errorf("with %s: %v, want a usage error", extra, err)
 		}
+	}
+
+	file := configure(t, "secondaries: {usb: {repository: /usb}}")
+	for _, args := range [][]string{
+		{allSecondariesOption, secondaryOption, usbSecondary},
+		{parallelOption, "0"},
+	} {
+		err := verifyCommand(t.Context(), append([]string{configOption, file}, args...), t.Output(), t.Output())
+		if !errors.Is(err, errUsage) {
+			t.Errorf("%v: %v, want a usage error", args, err)
+		}
+	}
+}
+
+func TestVerifyAllSecondariesInParallel(t *testing.T) {
+	t.Parallel()
+
+	script := `case "$RESTIC_REPOSITORY" in
+/private/alpha) ` + storedBackupScript(2, `"files=2"`) + ` ;;
+/private/broken) echo "secondary offline" >&2; exit 1 ;;
+*) exit 1 ;;
+esac`
+	file := configure(t, `libvirt: {socket: /nonexistent}
+restic: {repository: /private/main}
+secondaries:
+  broken: {repository: /private/broken}
+  alpha: {repository: /private/alpha}
+`)
+	program := fakeProgram(t, script)
+
+	var stdout, stderr strings.Builder
+
+	code := run(
+		t.Context(),
+		[]string{
+			config.Verify, configOption, file, resticOption, program, allSecondariesOption, parallelOption, "2",
+		},
+		&stdout,
+		&stderr,
+	)
+	if code != exitFailure || !strings.Contains(stdout.String(), "alpha") ||
+		!strings.Contains(stdout.String(), storedID) || !strings.Contains(stderr.String(), "secondary broken") {
+		t.Errorf("code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}
 }
