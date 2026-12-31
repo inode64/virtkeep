@@ -21,6 +21,7 @@ var (
 	errNoRetention = errors.New("the configuration does not say how many backups to keep")
 	errNoBackups   = errors.New("the repository has no backups of these machines")
 	errSameName    = errors.New("use the UUID instead of the name")
+	errDuplicateVM = errors.New("configure each machine only once")
 )
 
 // consolidateCommand deletes the backups that the retention does not keep.
@@ -295,7 +296,7 @@ func localNames(expected []catalog.Expected) (map[string]string, error) {
 		}
 
 		if other := names[machine.UUID]; other != "" {
-			return nil, fmt.Errorf("%w: %s and %s both refer to %s", errSameName, other, machine.Name, machine.UUID)
+			return nil, fmt.Errorf("%w: %s and %s both refer to %s", errDuplicateVM, other, machine.Name, machine.UUID)
 		}
 
 		names[machine.UUID] = machine.Name

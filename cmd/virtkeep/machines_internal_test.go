@@ -9,6 +9,42 @@ import (
 	"github.com/inode64/virtkeep/internal/catalog"
 )
 
+func TestStatusRejectsTwoNamesForOneMachine(t *testing.T) {
+	t.Parallel()
+
+	const conflict = "site and web both refer to u1"
+
+	address, received := warningReceiver(t)
+	configuration := "machines: [{name: site}, {name: web}]\nbackup: {max_age: 1000000h}\n" +
+		"notifiers: {hook: {type: webhook, webhook: '" + address + "'}}"
+
+	code, _, output := maintenance(t, statusName, configuration, "-json", "-notify")
+	if code != exitFailure || !strings.Contains(output, conflict) || strings.Contains(output, `"state"`) {
+		t.Errorf("exit %d, want the identity conflict without any status rows", code)
+	}
+
+	select {
+	case message := <-received:
+		if message.Event != eventLate || !strings.Contains(message.Text, conflict) {
+			t.Error("the alert did not identify the conflicting names")
+		}
+	default:
+		t.Error("missing alert for unknown backup age")
+	}
+}
+
+func TestStatusKeepsUnresolvedMachines(t *testing.T) {
+	t.Parallel()
+
+	const machines = "machines: [{name: missing}, {name: web}, {name: absent}]"
+
+	code, _, output := maintenance(t, statusName, machines, "-json")
+	if code != exitFailure || strings.Count(output, `"state": "never"`) != 2 ||
+		!strings.Contains(output, `"complete": 2`) {
+		t.Errorf("exit %d, want two missing machines and the full history of the renamed machine", code)
+	}
+}
+
 func TestExpectedWithoutLibvirt(t *testing.T) {
 	t.Parallel()
 

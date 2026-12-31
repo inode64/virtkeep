@@ -308,6 +308,12 @@ func (s *settings) status(ctx context.Context, warnings io.Writer) ([]catalog.St
 		return nil, err
 	}
 
+	// A single history must not make two configured machines look protected.
+	_, err = localNames(expected)
+	if err != nil {
+		return nil, err
+	}
+
 	return catalog.Check(points, expected, time.Now()), nil
 }
 
