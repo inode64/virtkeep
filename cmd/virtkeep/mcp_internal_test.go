@@ -233,7 +233,7 @@ esac`)
 	}
 
 	for _, tool := range []string{toolStatus, toolSnapshots} {
-		text, failed = ask(t, session, tool, map[string]string{secondaryKey: "usb"})
+		text, failed = ask(t, session, tool, map[string]string{secondaryKey: usbSecondary})
 		if failed || !strings.Contains(text, webName) {
 			t.Errorf("%s on usb = %s", tool, text)
 		}

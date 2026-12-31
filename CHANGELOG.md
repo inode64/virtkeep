@@ -81,3 +81,5 @@ This will be the first published version. Until now virtkeep was built from its 
   without a shell, with `RESTIC_*` variables stripped and `post` guaranteed to run after `pre` succeeds.
 - Added `virtkeep restore -meta-only` (and MCP `meta_only: true`) to restore only the domain XML, manifest,
   UEFI NVRAM and TPM state without downloading or writing disk images.
+- Added `-secondary` to `virtkeep replicate` (and `secondary` to MCP `replicate`) to replicate to a single
+  configured secondary repository.

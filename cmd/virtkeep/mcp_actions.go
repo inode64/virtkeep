@@ -75,10 +75,15 @@ func (s *settings) addActions(server *mcp.Server) {
 		},
 	)
 
-	addAction(server, config.Replicate, "Copy pending snapshots to all configured secondary repositories.", false,
-		func(ctx context.Context, input machinesInput) (any, error) {
-			return s.callCLI(ctx, config.Replicate, nil, input.Machines...)
-		})
+	addAction(
+		server,
+		config.Replicate,
+		"Copy pending snapshots to all configured secondary repositories, or only to the named secondary.",
+		false,
+		func(ctx context.Context, input retentionInput) (any, error) {
+			return s.callCLI(ctx, config.Replicate, input.options(), input.Machines...)
+		},
+	)
 
 	addAction(server, config.Verify, "Clean stale locks and verify backups, optionally testing restores.", true,
 		func(ctx context.Context, input verifyInput) (any, error) {

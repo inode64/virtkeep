@@ -20,8 +20,9 @@ func TestCompletionOffersWhatTheHelpNames(t *testing.T) {
 		{"version ", ""},
 		{"completion ", "bash"},
 		{"completion bash ", ""},
-		{"replicate -", "-config -restic"},
-		{"replicate --", "--config --restic"},
+		{"replicate -", "-config -restic -secondary"},
+		{"replicate --", "--config --restic --secondary"},
+		{"replicate -config FILE -secondary ", "offsite usb"},
 		{"status -config ", ""},
 		{"status ", "-config -json -max-age -notify -restic -secondary"},
 		{"restore -", "-allow-incomplete -at -config -connect -define -disk -format -latest -meta-only -name " +

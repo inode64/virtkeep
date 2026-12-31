@@ -218,7 +218,8 @@ Con un repositorio de solo añadir, el hipervisor puede crear snapshots pero no 
 ## 8. Replicación
 
 `virtkeep replicate` copia a los repositorios de `secondaries` lo que les falte, con `restic copy`. Se programa aparte de
-las copias y puede ejecutarse sin acceso al hipervisor.
+las copias y puede ejecutarse sin acceso al hipervisor. Con `-secondary NOMBRE` copia únicamente al secundario elegido
+manteniendo siempre el principal como origen.
 
 Para trabajar sin secundarios, omite la clave o escribe `secondaries: {}`. Dejar únicamente comentarios
 bajo `secondaries:` produce un valor nulo y detiene la orden antes de abrir el repositorio

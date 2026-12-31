@@ -330,6 +330,7 @@ virtkeep status         # comprueba la antigüedad de la última copia completa 
 virtkeep status -json -max-age 26h  # fija el límite general para esta consulta
 virtkeep consolidate    # borra las copias que la retención no conserva; admite -dry-run
 virtkeep replicate      # copia a los repositorios secundarios lo que les falte
+virtkeep replicate -secondary usb  # copia solo a ese repositorio secundario
 virtkeep verify         # comprueba la estructura del repositorio e inspecciona la última copia completa de cada VM
 virtkeep verify -read 5%  # lee además una muestra de los datos del repositorio
 virtkeep verify -snapshot 1a2b3c4d -restore  # prueba una restauración y borra los ficheros temporales
@@ -620,7 +621,7 @@ el programa de Restic y la conexión a libvirt bajo control del administrador.
 | Acción MCP | Orden equivalente |
 | --- | --- |
 | `backup` | `backup` con las opciones de la vista previa |
-| `replicate` | `replicate` a los secundarios configurados |
+| `replicate` | `replicate` a todos los secundarios configurados o solo al `secondary` indicado |
 | `verify` | `verify` con `machines`, `secondary`, `snapshot`, `all`, `read` y `restore` opcionales |
 | `consolidate` | `consolidate`, con `prune` activado por defecto |
 | `mount` | `mount` en segundo plano, responde cuando el montaje está listo |

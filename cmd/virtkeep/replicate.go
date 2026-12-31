@@ -17,19 +17,31 @@ var errNoSecondaries = errors.New("the configuration has no secondary repositori
 // replicateCommand copies the backups that the secondary repositories do not have.
 func replicateCommand(ctx context.Context, arguments []string, stdout, stderr io.Writer) error {
 	values := newSettings(config.Replicate, stderr)
+	target := values.addText("secondary", "copy only to the secondary repository with this `name`")
 
 	err := values.parse(arguments)
 	if err != nil {
 		return err
 	}
 
+	if *target != "" {
+		if _, found := values.Secondary(*target); !found {
+			return fmt.Errorf("%w: the configuration has no secondary repository called %q", errUsage, *target)
+		}
+	}
+
 	return values.maintain(ctx, config.Replicate, stderr, func(ctx context.Context, logger *slog.Logger) error {
-		return values.replicate(ctx, logger, stdout)
+		return values.replicate(ctx, logger, *target, stdout)
 	})
 }
 
-func (s *settings) replicate(ctx context.Context, logger *slog.Logger, stdout io.Writer) error {
-	if len(s.Secondaries) == 0 {
+func (s *settings) replicate(ctx context.Context, logger *slog.Logger, target string, stdout io.Writer) error {
+	targets := s.SecondaryNames()
+	if target != "" {
+		targets = []string{target}
+	}
+
+	if len(targets) == 0 {
 		return errNoSecondaries
 	}
 
@@ -45,7 +57,7 @@ func (s *settings) replicate(ctx context.Context, logger *slog.Logger, stdout io
 	table := newTable(stdout, "SECONDARY", "MACHINE", "SNAPSHOT", "TIME")
 
 	// One that is not available does not stop the others.
-	for _, name := range s.SecondaryNames() {
+	for _, name := range targets {
 		err = s.replicateTo(ctx, name, source, groups, logger.With("secondary", name), table)
 		if err != nil {
 			failures = append(failures, fmt.Errorf("secondary %s: %w", name, err))

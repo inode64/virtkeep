@@ -29,6 +29,7 @@ const (
 	socketOption = "-socket"
 	missingFile  = "/nonexistent"
 	webName      = "web"
+	usbSecondary = "usb"
 )
 
 // configure writes a configuration file. Every test needs its own one: the default file can describe real machines.
@@ -439,14 +440,14 @@ func TestOptionsWinOverSecondary(t *testing.T) {
 
 	err := values.parse([]string{
 		configOption, configure(t, "secondaries: {usb: {repository: /usb, command: /old/restic}}"),
-		resticOption, program, "-secondary", "usb",
+		resticOption, program, "-secondary", usbSecondary,
 	})
 	if err != nil || values.Restic.Command != program || values.Restic.Repository != "/usb" {
 		t.Errorf("settings = %+v, %v", values.Restic, err)
 	}
 
 	// This is how a replication sees it.
-	if usb, _ := values.Secondary("usb"); usb.Command != program {
+	if usb, _ := values.Secondary(usbSecondary); usb.Command != program {
 		t.Errorf("secondary = %+v", usb)
 	}
 }
