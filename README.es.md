@@ -156,13 +156,13 @@ sudo install -D -m 644 packaging/apparmor/virtkeep /etc/apparmor.d/abstractions/
 ### Gentoo
 
 El [overlay inode64](https://github.com/inode64/inode64-overlay), que está en la lista oficial de repositorios, tiene
-un ebuild live que compila la rama `main`. Como root:
+la última versión. Como root:
 
 ```sh
 emerge --ask --noreplace app-eselect/eselect-repository dev-vcs/git
 eselect repository enable inode64-overlay
 emaint sync -r inode64-overlay
-echo 'app-backup/virtkeep **' >> /etc/portage/package.accept_keywords/virtkeep
+echo 'app-backup/virtkeep ~amd64' >> /etc/portage/package.accept_keywords/virtkeep
 emerge --ask app-backup/virtkeep
 ```
 
@@ -170,7 +170,7 @@ Instala los timers de systemd, que no activa, y los ejemplos de configuración e
 `/usr/share/doc/virtkeep-*/examples`. En un equipo con AppArmor, pon `USE=apparmor` para instalar la regla de QEMU.
 El hipervisor necesita además `app-emulation/libvirt` con `USE=qemu`.
 
-Para actualizarlo, ejecuta `emerge --ask --oneshot app-backup/virtkeep`.
+Para compilar en su lugar la rama `main` actual, acepta `app-backup/virtkeep **`.
 
 ### Compilar desde el código fuente
 
