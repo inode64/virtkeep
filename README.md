@@ -498,7 +498,7 @@ For the running machines, `doctor` tries to read the NVRAM and the TPM, and chec
 the UID and GID of QEMU. That check uses the mode bits. It does not evaluate ACLs or supplementary groups.
 
 With `machines` configured, `doctor` and `status` warn on stderr if a local machine is missing, even one that is off.
-Use `exclude_machines: [sandbox]` to silence that warning. The selection of backups stays the same.
+Use `exclude_machines: [example-lab]` to silence that warning. The selection of backups stays the same.
 
 To back up local machines automatically without listing each one, add a `discover` section (`discover: {}` selects
 every running domain not in `exclude_machines`). You can filter by `state` (`running` or `all`), glob patterns in

@@ -96,7 +96,7 @@ backup:
   #     timeout: 2m
 
 # Suppress doctor and status warnings for intentionally unmanaged local domains.
-# exclude_machines: [sandbox]
+# exclude_machines: [example-lab]
 
 # Automatically discover local libvirt domains in addition to the explicit machines list below.
 # Omit the key to disable discovery, or write "discover: {}" for all running domains not excluded.

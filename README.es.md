@@ -504,7 +504,7 @@ Para las VM activas, `doctor` intenta leer NVRAM y TPM y comprueba el paso hasta
 UID y GID de QEMU. La comprobación de paso usa los bits de modo. No evalúa ACL ni grupos suplementarios.
 
 Con `machines` configurado, `doctor` y `status` avisan por stderr si falta alguna VM local, incluso apagada.
-Usa `exclude_machines: [laboratorio]` para silenciar ese aviso. La selección de copias se mantiene.
+Usa `exclude_machines: [example-lab]` para silenciar ese aviso. La selección de copias se mantiene.
 
 Para copiar VM locales automáticamente sin listarlas una a una, añade la sección `discover` (`discover: {}` selecciona
 todas las VM activas que no estén en `exclude_machines`). Puedes filtrar por `state` (`running` o `all`), patrones
