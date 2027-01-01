@@ -57,8 +57,6 @@ definición de la VM restaurada con las rutas nuevas y MCP con consultas por def
 - [Versión 1.0.0](CHANGELOG.md) preparada para publicar con la etiqueta `v1.0.0`. El flujo de publicación
   comprueba el archivo de Linux x86-64, el paquete Debian y las sumas SHA-256 antes de adjuntarlos.
 
-**Salida:** un mes de uso real sin intervención manual.
-
 ## Más adelante
 
 Modo servicio, API o interfaz web, solo si el uso de la CLI demuestra que hacen falta y siempre dentro del mismo
