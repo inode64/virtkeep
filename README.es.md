@@ -134,7 +134,7 @@ en el directorio de descarga. Comprueba que el resultado incluya tu archivo y qu
 - En Debian 13, ejecuta `sudo apt install ./virtkeep_amd64.deb`.
 - En otras distribuciones, extrae `virtkeep-linux-amd64.tar.gz` e instala el binario `virtkeep` en `/usr/local/bin`.
   El archivo también incluye las unidades de systemd, la regla de AppArmor y ejemplos de configuración.
-- En Gentoo, copia el ebuild de [`packaging/gentoo`](packaging/gentoo) a `app-backup/virtkeep` de un overlay.
+- En Gentoo, instálalo desde el [overlay inode64](#gentoo).
 
 Comprueba el binario instalado con `virtkeep version`. Los paquetes de la versión 1.0.0 muestran `virtkeep v1.0.0`.
 
@@ -152,6 +152,25 @@ versión publicada, usa `apparmor/virtkeep` como fichero de origen.
 ```sh
 sudo install -D -m 644 packaging/apparmor/virtkeep /etc/apparmor.d/abstractions/libvirt-qemu.d/virtkeep
 ```
+
+### Gentoo
+
+El [overlay inode64](https://github.com/inode64/inode64-overlay), que está en la lista oficial de repositorios, tiene
+un ebuild live que compila la rama `main`. Como root:
+
+```sh
+emerge --ask --noreplace app-eselect/eselect-repository dev-vcs/git
+eselect repository enable inode64-overlay
+emaint sync -r inode64-overlay
+echo 'app-backup/virtkeep **' >> /etc/portage/package.accept_keywords/virtkeep
+emerge --ask app-backup/virtkeep
+```
+
+Instala los timers de systemd, que no activa, y los ejemplos de configuración en
+`/usr/share/doc/virtkeep-*/examples`. En un equipo con AppArmor, pon `USE=apparmor` para instalar la regla de QEMU.
+El hipervisor necesita además `app-emulation/libvirt` con `USE=qemu`.
+
+Para actualizarlo, ejecuta `emerge --ask --oneshot app-backup/virtkeep`.
 
 ### Compilar desde el código fuente
 
