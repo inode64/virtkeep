@@ -6,6 +6,13 @@ All notable changes to virtkeep are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [1.0.0] - 2027-01-01
+
+This first release covers the full recovery cycle for QEMU/KVM machines on a libvirt host. You can take a live
+backup, keep an independent copy in a second repository and test a restore without starting a second VM.
+
+### Added
+
 - `virtkeep backup` backs up running QEMU/KVM machines of libvirt in a Restic repository, local or remote. After the
   first backup it reads only changed regions on eligible qcow2 disks. Each snapshot can be restored independently.
 - `virtkeep mount` and `browse` show the files of any backup in a directory, read-only, and `restore` writes disks or
@@ -15,6 +22,29 @@ All notable changes to virtkeep are documented in this file. The format follows
 - `virtkeep status` finds the late backups, and Healthchecks, email, Slack, Telegram or a webhook receive the failures.
 - `virtkeep mcp` answers the queries of an AI assistant. It changes nothing unless it is started with `-allow-write`.
 - A package for Debian, and an archive for other distributions, on x86-64. The systemd timers are not enabled.
+- Rotating drives keep independent incremental histories. Each drive has its own Restic repository and checkpoints.
+- `virtkeep doctor` checks the configuration, machine selection, working directory and access to the repositories.
+- `virtkeep inspect` reports the consistency of a backup, the disks it contains and anything left out of the capture.
+- Added automatic local VM discovery via `discover` (`state`, `include`/`exclude` globs and libvirt tags from
+  `<title>`, `<description>` or `<metadata>`), while preserving per-VM overrides in `machines`.
+- Added local pre/post-backup hooks (`hooks.pre` and `hooks.post` under `backup` or per machine), invoked directly
+  without a shell, with `RESTIC_*` variables stripped and `post` guaranteed to run after `pre` succeeds.
+- Added `virtkeep restore -meta-only` (and MCP `meta_only: true`) to restore only the domain XML, manifest,
+  UEFI NVRAM and TPM state without downloading or writing disk images.
+- Added `-secondary` to `virtkeep replicate` (and `secondary` to MCP `replicate`) to replicate to a single
+  configured secondary repository.
+- Added `-parallel` to `virtkeep replicate` and `virtkeep verify` (and `-all-secondaries` to `verify`, plus
+  matching MCP options) to process multiple secondary repositories concurrently with deterministic output.
+- Added standalone `virtkeep prune` command (with `-secondary`, `healthchecks.prune` and MCP `prune` action)
+  to reclaim repository space separately after `consolidate -prune=false`.
+- Added space estimation to `backup -dry-run` (disk capacity, whole-read bytes and working directory free space
+  vs. `scratch_reserve`) and added `restore -dry-run` (and MCP `dry_run: true`) to estimate virtual, data and
+  peak restore sizes against destination free space without writing files.
+
+### Fixed
+
+- `doctor`, the backup log and `inspect` identify a directory shared through a virtiofs socket by its mount tag
+  when the host path is unavailable. The shared directory requires a separate backup.
 - A null `machines` value or list entry now stops the command before repository access. To select all machines
   for maintenance, omit the key or use `machines: []`.
 - `-socket`, `-tpm-directory` and `-directory` now require absolute paths even when overriding a configuration file.
@@ -73,18 +103,3 @@ All notable changes to virtkeep are documented in this file. The format follows
 - Empty values in `-disk`, `-mount`, MCP `disks` and `file_systems`, as well as `"file_systems": null`,
   are now rejected before opening the repository.
 - Email notifier validation now rejects SMTP ports outside 1–65535.
-- Added automatic local VM discovery via `discover` (`state`, `include`/`exclude` globs and libvirt tags from
-  `<title>`, `<description>` or `<metadata>`), while preserving per-VM overrides in `machines`.
-- Added local pre/post-backup hooks (`hooks.pre` and `hooks.post` under `backup` or per machine), invoked directly
-  without a shell, with `RESTIC_*` variables stripped and `post` guaranteed to run after `pre` succeeds.
-- Added `virtkeep restore -meta-only` (and MCP `meta_only: true`) to restore only the domain XML, manifest,
-  UEFI NVRAM and TPM state without downloading or writing disk images.
-- Added `-secondary` to `virtkeep replicate` (and `secondary` to MCP `replicate`) to replicate to a single
-  configured secondary repository.
-- Added `-parallel` to `virtkeep replicate` and `virtkeep verify` (and `-all-secondaries` to `verify`, plus
-  matching MCP options) to process multiple secondary repositories concurrently with deterministic output.
-- Added standalone `virtkeep prune` command (with `-secondary`, `healthchecks.prune` and MCP `prune` action)
-  to reclaim repository space separately after `consolidate -prune=false`.
-- Added space estimation to `backup -dry-run` (disk capacity, whole-read bytes and working directory free space
-  vs. `scratch_reserve`) and added `restore -dry-run` (and MCP `dry_run: true`) to estimate virtual, data and
-  peak restore sizes against destination free space without writing files.

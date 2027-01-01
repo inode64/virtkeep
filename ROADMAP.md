@@ -54,7 +54,8 @@ definición de la VM restaurada con las rutas nuevas y MCP con consultas por def
   [Tiempos de copia y recuperación](docs/PERFORMANCE.md#cuatro-vm-en-marcha).
 - ✔ Instalación: `make install`, timers de systemd, ejemplo de cron, ebuild y un `release.yml` que adjunta el binario y
   un `.deb` a cada versión publicada.
-- Pendiente: publicar la primera versión.
+- [Versión 1.0.0](CHANGELOG.md) preparada para publicar con la etiqueta `v1.0.0`. El flujo de publicación
+  comprueba el archivo de Linux x86-64, el paquete Debian y las sumas SHA-256 antes de adjuntarlos.
 
 **Salida:** un mes de uso real sin intervención manual.
 

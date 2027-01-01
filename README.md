@@ -122,10 +122,17 @@ on.
 
 ## Installation
 
-You can [build from source](#build-from-source). For packaged versions, check
-[Releases](https://github.com/inode64/virtkeep/releases) for the Debian package and the Linux x86-64 archive.
-On Debian 13, install the downloaded package with `sudo apt install ./virtkeep_amd64.deb`.
-For Gentoo, copy the ebuild in [`packaging/gentoo`](packaging/gentoo) to `app-backup/virtkeep` in an overlay.
+For [virtkeep 1.0.0](CHANGELOG.md), you can [build from source](#build-from-source) or use the Linux x86-64
+packages from [Releases](https://github.com/inode64/virtkeep/releases). Download `SHA256SUMS` from the same
+release as your package and run `sha256sum --check --ignore-missing SHA256SUMS` in the download directory.
+Check that your file is listed as `OK` before installing it.
+
+- On Debian 13, run `sudo apt install ./virtkeep_amd64.deb`.
+- On other distributions, extract `virtkeep-linux-amd64.tar.gz` and install the `virtkeep` binary in `/usr/local/bin`.
+  The archive also contains systemd units, an AppArmor rule and example configurations.
+- For Gentoo, copy the ebuild in [`packaging/gentoo`](packaging/gentoo) to `app-backup/virtkeep` in an overlay.
+
+Run `virtkeep version` to check the installed binary. The 1.0.0 packages print `virtkeep v1.0.0`.
 
 Restic has to be 0.17.1 or later, libvirt 7.6.0 or later, and QEMU 6.1 or later. Debian 12 and Ubuntu 24.04 have an
 older Restic, and the package does not install there.
@@ -152,6 +159,9 @@ Run these commands from the source directory.
 make build
 sudo make install             # in /usr/local; with PREFIX=/usr, in /usr
 ```
+
+Go reads the version from Git in a checkout. When building from the 1.0.0 source archive, use
+`make build VERSION=v1.0.0` so the binary reports the same version as the packages.
 
 For a new local repository, continue with the [quick start](#quick-start). To use the full configuration example,
 prepare the Restic password file and set `RESTIC_REPOSITORY` and `RESTIC_PASSWORD_FILE` before running `restic init`.
@@ -837,6 +847,12 @@ same checks run in GitHub Actions, together with CodeQL when the repository is p
 there: they need KVM, QEMU, libvirt, FUSE and Restic. `make test-system` does not touch the libvirt of the host: it uses
 one of its own, with private files and devices. The tested versions are in
 [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md).
+
+### Release packages
+
+Run `make release VERSION=v1.0.0` at the matching commit with `dpkg-deb` installed. It creates the archive, the
+Debian package and `SHA256SUMS` in a new `bin/release` directory. To keep an earlier build, choose another
+output directory with `BUILD_DIR`. Publishing a GitHub release runs the checks and builds the packages from its tag.
 
 ## License
 

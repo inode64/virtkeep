@@ -126,10 +126,17 @@ etc.
 
 ## Instalación
 
-Puedes [compilar desde el código fuente](#compilar-desde-el-código-fuente). Para el paquete de Debian y el archivo
-de Linux x86-64, consulta las [versiones publicadas](https://github.com/inode64/virtkeep/releases).
-En Debian 13, instala el paquete descargado con `sudo apt install ./virtkeep_amd64.deb`.
-En Gentoo, copia el ebuild de [`packaging/gentoo`](packaging/gentoo) a `app-backup/virtkeep` de un overlay.
+Para instalar [virtkeep 1.0.0](CHANGELOG.md) puedes [compilar desde el código fuente](#compilar-desde-el-código-fuente)
+o usar los paquetes para Linux x86-64 de las [versiones publicadas](https://github.com/inode64/virtkeep/releases).
+Descarga `SHA256SUMS` de la misma versión que el paquete y ejecuta `sha256sum --check --ignore-missing SHA256SUMS`
+en el directorio de descarga. Comprueba que el resultado incluya tu archivo y que la suma coincida antes de instalarlo.
+
+- En Debian 13, ejecuta `sudo apt install ./virtkeep_amd64.deb`.
+- En otras distribuciones, extrae `virtkeep-linux-amd64.tar.gz` e instala el binario `virtkeep` en `/usr/local/bin`.
+  El archivo también incluye las unidades de systemd, la regla de AppArmor y ejemplos de configuración.
+- En Gentoo, copia el ebuild de [`packaging/gentoo`](packaging/gentoo) a `app-backup/virtkeep` de un overlay.
+
+Comprueba el binario instalado con `virtkeep version`. Los paquetes de la versión 1.0.0 muestran `virtkeep v1.0.0`.
 
 Hace falta Restic 0.17.1 o posterior, libvirt 7.6.0 o posterior y QEMU 6.1 o posterior. Debian 12 y Ubuntu 24.04 tienen
 un Restic más antiguo, y el paquete no se instala en ellos.
@@ -155,6 +162,9 @@ Ejecuta estas órdenes en el directorio del código fuente.
 make build
 sudo make install             # en /usr/local; con PREFIX=/usr, en /usr
 ```
+
+En un clon del repositorio, Go lee la versión de Git. Si compilas desde el archivo de fuentes de la versión 1.0.0,
+usa `make build VERSION=v1.0.0` para que el binario muestre la misma versión que los paquetes.
 
 Para un repositorio local nuevo, sigue el [inicio rápido](#inicio-rápido). Si usas el ejemplo de configuración
 completo, prepara el fichero de contraseña de Restic y define `RESTIC_REPOSITORY` y `RESTIC_PASSWORD_FILE`
@@ -849,6 +859,13 @@ de ext4.
 cuando el repositorio es público. Las pruebas de integración no se ejecutan allí: necesitan KVM, QEMU, libvirt, FUSE y
 Restic. `make test-system` no toca el libvirt del equipo: usa uno propio, con ficheros y dispositivos privados. Las
 versiones probadas están en [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md).
+
+### Paquetes de la versión
+
+Con `dpkg-deb` instalado, ejecuta `make release VERSION=v1.0.0` en el commit correspondiente. Crea el archivo
+comprimido, el paquete Debian y `SHA256SUMS` en un directorio nuevo `bin/release`. Para conservar una compilación
+anterior, elige otro directorio de salida con `BUILD_DIR`. Al publicar una versión en GitHub se ejecutan las
+comprobaciones y se generan los paquetes a partir de su etiqueta.
 
 ## Licencia
 

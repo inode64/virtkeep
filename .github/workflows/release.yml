@@ -28,6 +28,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           ref: ${{ github.sha }}
+          # Go derives the embedded module version from the tags at the checked-out commit.
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
         with:
@@ -50,6 +52,13 @@ jobs:
           tar -xzf virtkeep-linux-amd64.tar.gz
           dpkg-deb --info virtkeep_amd64.deb
           dpkg-deb --contents virtkeep_amd64.deb
+          [[ "$(dpkg-deb --field virtkeep_amd64.deb Architecture)" == amd64 ]]
+          # Debian uses a different version syntax for pre-releases and builds between tags.
+          if [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            [[ "$(dpkg-deb --field virtkeep_amd64.deb Version)" == "${RELEASE_TAG#v}" ]]
+            module_version=$(go version -m virtkeep-linux-amd64/virtkeep | awk '$1 == "mod" {print $3}')
+            [[ "$module_version" == "$RELEASE_TAG" ]]
+          fi
           dpkg-deb --extract virtkeep_amd64.deb package
           cmp virtkeep-linux-amd64/virtkeep package/usr/bin/virtkeep
           [[ "$(virtkeep-linux-amd64/virtkeep version)" == "virtkeep $RELEASE_TAG" ]]
