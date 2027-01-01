@@ -207,6 +207,28 @@ func TestParseOtherStorage(t *testing.T) {
 	}
 }
 
+func TestParseSharedDirectories(t *testing.T) {
+	t.Parallel()
+
+	const devices = `<filesystem type="mount"><source dir="/srv/files"/><target dir="files"/></filesystem>
+		<filesystem type="mount"><driver type="virtiofs"/><source socket="/run/a.sock"/><target dir="assets"/></filesystem>
+		<filesystem type="mount"><driver type="virtiofs"/><source socket="/run/b.sock"/><target dir="media"/></filesystem>`
+
+	domain, err := parseDomain("", devices, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := []string{
+		"the shared directory /srv/files, because it is not a disk",
+		`the shared directory tagged "assets", because it is not a disk`,
+		`the shared directory tagged "media", because it is not a disk`,
+	}
+	if !slices.Equal(domain.Omitted, want) {
+		t.Errorf("omitted %q, want %q", domain.Omitted, want)
+	}
+}
+
 func TestParseBootFiles(t *testing.T) {
 	t.Parallel()
 

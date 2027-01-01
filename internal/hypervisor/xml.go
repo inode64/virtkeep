@@ -62,6 +62,9 @@ type sharedXML struct {
 	Source struct {
 		Directory string `xml:"dir,attr"`
 	} `xml:"source"`
+	Target struct {
+		Tag string `xml:"dir,attr"`
+	} `xml:"target"`
 }
 
 type hostDeviceXML struct {
@@ -327,7 +330,17 @@ func (d *Domain) omitStorage(definition domainXML) {
 	}
 
 	for _, shared := range definition.Shared {
-		d.Omitted = append(d.Omitted, "the shared directory "+shared.Source.Directory+", because it is not a disk")
+		description := "a shared directory"
+
+		switch {
+		case shared.Source.Directory != "":
+			description = "the shared directory " + shared.Source.Directory
+		case shared.Target.Tag != "":
+			// With an external virtiofsd, libvirt knows the socket and the mount tag but not the host directory.
+			description = "the shared directory tagged " + strconv.Quote(shared.Target.Tag)
+		}
+
+		d.Omitted = append(d.Omitted, description+", because it is not a disk")
 	}
 
 	for _, path := range definition.Memory {
