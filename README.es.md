@@ -4,13 +4,14 @@
 
 [English](README.md) | [Español](README.es.md)
 
-virtkeep hace copias de seguridad de las máquinas QEMU/KVM de un equipo con libvirt mientras funcionan. Después de la
-primera copia solo lee los bloques que han cambiado. Aun así, cada copia del repositorio de [Restic](https://restic.net)
-es completa: puedes restaurar cualquiera, borrar las demás o abrir una como un directorio y sacar de ella un archivo. Es
-un solo programa que ejecuta Restic, sin servidor ni base de datos que montar.
+virtkeep hace copias de seguridad de las máquinas QEMU/KVM en marcha de un equipo con libvirt. Tras la primera copia
+completa, solo lee las regiones modificadas de los [discos qcow2 compatibles](#límites). Cada snapshot de
+[Restic](https://restic.net) es completo. Puedes restaurar cualquiera o abrirlo como un directorio y sacar un archivo.
+virtkeep es un único binario que ejecuta Restic. No necesitas instalar un servidor ni una base de datos.
 
-> **Estado:** todavía no está listo para producción. El circuito completo de copiar y restaurar una máquina funciona en
-> laboratorio, y [`ROADMAP.md`](ROADMAP.md) dice qué falta.
+**Cuatro VM en marcha y 660 GiB de discos virtuales.** La primera copia tardó 50 min 47 s. La siguiente tardó
+40 s tras acumular entre 16 y 52 minutos de cambios por VM. Consulta los [casos de uso](#casos-de-uso) y las
+[medidas de rendimiento](#rendimiento).
 
 ![Una sesión de terminal: la primera copia de la máquina web lee 334 ficheros en 11 segundos, la segunda lee 6 en 2,7
 segundos, y un archivo borrado en la máquina se recupera de la copia, montada como un directorio](assets/demo.svg)
@@ -23,12 +24,11 @@ dos procesadores. La sesión oculta el log, que sale por la salida de errores.
 
 ## Inicio rápido
 
-En Debian 13, en x86-64, en el equipo donde libvirt ejecuta tus máquinas. Escribe el nombre de la tuya, que muestra
-`virsh list`, en lugar de `web`:
+En el hipervisor con Debian 13, [instala virtkeep](#instalación) y sus [dependencias](#dependencias).
+Para crear un repositorio local, sustituye `web` por el nombre de una máquina en marcha que aparezca en `virsh list`.
 
 ```sh
-curl -fLO https://github.com/inode64/virtkeep/releases/latest/download/virtkeep_amd64.deb
-sudo apt install ./virtkeep_amd64.deb
+sudo install -d -m 700 /etc/virtkeep
 sudo sh -c 'umask 077; set -C; openssl rand -base64 32 > /etc/virtkeep/password'
 sudo sh -c 'umask 077; set -C; cat > /etc/virtkeep/virtkeep.yaml' <<'END'
 restic:
@@ -59,16 +59,46 @@ sudo virtkeep unmount /mnt/web
 `guestmount` trae un centenar de paquetes. Sin él, `mount -raw` muestra los discos como imágenes.
 
 `sudo systemctl enable --now virtkeep-backup.timer` hace una copia cada día. Un repositorio en el mismo equipo se pierde
-con él: consulta [Configuración](#configuración) para enviar las copias a otro y elegir cuánto se conservan. Para otras
-distribuciones y para compilarlo, consulta [Instalación](#instalación).
+con él. Consulta [Configuración](#configuración) para enviar las copias a otro y elegir cuánto se conservan.
 
 El [registro de cambios](CHANGELOG.md) cuenta qué cambia en cada versión, y [SECURITY.md](SECURITY.md), en inglés, qué
 protege las copias y cómo comunicar una vulnerabilidad en privado.
 
+## Casos de uso
+
+- **Copiar varias VM por la noche.** Con `web` y `database` configuradas, ejecuta `virtkeep backup -dry-run` para ver
+  qué VM necesitan una copia completa y por qué. Ejecuta `virtkeep backup` y revisa con `virtkeep status` si hay
+  copias atrasadas.
+- **Recuperar un archivo borrado hoy.** Con `guestmount` instalado y un directorio vacío en `/mnt/web`, ejecuta
+  `virtkeep browse -at yesterday web /mnt/web`. Copia el archivo desde otra terminal y pulsa Ctrl+C en la primera.
+- **Guardar una segunda copia en otra ubicación.** Haz la copia local. Inicializa y configura un repositorio
+  secundario llamado `offsite`. Ejecuta `virtkeep replicate -secondary offsite` y `virtkeep verify -secondary offsite`.
+  Si se corta la conexión, puedes repetir el envío sin volver a copiar la VM.
+- **Ensayar una recuperación.** Si caben los discos en `backup.directory`, ejecuta `virtkeep verify -restore web`.
+  Restaura la última copia completa en un directorio temporal y borra los ficheros de prueba sin arrancar la copia.
+  Usa `virtkeep inspect ID` con el ID del snapshot para ver qué debes recuperar aparte, como un kernel externo.
+
+## Rendimiento
+
+Las dos ejecuciones usaron las mismas cuatro VM, once discos qcow2 y un repositorio local. La incremental
+leyó un **99,2 % menos de datos** y tardó un **98,7 % menos**. Cada VM quedó con dos puntos de recuperación
+que se pueden restaurar por separado.
+
+| Copia | Duración | Datos leídos | Añadido al repositorio |
+| --- | ---: | ---: | ---: |
+| Primera completa | 50 min 47 s | 652,59 GiB | 246,72 GiB |
+| Siguiente incremental | 40 s | 5,12 GiB | 446,28 MiB |
+
+La incremental recogió 1,34 GiB de cambios. Con escrituras dispersas, modificar un solo bloque puede obligar a
+leer una región entera de 4 MiB. Para estimar la duración de la copia nocturna, mide un día de cambios en tus VM.
+
+En otra prueba sobre NFS, aumentar de 16 a 64 MiB el tamaño objetivo de los paquetes de Restic elevó la velocidad
+media de escritura de 124,5 a 145 MB/s (**16,5 %**).
+Consulta los [ajustes de NFS](docs/PERFORMANCE.md#ajuste-de-escritura-en-nfs).
+
 ## Qué hace
 
-- **Copia de forma continua**: un FULL inicial y, desde entonces, solo los bloques modificados. No hace falta repetir el
-  FULL periódicamente.
+- **Copia de forma continua** sin programar copias completas periódicas en los discos que registran los cambios.
 - **Consolida sin tocar la VM**: cada incremental produce un snapshot de Restic completo, así que las copias intermedias
   se pueden borrar en cualquier momento.
 - **Ahorra espacio**: Restic deduplica y comprime entre copias, discos y VM.
@@ -96,10 +126,10 @@ etc.
 
 ## Instalación
 
-El [inicio rápido](#inicio-rápido) instala el paquete para Debian. La
-[última versión publicada](https://github.com/inode64/virtkeep/releases/latest) tiene además un archivo con el programa,
-las unidades y los ejemplos para otras distribuciones en x86-64, y para Gentoo hay un ebuild en
-[`packaging/gentoo`](packaging/gentoo), que se copia a `app-backup/virtkeep` de un overlay.
+Puedes [compilar desde el código fuente](#compilar-desde-el-código-fuente). Para el paquete de Debian y el archivo
+de Linux x86-64, consulta las [versiones publicadas](https://github.com/inode64/virtkeep/releases).
+En Debian 13, instala el paquete descargado con `sudo apt install ./virtkeep_amd64.deb`.
+En Gentoo, copia el ebuild de [`packaging/gentoo`](packaging/gentoo) a `app-backup/virtkeep` de un overlay.
 
 Hace falta Restic 0.17.1 o posterior, libvirt 7.6.0 o posterior y QEMU 6.1 o posterior. Debian 12 y Ubuntu 24.04 tienen
 un Restic más antiguo, y el paquete no se instala en ellos.
@@ -116,13 +146,21 @@ versión publicada, usa `apparmor/virtkeep` como fichero de origen.
 sudo install -D -m 644 packaging/apparmor/virtkeep /etc/apparmor.d/abstractions/libvirt-qemu.d/virtkeep
 ```
 
-Para compilar hace falta la versión de Go que indica [`go.mod`](go.mod). Instala también las
-[dependencias en ejecución](#dependencias). En una instalación nueva, prepara el fichero de contraseña de Restic y
-define `RESTIC_REPOSITORY` y `RESTIC_PASSWORD_FILE` para inicializar el repositorio si aún no existe.
+### Compilar desde el código fuente
+
+Instala la versión de Go que indica [`go.mod`](go.mod) y las [dependencias en ejecución](#dependencias).
+Ejecuta estas órdenes en el directorio del código fuente.
 
 ```sh
 make build
 sudo make install             # en /usr/local; con PREFIX=/usr, en /usr
+```
+
+Para un repositorio local nuevo, sigue el [inicio rápido](#inicio-rápido). Si usas el ejemplo de configuración
+completo, prepara el fichero de contraseña de Restic y define `RESTIC_REPOSITORY` y `RESTIC_PASSWORD_FILE`
+antes de inicializar el repositorio.
+
+```sh
 restic init                   # solo para un repositorio nuevo
 sudo install -d -m 700 /etc/virtkeep
 sudo install -m 600 examples/virtkeep.yaml /etc/virtkeep/virtkeep.yaml   # solo la primera vez
@@ -769,11 +807,11 @@ existe porque busca otra cosa:
 
 - **Un solo binario**, sin intérprete de Python ni sus módulos en el hipervisor.
 - **Restic como almacén**: cifrado, deduplicación entre VM, destinos remotos y retención sin formato propio.
-- **Sin volver a hacer un FULL**: cada copia incremental es completa, y se pueden borrar las antiguas sin reescribir
-  nada.
+- **Puntos de recuperación independientes.** Puedes restaurar cada incremental directamente, incluso después de
+  borrar los snapshots anteriores.
 
-No es más rápido. En un repositorio local tarda más y gasta más CPU, casi toda de Restic:
-[`docs/PERFORMANCE.md`](docs/PERFORMANCE.md) tiene las medidas y cómo repetirlas.
+En la [prueba local](docs/PERFORMANCE.md#comparación-con-virtnbdbackup), virtkeep tardó más y consumió más CPU
+que virtnbdbackup con la misma carga. Restic consumió la mayor parte de ese tiempo de CPU.
 
 ## Documentación
 
@@ -782,7 +820,8 @@ No es más rápido. En un repositorio local tarda más y gasta más CPU, casi to
 - [`BACKUP_DESIGN.md`](BACKUP_DESIGN.md): copias continuas, checkpoints y fallos.
 - [`RESTIC_DESIGN.md`](RESTIC_DESIGN.md): modelo de regiones, repositorios y consolidación.
 - [`RECOVERY_DESIGN.md`](RECOVERY_DESIGN.md): restauración y navegación por archivos.
-- [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md): comparación con virtnbdbackup y sus consecuencias.
+- [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md) recoge tiempos de copia y recuperación, ajustes NFS y la comparación
+  con virtnbdbackup.
 - [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md): versiones probadas y qué queda por comprobar.
 - [`ROADMAP.md`](ROADMAP.md): fases y criterios de salida.
 

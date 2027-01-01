@@ -1,13 +1,70 @@
 # Rendimiento
 
-virtkeep es más lento que virtnbdbackup en un disco local y consume más CPU. Casi todo ese coste es de Restic, que
-trocea, cifra y comprime. A cambio, un FULL ocupa menos y cada copia es completa: no hay que volver a hacer un FULL ni
-aplicar una cadena de incrementales para restaurar.
+## Cuatro VM en marcha
 
-## Resultados
+Medimos una copia completa y la incremental siguiente de cuatro VM con once discos qcow2 y 660 GiB de capacidad
+virtual en total. Usamos libvirt 12.6.0, QEMU 10.2.3, regiones de 4 MiB y un repositorio local en RAID con
+Restic 0.20.0 y paquetes de 64 MiB.
 
-Mediana de al menos 6 copias completas y 12 incrementales de cada programa, con los mismos datos y los mismos cambios
-(2026-12-24):
+| Medida | Completa | Incremental | Reducción |
+| --- | ---: | ---: | ---: |
+| Tiempo de las cuatro VM | 50 min 47 s | 40 s | 98,7 % |
+| Datos leídos | 652,59 GiB | 5,12 GiB | 99,2 % |
+| Datos añadidos al repositorio | 246,72 GiB | 446,28 MiB | 99,8 % |
+
+Entre las dos capturas de cada VM pasaron de 16 a 52 minutos. En ese intervalo cambiaron 1,34 GiB. Las escrituras
+dispersas explican que hubiera que leer más. Al cambiar un bloque se lee su región entera. Restic deduplica y comprime
+los datos antes de guardarlos. Los porcentajes comparan estas dos ejecuciones de virtkeep con distinta carga.
+
+Cada VM quedó con dos puntos completos y consistentes a nivel de sistema de archivos. Se comprobaron los ocho puntos
+con `virtkeep verify -all -read 100%`. La restauración de prueba de una VM con dos discos de 50 GiB en total tardó
+3 min 26 s. Se hizo en un directorio temporal, sin arrancar la copia. El kernel de arranque externo se guardó y se
+verificó por separado, como requieren los [arranques directos](COMPATIBILITY.md).
+
+### Cómo medir una copia nocturna
+
+1. Comprueba con `virtkeep backup -dry-run` qué máquinas necesitan una lectura completa. Mide el tiempo transcurrido
+   de principio a fin de cada ejecución de `virtkeep backup`. Si las VM se copian en paralelo, sus tiempos se solapan.
+2. Suma por ejecución los campos de los mensajes `the backup is stored`. En una incremental, `changed_bytes` mide
+   los bloques modificados. `read_bytes` incluye los archivos leídos y `stored_bytes` mide lo añadido tras la
+   compresión. El crecimiento en disco también depende de los índices y demás archivos del repositorio.
+3. Repite con el intervalo y la carga de trabajo habituales. Comprueba la última copia de cada VM con
+   `virtkeep status`. Para medir una restauración, elige el ID en `virtkeep snapshots`, comprueba que haya espacio
+   en `backup.directory` y ejecuta `virtkeep verify -snapshot ID -restore` con ese ID.
+
+## Ajuste de escritura en NFS
+
+En un repositorio NFS sobre discos mecánicos se hicieron dos escrituras de 4 GB por tamaño de paquete de Restic,
+sin otra carga en el destino. Subir de 16 a 64 MiB mejoró la velocidad media de escritura un **16,5 %**.
+
+| Tamaño objetivo | Primera escritura | Segunda escritura | Media |
+| --- | ---: | ---: | ---: |
+| 16 MiB | 125 MB/s | 124 MB/s | 124,5 MB/s |
+| 64 MiB | 142 MB/s | 148 MB/s | 145 MB/s |
+| 128 MiB | 153 MB/s | 150 MB/s | 151,5 MB/s |
+
+Para probar 64 MiB, añade la variable en `restic.environment` de la configuración existente.
+
+```yaml
+restic:
+  environment:
+    RESTIC_PACK_SIZE: "64"
+```
+
+El tamaño del paquete de Restic es independiente de `backup.region_size`, que determina cuánto hay que leer al
+cambiar un bloque. Antes de elegir un tamaño, mide también el coste de la limpieza. Cuando Restic recupera espacio
+de un paquete parcialmente utilizado, tiene que volver a escribir los datos que se conservan.
+
+## Comparación con virtnbdbackup
+
+En esta prueba local, virtkeep tardó más y consumió más CPU que virtnbdbackup. Restic empleó la mayor parte del
+tiempo de CPU en trocear, cifrar y comprimir los datos. El FULL de virtkeep ocupó menos espacio. Cada punto se
+puede restaurar directamente, sin aplicar una cadena de incrementales.
+
+### Resultados
+
+La tabla muestra la mediana de al menos 6 copias completas y 12 incrementales de cada programa, con los mismos datos
+y los mismos cambios (2026-12-24).
 
 | | FULL, virtkeep | FULL, virtnbdbackup | Incremental, virtkeep | Incremental, virtnbdbackup |
 | --- | --- | --- | --- | --- |
@@ -29,7 +86,7 @@ Mediana de al menos 6 copias completas y 12 incrementales de cada programa, con 
 
 La memoria es la del proceso mayor, que en virtkeep es Restic.
 
-## Método
+### Método
 
 [`tools/benchmark.sh`](../tools/benchmark.sh) crea dos VM iguales, cada una para un programa, en un libvirt propio. Cada
 ronda hace un FULL y dos incrementales con cada uno, y alterna quién va primero.

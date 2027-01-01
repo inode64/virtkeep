@@ -16,8 +16,6 @@ donde QEMU corre con otro usuario. Comprueban con discos reales:
 - Repositorio remoto con REST server, directo y con una copia local intermedia (`restic copy`).
 - Las versiones mínimas de [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md).
 
-El código es el mínimo para eso, con lectura bajo demanda. **No usarlo todavía con VM de producción.**
-
 De `spikes/` queda la prueba de escala, que se elimina cuando su fase tenga pruebas.
 
 ## Fase 1 — FULL utilizable
@@ -52,6 +50,8 @@ definición de la VM restaurada con las rutas nuevas y MCP con consultas por def
 - ✔ Repositorios secundarios.
 - ✔ [Repositorios rotatorios con incrementales independientes](README.es.md#discos-usb-rotatorios).
 - ✔ Prueba con un secundario desconectado.
+- ✔ Copias en caliente de varias VM, relectura de todos los datos y restauración de prueba de una VM.
+  [Tiempos de copia y recuperación](docs/PERFORMANCE.md#cuatro-vm-en-marcha).
 - ✔ Instalación: `make install`, timers de systemd, ejemplo de cron, ebuild y un `release.yml` que adjunta el binario y
   un `.deb` a cada versión publicada.
 - Pendiente: publicar la primera versión.

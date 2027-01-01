@@ -6,10 +6,8 @@ All notable changes to virtkeep are documented in this file. The format follows
 
 ## [Unreleased]
 
-This will be the first published version. Until now virtkeep was built from its source. It is not ready for production.
-
 - `virtkeep backup` backs up running QEMU/KVM machines of libvirt in a Restic repository, local or remote. After the
-  first backup it reads only the blocks that changed, and every backup is complete.
+  first backup it reads only changed regions on eligible qcow2 disks. Each snapshot can be restored independently.
 - `virtkeep mount` and `browse` show the files of any backup in a directory, read-only, and `restore` writes disks or
   whole machines, with their definition, UEFI NVRAM and TPM state.
 - `virtkeep consolidate` deletes the backups that the retention does not keep, `replicate` copies them to other
